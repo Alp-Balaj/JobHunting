@@ -1,0 +1,520 @@
+# skills.yml — every skill the pipeline knows about, with Alp's state on it.
+#
+#   state: have      actually done it; needs >= 1 evidence entry to reach the CV
+#   state: learning  being built right now; has (or should get) a brian-brennt tier
+#   state: not-yet   seen in postings, not started. Lives in the backlog only.
+#
+# Fields
+#   id        stable slug, used everywhere else (profile.yml, tailor, learn)
+#   name      how it prints on the CV
+#   category  languages | backend | frontend | data | cloud | devops | ai | testing | practices | tooling
+#   aliases   case-insensitive phrases gaps.mjs looks for in a posting (word-bounded)
+#   patterns  optional case-SENSITIVE regexes for words that are too short/ambiguous as aliases
+#   evidence  cv blocks (relative to ../cv) or URLs. Required for `have` to render.
+#   tier      brian-brennt tier id when a content pack exists for this skill
+#   label     optional CV text instead of `name`
+#   confirm   a note that this entry was guessed and Alp has to settle it
+#
+# Seeded 2026-11-02 from cv/content/skills.tex (have), the Int-Prep tiers
+# (learning), and a market taxonomy (not-yet).
+
+skills:
+  # ── languages ────────────────────────────────────────────────────────────
+  - id: csharp
+    name: "C\\#"
+    category: languages
+    aliases: ["c#", "csharp", "c sharp"]
+    state: have
+    evidence: [content/experience/interadria-first.tex, content/projects/orchestrator.tex]
+    tier: cv
+  - id: typescript
+    name: TypeScript
+    category: languages
+    aliases: [typescript]
+    state: have
+    evidence: [content/projects/expense-tracker.tex]
+  - id: javascript
+    name: JavaScript
+    category: languages
+    aliases: [javascript, "es6", "es2015+"]
+    state: have
+    evidence: [content/projects/expense-tracker.tex]
+  - id: python
+    name: Python
+    category: languages
+    aliases: [python]
+    state: have
+    evidence: [content/projects/recipe-app.tex]
+    tier: react-python
+  - id: sql
+    name: SQL
+    category: languages
+    aliases: [sql]
+    state: have
+    evidence: [content/experience/interadria-first.tex]
+  - id: java
+    name: Java
+    category: languages
+    aliases: []
+    patterns: ["\\bJava\\b(?!Script)"]
+    state: not-yet
+    evidence: []
+  - id: go
+    name: Go
+    category: languages
+    aliases: [golang]
+    patterns: ["\\bGo\\b(?!\\s+(to|for|live|through|beyond|above|the|out|over|ahead|get|back|on\\b))"]
+    state: not-yet
+    evidence: []
+  - id: rust
+    name: Rust
+    category: languages
+    aliases: []
+    patterns: ["\\bRust\\b"]
+    state: not-yet
+    evidence: []
+  - id: kotlin
+    name: Kotlin
+    category: languages
+    aliases: [kotlin]
+    state: not-yet
+    evidence: []
+  - id: php
+    name: PHP
+    category: languages
+    aliases: [php, laravel, symfony]
+    state: not-yet
+    evidence: []
+  - id: ruby
+    name: Ruby
+    category: languages
+    aliases: [ruby, "ruby on rails"]
+    patterns: ["\\bRails\\b"]
+    state: not-yet
+    evidence: []
+  - id: cpp
+    name: C/C++
+    category: languages
+    aliases: ["c++", "c/c++"]
+    state: not-yet
+    evidence: []
+  - id: scala
+    name: Scala
+    category: languages
+    aliases: [scala]
+    state: not-yet
+    evidence: []
+  - id: bash
+    name: Bash
+    category: tooling
+    aliases: [bash, "shell scripting", "shell script"]
+    state: have
+    cv: false
+    evidence: [content/projects/dotfiles.tex]
+
+  # ── backend ──────────────────────────────────────────────────────────────
+  - id: dotnet
+    name: .NET
+    category: backend
+    aliases: [".net", "dotnet", "asp.net", "net core", ".net core", "entity framework", "ef core"]
+    state: have
+    evidence: [content/experience/interadria-first.tex, content/experience/interadria-return.tex]
+    tier: cv
+  - id: rest
+    name: REST APIs
+    category: backend
+    aliases: ["rest api", "rest apis", "restful", "web api", "http api", "api design"]
+    patterns: ['\bREST\b']
+    state: have
+    evidence: [content/experience/interadria-first.tex, content/projects/recipe-app.tex]
+  - id: postgres
+    name: PostgreSQL
+    category: backend
+    aliases: [postgres, postgresql]
+    state: have
+    evidence: [content/projects/recipe-app.tex]
+  - id: mssql
+    name: MSSQL
+    category: backend
+    aliases: ["sql server", mssql, "ms sql", "t-sql"]
+    state: have
+    evidence: [content/experience/interadria-first.tex]
+    tier: cv
+  - id: nodejs
+    name: Node.js
+    category: backend
+    aliases: ["node.js", nodejs, "node js"]
+    patterns: ["\\bNode\\b"]
+    state: have
+    evidence: []
+    confirm: "jobscan profile lists Node in title filters and Int-Prep's server.js is Node. Add evidence (a repo) or demote to learning."
+  - id: nestjs
+    name: NestJS
+    category: backend
+    aliases: [nestjs, "nest.js", "nest js"]
+    state: not-yet
+    evidence: []
+  - id: express
+    name: Express
+    category: backend
+    aliases: ["express.js", expressjs]
+    patterns: ["\\bExpress\\b"]
+    state: not-yet
+    evidence: []
+  - id: fastapi
+    name: FastAPI
+    category: backend
+    aliases: [fastapi]
+    state: learning
+    evidence: []
+    tier: react-python
+  - id: django
+    name: Django / Flask
+    category: backend
+    aliases: [django, flask]
+    state: not-yet
+    evidence: []
+  - id: spring
+    name: Spring
+    category: backend
+    aliases: ["spring boot", "spring framework", springboot]
+    state: not-yet
+    evidence: []
+  - id: graphql
+    name: GraphQL
+    category: backend
+    aliases: [graphql, apollo]
+    state: not-yet
+    evidence: []
+  - id: grpc
+    name: gRPC
+    category: backend
+    aliases: [grpc, protobuf, "protocol buffers"]
+    state: not-yet
+    evidence: []
+  - id: microservices
+    name: Microservices
+    category: practices
+    aliases: [microservices, microservice, "micro-services", "service-oriented", "event-driven architecture"]
+    state: learning
+    evidence: []
+    tier: cv
+    confirm: "Int-Prep drills this as a CV line (Moveo). cv repo has no such block. Confirm with evidence -> have."
+  - id: kafka
+    name: Kafka
+    category: backend
+    aliases: [kafka]
+    state: learning
+    evidence: []
+    tier: cv
+    confirm: "Same as microservices: Int-Prep says CV line, cv repo silent."
+  - id: message-queues
+    name: Message queues
+    category: backend
+    aliases: [rabbitmq, "rabbit mq", amqp, "message queue", "message queues", "message broker", "pub/sub", "service bus", "sqs", "event bus"]
+    state: have
+    evidence: []
+    confirm: "jobscan profile says 'message queues and async flows' are core competence. Which broker, where? Add evidence or demote."
+  - id: redis
+    name: Redis
+    category: backend
+    aliases: [redis, memcached, "caching layer"]
+    state: not-yet
+    evidence: []
+  - id: elasticsearch
+    name: Elasticsearch / OpenSearch
+    category: data
+    aliases: [elasticsearch, opensearch, "elastic search", "full-text search"]
+    state: learning
+    evidence: []
+    tier: cv
+  - id: websockets
+    name: WebSockets / SignalR
+    category: backend
+    aliases: [websocket, websockets, signalr, "socket.io"]
+    state: not-yet
+    evidence: []
+  - id: auth
+    name: AuthN/AuthZ
+    category: backend
+    aliases: [oauth, oauth2, "openid connect", oidc, jwt, "identity server", keycloak, auth0, "single sign-on", sso]
+    state: not-yet
+    evidence: []
+
+  # ── frontend ─────────────────────────────────────────────────────────────
+  - id: angular
+    name: Angular
+    category: frontend
+    aliases: [angular, rxjs, ngrx]
+    state: have
+    evidence: [content/experience/interadria-first.tex, content/experience/interadria-return.tex]
+    tier: cv
+  - id: react
+    name: React
+    category: frontend
+    aliases: [react, "react.js", reactjs]
+    state: have
+    evidence: [content/projects/expense-tracker.tex]
+    tier: react-python
+  - id: nextjs
+    name: Next.js
+    category: frontend
+    aliases: ["next.js", nextjs, "next js"]
+    state: not-yet
+    evidence: []
+  - id: vue
+    name: Vue
+    category: frontend
+    aliases: ["vue.js", vuejs, nuxt]
+    patterns: ["\\bVue\\b"]
+    state: not-yet
+    evidence: []
+  - id: css
+    name: HTML/CSS
+    category: frontend
+    aliases: [css, html5, "html/css", tailwind, sass, scss]
+    state: have
+    evidence: [content/projects/expense-tracker.tex]
+  - id: state-mgmt
+    name: Frontend state / data fetching
+    category: frontend
+    aliases: ["react query", "tanstack", redux, zustand, mobx]
+    state: not-yet
+    evidence: []
+
+  # ── data ─────────────────────────────────────────────────────────────────
+  - id: mongodb
+    name: MongoDB / NoSQL
+    category: data
+    aliases: [mongodb, mongo, nosql, dynamodb, cassandra]
+    state: not-yet
+    evidence: []
+  - id: data-pipelines
+    name: Data pipelines
+    category: data
+    aliases: [etl, "data pipeline", "data pipelines", airflow, dbt, spark, "data engineering", databricks, snowflake]
+    state: not-yet
+    evidence: []
+  - id: pandas
+    name: pandas / NumPy
+    category: data
+    aliases: [pandas, numpy, "data analysis"]
+    state: not-yet
+    evidence: []
+
+  # ── cloud ────────────────────────────────────────────────────────────────
+  - id: aws
+    name: AWS
+    category: cloud
+    aliases: [aws, "amazon web services", lambda, ec2, s3, ecs, eks, "api gateway", cloudwatch, bedrock]
+    state: learning
+    evidence: []
+    tier: aws
+  - id: azure
+    name: Azure
+    category: cloud
+    aliases: [azure, "azure devops", "azure functions", "app service", "azure ad", entra]
+    state: learning
+    evidence: []
+    tier: cv
+    confirm: "Int-Prep maps Azure DevOps as something you know. Evidence?"
+  - id: gcp
+    name: Google Cloud
+    category: cloud
+    aliases: [gcp, "google cloud", "cloud run", "gke", bigquery, firebase]
+    state: not-yet
+    evidence: []
+  - id: serverless
+    name: Serverless
+    category: cloud
+    aliases: [serverless, "faas", "cloud functions"]
+    state: not-yet
+    evidence: []
+
+  # ── devops ───────────────────────────────────────────────────────────────
+  - id: docker
+    name: Docker
+    category: devops
+    aliases: [docker, containers, containerization, containerisation, "docker compose"]
+    state: learning
+    evidence: []
+    tier: aws
+  - id: kubernetes
+    name: Kubernetes
+    category: devops
+    aliases: [kubernetes, k8s, helm, openshift]
+    state: not-yet
+    evidence: []
+  - id: terraform
+    name: Terraform
+    category: devops
+    aliases: [terraform, "infrastructure as code", iac, pulumi, cloudformation, bicep, ansible]
+    state: learning
+    evidence: []
+    tier: aws
+  - id: cicd
+    name: CI/CD
+    category: devops
+    aliases: ["ci/cd", "ci cd", "continuous integration", "continuous delivery", "continuous deployment", "github actions", "gitlab ci", jenkins, "azure pipelines", circleci]
+    state: have
+    evidence: []
+    confirm: "jobscan profile says 'CI familiarity'. Name one pipeline you own, or demote to learning."
+  - id: linux
+    name: Linux
+    label: Linux (Arch/Omarchy, Hyprland; own dotfiles and scripts)
+    category: tooling
+    aliases: [linux, unix, ubuntu, debian, "arch linux"]
+    state: have
+    evidence: [content/projects/dotfiles.tex]
+  - id: git
+    name: Git
+    category: tooling
+    aliases: [github, gitlab, bitbucket]
+    patterns: ["\\bGit\\b"]
+    state: have
+    evidence: [content/experience/interadria-first.tex]
+  - id: observability
+    name: Observability
+    category: devops
+    aliases: [observability, prometheus, grafana, datadog, "open telemetry", opentelemetry, "distributed tracing", "elk stack", splunk, sentry]
+    state: not-yet
+    evidence: []
+  - id: nginx
+    name: Nginx / reverse proxies
+    category: devops
+    aliases: [nginx, "reverse proxy", "load balancer", "load balancing", traefik, haproxy]
+    state: not-yet
+    evidence: []
+  - id: sre
+    name: SRE practices
+    category: devops
+    aliases: ["site reliability", "sre", "on-call", "incident response", "slo", "sla", "runbook"]
+    state: not-yet
+    evidence: []
+
+  # ── ai ───────────────────────────────────────────────────────────────────
+  - id: llm-integration
+    name: LLM API integration
+    category: ai
+    aliases: [llm, llms, "large language model", "large language models", "openai api", "anthropic", "claude", "gpt-4", "gpt", "prompt engineering", genai, "generative ai"]
+    state: have
+    evidence: [content/projects/recipe-app.tex]
+    tier: agentic
+  - id: ai-agents
+    name: AI agents
+    category: ai
+    aliases: ["ai agent", "ai agents", "agentic", "multi-agent", "autonomous agents", "tool calling", "function calling", "mcp", "model context protocol"]
+    state: have
+    evidence: [content/projects/orchestrator.tex]
+    tier: agentic
+  - id: rag
+    name: RAG
+    category: ai
+    aliases: [rag, "retrieval-augmented", "retrieval augmented", "vector database", "vector db", "embeddings", pinecone, weaviate, qdrant, pgvector, chromadb, "semantic search"]
+    state: learning
+    evidence: []
+    tier: agentic
+  - id: langchain
+    name: LangChain / LangGraph
+    category: ai
+    aliases: [langchain, langgraph, llamaindex, "llama index", crewai, "semantic kernel", autogen]
+    state: learning
+    evidence: []
+    tier: agentic
+  - id: evals
+    name: LLM evaluation
+    category: ai
+    aliases: ["llm evaluation", "evals", "eval set", "evaluation pipeline", "guardrails", "hallucination", ragas, "llm observability", langsmith, langfuse]
+    state: learning
+    evidence: []
+    tier: agentic
+  - id: ml
+    name: Machine learning
+    category: ai
+    aliases: ["machine learning", "deep learning", pytorch, tensorflow, "scikit-learn", sklearn, "model training", "fine-tuning", "fine tuning", "neural network", "neural networks", "computer vision", nlp]
+    state: not-yet
+    evidence: []
+  - id: mlops
+    name: MLOps
+    category: ai
+    aliases: [mlops, mlflow, kubeflow, sagemaker, "vertex ai", "model deployment", "model serving"]
+    state: not-yet
+    evidence: []
+
+  # ── testing ──────────────────────────────────────────────────────────────
+  - id: e2e-testing
+    name: E2E / browser automation
+    category: testing
+    aliases: [playwright, cypress, selenium, "e2e", "end-to-end testing", "end to end testing", "browser automation", "test automation", "ui automation", puppeteer]
+    state: have
+    evidence: []
+    confirm: "jobscan profile calls browser/E2E automation a core competence. Which tool, which project? Add evidence."
+  - id: unit-testing
+    name: Unit testing
+    category: testing
+    aliases: ["unit testing", "unit tests", xunit, nunit, jest, vitest, pytest, mocha, "tdd", "test-driven"]
+    state: have
+    evidence: []
+    confirm: "Surely some, but nothing on the CV names it. Add evidence."
+  - id: api-testing
+    name: API / load testing
+    category: testing
+    aliases: ["api testing", postman, "rest assured", "contract testing", pact, "load testing", k6, jmeter, gatling]
+    state: not-yet
+    evidence: []
+
+  # ── practices ────────────────────────────────────────────────────────────
+  - id: system-design
+    name: System design
+    category: practices
+    aliases: ["system design", "software architecture", "distributed systems", "scalability", "high availability", "clean architecture", "domain-driven", ddd, cqrs, "event sourcing"]
+    state: have
+    cv: false
+    evidence: [content/experience/tender-consulting.tex]
+    tier: cv
+  - id: agile
+    name: Agile / Scrum
+    category: practices
+    aliases: [agile, scrum, kanban, "sprint planning", jira]
+    state: have
+    cv: false
+    evidence: [content/experience/interadria-first.tex]
+  - id: security
+    name: Application security
+    category: practices
+    aliases: ["application security", appsec, owasp, "secure coding", "penetration testing", "threat model", "threat modeling", "zero trust", encryption, "iam", "least privilege", "soc 2", "soc2", gdpr, "iso 27001"]
+    state: learning
+    evidence: []
+    tier: security
+  - id: mentoring
+    name: Mentoring
+    category: practices
+    aliases: [mentoring, mentorship, "code review", "code reviews", "technical leadership"]
+    state: have
+    cv: false
+    evidence: [content/experience/interadria-first.tex]
+  - id: cli-tooling
+    name: CLI tooling
+    category: tooling
+    aliases: ["command-line", "command line tools", "cli tools", "developer tooling", "developer experience"]
+    state: have
+    cv: false
+    evidence: [content/projects/orchestrator.tex]
+  - id: blockchain
+    name: Blockchain
+    category: practices
+    aliases: [blockchain, solidity, web3, ethereum, "smart contract", "smart contracts", defi]
+    state: not-yet
+    evidence: []
+  - id: embedded
+    name: Embedded
+    category: practices
+    aliases: [embedded, firmware, rtos, "iot", microcontroller, "bare metal"]
+    state: not-yet
+    evidence: []
+  - id: mobile
+    name: Mobile
+    category: frontend
+    aliases: ["react native", flutter, swift, "ios development", "android development", "kotlin multiplatform"]
+    state: not-yet
+    evidence: []
