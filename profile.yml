@@ -6,10 +6,7 @@
 #   Int-Prep (../Int-Prep/brian-brennt) teaches what the gap analysis finds
 #
 # skills.yml holds the skills and their state. This file holds the person.
-#
-# RULE: nothing in here that has not actually happened. Items marked
-# `confirmed: false` were seeded from the cv repo on 2026-11-02 and are
-# waiting for Alp to confirm or correct them.
+# History confirmed by Alp on 2026-11-02 (pasted from his employment history).
 
 candidate:
   name: Alp Balaj
@@ -29,37 +26,28 @@ languages:
 # describes it. `skills` are skill ids from skills.yml that this role is
 # evidence for.
 history:
-  - employer: InterAdria
+  - employer: Moveo
     role: Software Developer (.NET, Angular)
-    from: 2025-11
+    from: 2024-08
     to: present
-    block: content/experience/interadria-return.tex
-    skills: [csharp, dotnet, angular, mssql, rest]
-    confirmed: false     # cv repo says rejoined Nov 2025; Int-Prep's pitch said Moveo 2024-now. Alp to settle.
-
-  - employer: Public-sector tender (independent)
-    role: Proposal and system architecture
-    from: 2026-01
-    to: 2026-06
-    block: content/experience/tender-consulting.tex
-    skills: [system-design, rest]
-    confirmed: false
-
-  - employer: Giant Food, Millville DE (Work and Travel USA)
-    role: Two concurrent jobs
-    from: 2025-06
-    to: 2025-10
-    block: content/experience/work-travel.tex
-    skills: []
-    confirmed: false
+    block: content/experience/moveo.tex
+    skills: [csharp, dotnet, angular, mssql, postgres, mongodb, redis, elasticsearch, docker, kafka, aws,
+             microservices, rest, auth, css, git, azure, cicd, message-queues, agile, mentoring, system-design,
+             ai-agents, sql]
+    confirmed: true
 
   - employer: InterAdria
     role: Software Developer (.NET, Angular)
-    from: 2024-06
-    to: 2025-06
-    block: content/experience/interadria-first.tex
-    skills: [csharp, dotnet, angular, mssql, rest, mentoring]
-    confirmed: false
+    from: 2022-03
+    to: 2024-08
+    block: content/experience/interadria.tex
+    skills: [csharp, dotnet, angular, mssql, sql, rest, websockets, azure, system-design]
+    confirmed: true
+
+# Blocks in cv/content/experience that are NOT part of the confirmed history
+# (interadria-first, interadria-return, work-travel, tender-consulting) were
+# written before this file existed and contradict it. They are not referenced
+# here; delete them once nothing in cv/applications/ uses them.
 
 projects:
   - name: AI Agent Orchestrator
@@ -69,23 +57,22 @@ projects:
   - name: Recipe App (BSc thesis)
     block: content/projects/recipe-app.tex
     url: ""
-    skills: [llm-integration, rest, postgres]
+    skills: [llm-integration, rest, postgres, python]
   - name: Expense Tracker
     block: content/projects/expense-tracker.tex
     url: ""
-    skills: [typescript, react, rest]
+    skills: [typescript, react, rest, javascript, css]
   - name: Dotfiles
     block: content/projects/dotfiles.tex
     url: ""
     skills: [linux, bash]
 
 education:
-  - BSc Computer Science, UBT Prishtinë, 2022-2025
-  - React and JavaScript Developer, Bit Academy, 2023-2024
+  - BSc Computer Science, University of Business and Technology (UBT), Prishtinë
+  - React Developer Certificate, Bit Academy
 
-# What the CV may say, in one sentence each. tailor.mjs reads these.
+# What the CV may say. tailor.mjs and render-skills.mjs implement these.
 rules:
-  - The Skills section lists only skills whose state is `have` AND that have at least one evidence entry.
-  - A `learning` skill may appear in the Summary or a cover letter only as something currently being built, with a link.
-  - A `not-yet` skill never appears on the CV. It appears in the gap report and the learning backlog.
+  - The shared Skills block (content/skills.tex) lists only skills whose state is `have` AND that have evidence.
+  - An application CV lists, in addition, every skill the posting names that Alp does not have yet. Putting it there is a commitment; tailor.mjs turns each such skill into a brian-brennt learning tier tied to that application, to be learned before the interview.
   - Promotion to `have` needs evidence (a repo, a shipped thing, a role) and, when a brian-brennt tier exists for it, a beaten hearing.

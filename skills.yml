@@ -25,7 +25,7 @@ skills:
     category: languages
     aliases: ["c#", "csharp", "c sharp"]
     state: have
-    evidence: [content/experience/interadria-first.tex, content/projects/orchestrator.tex]
+    evidence: [content/experience/interadria.tex, content/projects/orchestrator.tex, content/experience/moveo.tex]
     tier: cv
   - id: typescript
     name: TypeScript
@@ -51,7 +51,7 @@ skills:
     category: languages
     aliases: [sql]
     state: have
-    evidence: [content/experience/interadria-first.tex]
+    evidence: [content/experience/interadria.tex]
   - id: java
     name: Java
     category: languages
@@ -116,9 +116,9 @@ skills:
   - id: dotnet
     name: .NET
     category: backend
-    aliases: [".net", "dotnet", "asp.net", "net core", ".net core", "entity framework", "ef core"]
+    aliases: [".net", "dotnet", "asp.net", "net core", ".net core", "entity framework", "ef core", "razor pages", razor]
     state: have
-    evidence: [content/experience/interadria-first.tex, content/experience/interadria-return.tex]
+    evidence: [content/experience/interadria.tex, content/experience/moveo.tex]
     tier: cv
   - id: rest
     name: REST APIs
@@ -126,19 +126,19 @@ skills:
     aliases: ["rest api", "rest apis", "restful", "web api", "http api", "api design"]
     patterns: ['\bREST\b']
     state: have
-    evidence: [content/experience/interadria-first.tex, content/projects/recipe-app.tex]
+    evidence: [content/experience/interadria.tex, content/projects/recipe-app.tex, content/experience/moveo.tex]
   - id: postgres
     name: PostgreSQL
     category: backend
     aliases: [postgres, postgresql]
     state: have
-    evidence: [content/projects/recipe-app.tex]
+    evidence: [content/projects/recipe-app.tex, content/experience/moveo.tex]
   - id: mssql
     name: MSSQL
     category: backend
-    aliases: ["sql server", mssql, "ms sql", "t-sql"]
+    aliases: ["sql server", mssql, "ms sql", "t-sql", ssrs]
     state: have
-    evidence: [content/experience/interadria-first.tex]
+    evidence: [content/experience/interadria.tex, content/experience/moveo.tex]
     tier: cv
   - id: nodejs
     name: Node.js
@@ -184,8 +184,9 @@ skills:
     name: GraphQL
     category: backend
     aliases: [graphql, apollo]
-    state: not-yet
+    state: learning
     evidence: []
+    tier: graphql
   - id: grpc
     name: gRPC
     category: backend
@@ -196,50 +197,47 @@ skills:
     name: Microservices
     category: practices
     aliases: [microservices, microservice, "micro-services", "service-oriented", "event-driven architecture"]
-    state: learning
-    evidence: []
+    state: have
+    evidence: [content/experience/moveo.tex]
     tier: cv
-    confirm: "Int-Prep drills this as a CV line (Moveo). cv repo has no such block. Confirm with evidence -> have."
   - id: kafka
     name: Kafka
     category: backend
     aliases: [kafka]
-    state: learning
-    evidence: []
+    state: have
+    evidence: [content/experience/moveo.tex]
     tier: cv
-    confirm: "Same as microservices: Int-Prep says CV line, cv repo silent."
   - id: message-queues
     name: Message queues
     category: backend
     aliases: [rabbitmq, "rabbit mq", amqp, "message queue", "message queues", "message broker", "pub/sub", "service bus", "sqs", "event bus"]
     state: have
-    evidence: []
-    confirm: "jobscan profile says 'message queues and async flows' are core competence. Which broker, where? Add evidence or demote."
+    evidence: [content/experience/moveo.tex]
   - id: redis
     name: Redis
     category: backend
     aliases: [redis, memcached, "caching layer"]
-    state: not-yet
-    evidence: []
+    state: have
+    evidence: [content/experience/moveo.tex]
   - id: elasticsearch
     name: Elasticsearch / OpenSearch
     category: data
     aliases: [elasticsearch, opensearch, "elastic search", "full-text search"]
-    state: learning
-    evidence: []
+    state: have
+    evidence: [content/experience/moveo.tex]
     tier: cv
   - id: websockets
     name: WebSockets / SignalR
     category: backend
     aliases: [websocket, websockets, signalr, "socket.io"]
-    state: not-yet
-    evidence: []
+    state: have
+    evidence: [content/experience/interadria.tex]
   - id: auth
     name: AuthN/AuthZ
     category: backend
     aliases: [oauth, oauth2, "openid connect", oidc, jwt, "identity server", keycloak, auth0, "single sign-on", sso]
-    state: not-yet
-    evidence: []
+    state: have
+    evidence: [content/experience/moveo.tex]
 
   # ── frontend ─────────────────────────────────────────────────────────────
   - id: angular
@@ -247,7 +245,7 @@ skills:
     category: frontend
     aliases: [angular, rxjs, ngrx]
     state: have
-    evidence: [content/experience/interadria-first.tex, content/experience/interadria-return.tex]
+    evidence: [content/experience/interadria.tex, content/experience/moveo.tex]
     tier: cv
   - id: react
     name: React
@@ -272,9 +270,9 @@ skills:
   - id: css
     name: HTML/CSS
     category: frontend
-    aliases: [css, html5, "html/css", tailwind, sass, scss]
+    aliases: [css, html5, "html/css", tailwind, sass, scss, bootstrap, "angular material"]
     state: have
-    evidence: [content/projects/expense-tracker.tex]
+    evidence: [content/projects/expense-tracker.tex, content/experience/moveo.tex]
   - id: state-mgmt
     name: Frontend state / data fetching
     category: frontend
@@ -287,8 +285,8 @@ skills:
     name: MongoDB / NoSQL
     category: data
     aliases: [mongodb, mongo, nosql, dynamodb, cassandra]
-    state: not-yet
-    evidence: []
+    state: have
+    evidence: [content/experience/moveo.tex]
   - id: data-pipelines
     name: Data pipelines
     category: data
@@ -307,17 +305,16 @@ skills:
     name: AWS
     category: cloud
     aliases: [aws, "amazon web services", lambda, ec2, s3, ecs, eks, "api gateway", cloudwatch, bedrock]
-    state: learning
-    evidence: []
+    state: have
+    evidence: [content/experience/moveo.tex]
     tier: aws
   - id: azure
     name: Azure
     category: cloud
     aliases: [azure, "azure devops", "azure functions", "app service", "azure ad", entra]
-    state: learning
-    evidence: []
+    state: have
+    evidence: [content/experience/interadria.tex, content/experience/moveo.tex]
     tier: cv
-    confirm: "Int-Prep maps Azure DevOps as something you know. Evidence?"
   - id: gcp
     name: Google Cloud
     category: cloud
@@ -336,8 +333,8 @@ skills:
     name: Docker
     category: devops
     aliases: [docker, containers, containerization, containerisation, "docker compose"]
-    state: learning
-    evidence: []
+    state: have
+    evidence: [content/experience/moveo.tex]
     tier: aws
   - id: kubernetes
     name: Kubernetes
@@ -357,8 +354,7 @@ skills:
     category: devops
     aliases: ["ci/cd", "ci cd", "continuous integration", "continuous delivery", "continuous deployment", "github actions", "gitlab ci", jenkins, "azure pipelines", circleci]
     state: have
-    evidence: []
-    confirm: "jobscan profile says 'CI familiarity'. Name one pipeline you own, or demote to learning."
+    evidence: [content/experience/moveo.tex]
   - id: linux
     name: Linux
     label: Linux (Arch/Omarchy, Hyprland; own dotfiles and scripts)
@@ -372,7 +368,7 @@ skills:
     aliases: [github, gitlab, bitbucket]
     patterns: ["\\bGit\\b"]
     state: have
-    evidence: [content/experience/interadria-first.tex]
+    evidence: [content/experience/interadria.tex, content/experience/moveo.tex]
   - id: observability
     name: Observability
     category: devops
@@ -389,8 +385,9 @@ skills:
     name: SRE practices
     category: devops
     aliases: ["site reliability", "sre", "on-call", "incident response", "slo", "sla", "runbook"]
-    state: not-yet
+    state: learning
     evidence: []
+    tier: sre
 
   # ── ai ───────────────────────────────────────────────────────────────────
   - id: llm-integration
@@ -405,7 +402,7 @@ skills:
     category: ai
     aliases: ["ai agent", "ai agents", "agentic", "multi-agent", "autonomous agents", "tool calling", "function calling", "mcp", "model context protocol"]
     state: have
-    evidence: [content/projects/orchestrator.tex]
+    evidence: [content/projects/orchestrator.tex, content/experience/moveo.tex]
     tier: agentic
   - id: rag
     name: RAG
@@ -470,7 +467,7 @@ skills:
     aliases: ["system design", "software architecture", "distributed systems", "scalability", "high availability", "clean architecture", "domain-driven", ddd, cqrs, "event sourcing"]
     state: have
     cv: false
-    evidence: [content/experience/tender-consulting.tex]
+    evidence: [content/experience/moveo.tex, content/experience/interadria.tex]
     tier: cv
   - id: agile
     name: Agile / Scrum
@@ -478,7 +475,7 @@ skills:
     aliases: [agile, scrum, kanban, "sprint planning", jira]
     state: have
     cv: false
-    evidence: [content/experience/interadria-first.tex]
+    evidence: [content/experience/interadria.tex, content/experience/moveo.tex]
   - id: security
     name: Application security
     category: practices
@@ -492,7 +489,7 @@ skills:
     aliases: [mentoring, mentorship, "code review", "code reviews", "technical leadership"]
     state: have
     cv: false
-    evidence: [content/experience/interadria-first.tex]
+    evidence: [content/experience/interadria.tex, content/experience/moveo.tex]
   - id: cli-tooling
     name: CLI tooling
     category: tooling

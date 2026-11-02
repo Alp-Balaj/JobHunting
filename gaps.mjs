@@ -130,6 +130,8 @@ if (flag('--push')) {
   if (!existsSync(path.dirname(dst))) throw new Error(`brian-brennt content dir not found at ${path.dirname(dst)}`);
   copyFileSync(path.join(OUT_DIR, 'today.json'), dst);
   console.log(`pushed  ${dst}`);
+  const { pushTargets } = await import('./lib/applications.mjs');
+  console.log(`pushed  ${pushTargets(pipeline)}`);
 }
 
 // ── console summary ─────────────────────────────────────────────────────────

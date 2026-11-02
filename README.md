@@ -13,17 +13,28 @@ jobscan ──► postings ──► gaps.mjs ──► backlog ──► brian-
                                                    render-skills.mjs ◄─────┘ ──► cv/content/skills.tex
 ```
 
-## The rule
+## The flow
 
-The CV lists a skill only when `state: have` **and** it has evidence (a cv block
-or a URL). `render-skills.mjs` enforces that mechanically: `cv/content/skills.tex`
-is generated, never hand-edited. A `learning` skill may be mentioned in a Summary
-or cover letter only as something being built right now, with a link. A `not-yet`
-skill lives in the backlog and nowhere else. Promotion to `have` needs evidence
-and, when a brian-brennt tier exists for it, a beaten hearing.
+Find posting → put everything it asks for on that application's CV → the skills
+Alp lacks become brian-brennt tiers → learn them before the interview.
 
-The point is not to keep things off the CV. It is to make the path from "the
-market wants X" to "X is on my CV and I can defend it" short and visible.
+`tailor.mjs` does the first three in one step: the application CV lists every
+skill the posting names; each one that is not `have` flips to `learning`, gets a
+skeleton pack if the game does not teach it yet, and is recorded against the
+application in `applications.yml`. brian-brennt shows those as "Before the
+interview" and sprints toward the nearest interview date (`track.mjs`).
+
+Two things stay strict:
+
+- The **shared** skills block (`cv/content/skills.tex`, used by the plain
+  template) lists only `have` + evidence. `render-skills.mjs` generates it.
+- Promotion to `have` needs evidence and, when a tier exists, a beaten hearing
+  (`promote.mjs` refuses otherwise). So a committed skill becomes a permanent CV
+  line only once it has actually been learned.
+
+Putting a skill on a CV before having it is a commitment, not a claim; the
+pipeline exists to make that commitment visible and to get it paid before the
+interview.
 
 ## Files
 
@@ -32,6 +43,7 @@ market wants X" to "X is on my CV and I can defend it" short and visible.
 | `profile.yml` | the person: contact, history (with cv block + skill ids), projects, languages, the rule |
 | `skills.yml` | every skill: id, name, category, aliases/patterns the matcher uses, state, evidence, tier |
 | `pipeline.yml` | relative paths to the other repos, gap-analysis knobs |
+| `applications.yml` | every application CV made with tailor.mjs: status, interview date, skills committed for it |
 | `out/` | generated: `gaps.json`, `gaps.md`, `backlog.md`, `today.json` (gitignored) |
 
 ## Daily
@@ -53,8 +65,9 @@ In Claude Code, from this folder: `/daily` does the above and shortlists;
 ```bash
 node gaps.mjs [--since N] [--job <n|text>] [--all] [--push]
 node render-skills.mjs [--dry]                      # skills.yml → cv/content/skills.tex
-node tailor.mjs <n|text> [--slug name] [--force]    # one posting → cv/applications/<slug>.tex
-node learn.mjs <id> [--register]                    # one gap → brian-brennt tier
+node tailor.mjs <n|text> [--slug name] [--force] [--no-commit]   # one posting → application CV + learning commitments
+node track.mjs [<slug> --status sent|interview|rejected... --interview YYYY-MM-DD]   # list / update applications
+node learn.mjs <id> [--register]                    # one gap → brian-brennt tier (tailor writes the skeleton; you write the pack; --register adds it)
 node promote.mjs <id> --to have|learning|not-yet [--evidence <block|url>]... [--progress <export.json>]
 node test.mjs
 ```
@@ -63,18 +76,23 @@ node test.mjs
 It cannot tell "required" from "nice to have"; that reading is the agent's job.
 Row numbers (`#`) are the same as in `jobscan/data/jobs.md`.
 
-## Closing a gap, start to finish
+## One application, start to finish
 
-1. `node learn.mjs kubernetes` writes `brian-brennt/content/gap-kubernetes.json`
-   with a brief: which postings wanted it, in what words.
-2. Write the pack (`/learn kubernetes`), validate, `node learn.mjs kubernetes --register`.
-   The skill is now `learning` and shows up in the game.
-3. Drill it daily. Build something small and real with it.
-4. Beat the hearing. In the game: Settings → Export progress.
-5. `node promote.mjs kubernetes --to have --evidence https://github.com/... --progress ~/Downloads/brian-brennt-progress-*.json`
+1. `node tailor.mjs 12 --slug acme` — the posting names Kubernetes, which is `not-yet`.
+   The CV lists it anyway; the skill flips to `learning`; a skeleton
+   `brian-brennt/content/gap-kubernetes.json` appears with a brief (which postings
+   wanted it, in what words); the application is in `applications.yml`.
+2. Write the pack (`/learn kubernetes`), then `node learn.mjs kubernetes --register`.
+   The tier is in the game, under "Before the interview · Acme".
+3. Write the Summary, `./build.sh acme`, send it. `node track.mjs acme --status sent`.
+4. They call: `node track.mjs acme --interview 2026-11-20`. brian-brennt now
+   counts down to that date and caps review intervals to fit.
+5. Drill daily. Build something small and real with it. Beat the hearing.
+   In the game: Settings → Export progress.
+6. `node promote.mjs kubernetes --to have --evidence https://github.com/... --progress ~/Downloads/brian-brennt-progress-*.json`
    Refused if the hearing is not beaten or there is no evidence. On success it
-   re-renders `skills.tex`.
-6. Rebuild the CV. Kubernetes is now a line you can defend.
+   re-renders `skills.tex`: Kubernetes is now a permanent line, on every CV.
+7. Interview. You can defend every line on the page they are holding.
 
 ## Honesty flags in the data
 

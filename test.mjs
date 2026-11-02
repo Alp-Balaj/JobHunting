@@ -58,8 +58,8 @@ test('a realistic JD paragraph yields the expected buckets', () => {
   const jd = 'You will own services in C#/.NET on AWS (ECS, Lambda), provision with Terraform, run Kubernetes clusters and keep Postgres fast. Experience with Kafka and OpenTelemetry is a plus.';
   const hits = detectSkills(jd, matchers);
   const by = (state) => [...hits.values()].filter((h) => h.skill.state === state).map((h) => h.skill.id).sort();
-  assert.deepEqual(by('have'), ['csharp', 'dotnet', 'postgres']);
-  assert.deepEqual(by('learning'), ['aws', 'kafka', 'terraform']);
+  assert.deepEqual(by('have'), ['aws', 'csharp', 'dotnet', 'kafka', 'postgres']);
+  assert.deepEqual(by('learning'), ['terraform']);
   assert.deepEqual(by('not-yet'), ['kubernetes', 'observability']);
 });
 
