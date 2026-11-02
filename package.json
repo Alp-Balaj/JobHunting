@@ -8,6 +8,7 @@
   "scripts": {
     "gaps": "node gaps.mjs",
     "skills": "node render-skills.mjs",
+    "web": "node dashboard/server.mjs",
     "test": "node test.mjs"
   },
   "dependencies": {
