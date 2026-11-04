@@ -113,3 +113,14 @@ Latin Modern is the fallback if it is missing. Windows: MiKTeX has both.
   in it yet
 
 `build.sh` lists what is left, per PDF, until none remain.
+
+## Later
+
+- **Shorten the Skills rows.** The Backend row carries twelve items over two
+  lines and reads as a wall; a recruiter skims rows of about seven. Cap each row
+  (in `profile/lib/common.mjs` `skillRows`, used by both `render-skills.mjs` and
+  `tailor.mjs`) and let the overflow drop, with the posting's skills still first.
+  Drop near-duplicates from the row: Message queues sits next to Kafka, and
+  WebSockets / SignalR and AuthN/AuthZ are already proven in bullets. Shorten the
+  Linux label in `profile/skills.yml` to "Linux"; the Arch/Hyprland detail belongs
+  in the dotfiles block, not the row. Identified 2026-11-04 from the Kuali build.
