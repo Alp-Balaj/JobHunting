@@ -51,12 +51,9 @@ One project, two services from the same GitHub repository.
    railway domain -s desk
    ```
 4. On the PC, copy `.env.example` to `.env` and fill in `DESK_URL`, `DESK_PASSPHRASE`, `BRENNT_URL`, `BRENNT_PASSPHRASE`. Then `cd profile && node sync.mjs push` once, so the desk starts from this PC's state instead of the image's.
-5. Scheduled scans: a Railway cron service, or any scheduler, calling the desk:
+5. Scheduled scans: `.github/workflows/scan.yml` calls the desk every morning at 05:00 UTC and fails loudly if the scan does. It needs the repo secrets `DESK_URL` and `DESK_PASSPHRASE` (`gh secret set`). `gh workflow run scan.yml` runs it now; `gh run list --workflow scan.yml` shows the history.
 
-   ```bash
-   curl -s -c jar -X POST "$DESK_URL/api/login" -H 'content-type: application/json' -d "{\"passphrase\":\"$DESK_PASSPHRASE\"}"
-   curl -s -b jar -X POST "$DESK_URL/api/action" -H 'content-type: application/json' -d '{"type":"scan","since":3}'
-   ```
+Live today: desk at https://desk-production-fcca.up.railway.app, game at https://brian-brennt.up.railway.app, both in the Railway project `brian-brennt`.
 
 `railway up -s desk` or `-s web` from the root deploys the working tree without a push.
 
