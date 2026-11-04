@@ -202,5 +202,47 @@ await test('dedup falls back to company|title on a malformed URL', () => {
   assert.equal(dedupKey({ url: 'not a url', company: 'Acme', title: 'Dev' }), 'acme|dev');
 });
 
+// ───────────────────────── fetch-jd: posting page → readable text ─────────────────────────
+const { extractJobText, looksLikeChallenge, selectRows, urlKey } = await import('./fetch-jd.mjs');
+
+await test('fetch-jd prefers JSON-LD JobPosting.description and strips its markup', () => {
+  const desc = '<p>We need <b>Kubernetes</b> and Go.</p><ul><li>Terraform</li><li>AWS</li></ul>' + ' filler'.repeat(40);
+  const html = `<html><head><title>Role · Acme</title><script type="application/ld+json">${JSON.stringify({ '@type': 'JobPosting', title: 'Platform Engineer', hiringOrganization: { name: 'Acme' }, description: desc })}</script></head><body><nav>Jobs Login</nav><main>short</main></body></html>`;
+  const r = extractJobText(html);
+  assert.equal(r.method, 'ld+json');
+  assert.equal(r.title, 'Role · Acme');
+  assert.match(r.text, /^Platform Engineer · Acme/);
+  assert.match(r.text, /Kubernetes and Go\./);
+  assert.match(r.text, /\nTerraform\nAWS/);
+  assert.doesNotMatch(r.text, /<|Login/);
+});
+
+await test('fetch-jd falls back to <main>, dropping nav/header/footer/script', () => {
+  const body = 'Responsibilities: build APIs in .NET and PostgreSQL. '.repeat(12);
+  const html = `<html><body><header>Menu</header><script>var x = "Rust";</script><main><h1>Backend Dev</h1><p>${body}</p></main><footer>© Acme · Careers</footer></body></html>`;
+  const r = extractJobText(html);
+  assert.equal(r.method, 'main');
+  assert.match(r.text, /Backend Dev\n/);
+  assert.match(r.text, /\.NET and PostgreSQL/);
+  assert.doesNotMatch(r.text, /Menu|Rust|Careers/);
+});
+
+await test('fetch-jd recognises a bot wall and does not store it as a description', () => {
+  assert.equal(looksLikeChallenge('Just a moment... Checking your browser before accessing the site.'), true);
+  assert.equal(looksLikeChallenge('Senior Engineer. You will build services in Go. '.repeat(40)), false);
+});
+
+await test('fetch-jd row selection matches jobs.md numbering (1-based) and --since', () => {
+  const now = Date.now();
+  const jobs = [{ url: 'a', postedAt: now }, { url: 'b', postedAt: now - 10 * 86400000 }, { url: 'c', postedAt: null }];
+  assert.deepEqual(selectRows(jobs, { ids: [2, 3] }).map((r) => r.idx), [2, 3]);
+  assert.deepEqual(selectRows(jobs, { top: 1 }).map((r) => r.url), ['a']);
+  assert.deepEqual(selectRows(jobs, { since: 7 }).map((r) => r.url), ['a']);
+  assert.deepEqual(selectRows(jobs, { all: true }).length, 3);
+  assert.deepEqual(selectRows(jobs, {}).length, 0, 'no selector selects nothing');
+  assert.equal(urlKey(' https://x.y/z '), urlKey('https://x.y/z'), 'key ignores surrounding whitespace');
+  assert.equal(urlKey('https://x.y/z').length, 16);
+});
+
 console.log(`\n${fail.length ? '✖' : '▸'} ${pass} passed, ${fail.length} failed\n`);
 process.exit(fail.length ? 1 : 0);

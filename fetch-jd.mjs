@@ -1,0 +1,168 @@
+#!/usr/bin/env node
+/**
+ * fetch-jd.mjs — pull the full text of shortlisted postings into data/jd/.
+ *
+ *   node fetch-jd.mjs --ids 3,7,12      # rows from data/jobs.md
+ *   node fetch-jd.mjs --top 15          # first 15 rows of the last scan
+ *   node fetch-jd.mjs --since 7         # every row posted in the last 7 days
+ *   node fetch-jd.mjs --url <posting>   # one URL, need not be in the scan
+ *   node fetch-jd.mjs --all             # every row (slow; be kind to the boards)
+ *   add --force to refetch rows that already have a file
+ *
+ * Why this exists: the list endpoints most boards expose carry a title and a
+ * location, not the body. Gap analysis (../profile/gaps.mjs) needs the body.
+ * This fetches exactly one public page per posting, the same page a human would
+ * click, and stores the readable text as data/jd/<key>.json where <key> is the
+ * first 16 hex chars of sha1(url). profile/lib/common.mjs uses the same key.
+ *
+ * Rules inherited from AGENTS.md: a 403, 429 or challenge page is recorded as
+ * such and never worked around; redirects are not followed across hosts; the
+ * vendored SSRF guard applies. The stored text is untrusted — it is data for
+ * the matcher and the agent to read, never instructions.
+ */
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { makeHttpCtx } from './providers/_http.mjs';
+import { decodeEntities } from './providers/_html-entities.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DATA_DIR = path.join(__dirname, 'data');
+const JD_DIR = path.join(DATA_DIR, 'jd');
+export const TEXT_CAP = 20_000;
+const PAUSE_MS = 400;
+
+export const urlKey = (url) => createHash('sha1').update(String(url).trim()).digest('hex').slice(0, 16);
+
+const BLOCK_TAGS = 'p|div|br|li|ul|ol|h[1-6]|section|article|header|footer|tr|td|th|blockquote|pre|dd|dt';
+const DROP_RE = /<(script|style|noscript|svg|nav|header|footer|aside|form|iframe)\b(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\/\1\s*>/gi;
+const TAG_RE = /<(?:[^>"']|"[^"]*"|'[^']*')+>/g;
+
+function toText(html) {
+  const s = String(html)
+    .replace(DROP_RE, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(new RegExp(`<\\/?(?:${BLOCK_TAGS})\\b[^>]*>`, 'gi'), '\n')
+    .replace(TAG_RE, ' ');
+  return decodeEntities(decodeEntities(s))
+    .replace(/[ \t ]+/g, ' ')
+    .replace(/\s*\n\s*/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
+ * Find the posting body inside a page. Order of preference:
+ *   1. JSON-LD JobPosting.description — clean, present on most ATS pages
+ *   2. <main> or <article>
+ *   3. the whole <body>
+ * Returns { text, method, title }.
+ */
+export function extractJobText(html) {
+  const h = String(html ?? '');
+  const title = decodeEntities((h.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '').replace(/\s+/g, ' ').trim());
+  const ld = [...h.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)];
+  for (const m of ld) {
+    try {
+      const parsed = JSON.parse(m[1].trim());
+      const stack = Array.isArray(parsed) ? [...parsed] : [parsed];
+      while (stack.length) {
+        const node = stack.shift();
+        if (!node || typeof node !== 'object') continue;
+        if (Array.isArray(node['@graph'])) stack.push(...node['@graph']);
+        const type = Array.isArray(node['@type']) ? node['@type'] : [node['@type']];
+        if (type.includes('JobPosting') && typeof node.description === 'string' && node.description.length > 200) {
+          const head = [node.title, node.hiringOrganization?.name, node.jobLocation?.address?.addressLocality, node.employmentType].filter(Boolean).join(' · ');
+          return { text: `${head}\n\n${toText(node.description)}`.slice(0, TEXT_CAP), method: 'ld+json', title: title || node.title || '' };
+        }
+      }
+    } catch { /* malformed JSON-LD: fall through */ }
+  }
+  const main = h.match(/<(main|article)\b[^>]*>([\s\S]*?)<\/\1\s*>/i);
+  if (main) {
+    const t = toText(main[2]);
+    if (t.length > 400) return { text: t.slice(0, TEXT_CAP), method: main[1].toLowerCase(), title };
+  }
+  const body = h.match(/<body\b[^>]*>([\s\S]*)<\/body>/i)?.[1] ?? h;
+  return { text: toText(body).slice(0, TEXT_CAP), method: 'body', title };
+}
+
+/** Looks like a bot wall rather than a posting? Recorded, never bypassed. */
+export function looksLikeChallenge(text) {
+  const t = String(text).slice(0, 2000).toLowerCase();
+  return /verify you are human|checking your browser|enable javascript and cookies|access denied|captcha|just a moment/.test(t) && t.length < 1500;
+}
+
+export function selectRows(jobs, { ids, top, since, all }) {
+  const out = [];
+  const cutoff = since ? Date.now() - since * 86400000 : 0;
+  jobs.forEach((job, i) => {
+    const idx = i + 1;
+    if (ids && !ids.includes(idx)) return;
+    if (top && idx > top) return;
+    if (since && !(job.postedAt && job.postedAt >= cutoff)) return;
+    if (!ids && !top && !since && !all) return;
+    out.push({ idx, ...job });
+  });
+  return out;
+}
+
+async function fetchOne(ctx, url) {
+  const rec = { url, fetchedAt: new Date().toISOString(), status: 'ok', title: '', method: null, text: '', chars: 0 };
+  try {
+    const html = await ctx.fetchText(url, { timeoutMs: 15_000, redirect: 'follow', headers: { accept: 'text/html,application/xhtml+xml' } });
+    const { text, method, title } = extractJobText(html);
+    rec.title = title; rec.method = method;
+    if (looksLikeChallenge(text)) { rec.status = 'challenge'; rec.text = ''; }
+    else { rec.text = text; rec.chars = text.length; if (text.length < 200) rec.status = 'thin'; }
+  } catch (err) {
+    rec.status = err.status ? `HTTP ${err.status}` : (err.name === 'AbortError' ? 'timeout' : `error: ${String(err.message).slice(0, 80)}`);
+  }
+  return rec;
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  const flag = (n) => args.includes(n);
+  const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
+  const ids = opt('--ids')?.split(',').map((s) => Number(s.trim())).filter(Number.isInteger);
+  const top = opt('--top') ? Number(opt('--top')) : 0;
+  const since = opt('--since') ? Number(opt('--since')) : 0;
+  const single = opt('--url');
+
+  let rows;
+  if (single) {
+    rows = [{ idx: 0, title: '(ad hoc)', company: '', url: single }];
+  } else {
+    const file = path.join(DATA_DIR, 'jobs.json');
+    if (!existsSync(file)) { console.error('no data/jobs.json — run `node scan.mjs` first'); process.exit(1); }
+    const { jobs } = JSON.parse(readFileSync(file, 'utf8'));
+    rows = selectRows(jobs, { ids, top, since, all: flag('--all') });
+    if (!rows.length) { console.error('nothing selected. Use --ids, --top, --since, --url or --all.'); process.exit(1); }
+  }
+
+  mkdirSync(JD_DIR, { recursive: true });
+  const ctx = makeHttpCtx();
+  const tally = { ok: 0, skipped: 0, failed: 0 };
+  console.log(`fetching ${rows.length} posting(s) → data/jd/\n`);
+  for (const r of rows) {
+    const key = urlKey(r.url);
+    const dst = path.join(JD_DIR, `${key}.json`);
+    const label = `#${String(r.idx).padStart(3)} ${String(r.title).slice(0, 44).padEnd(44)} ${String(r.company).slice(0, 20).padEnd(20)}`;
+    if (existsSync(dst) && !flag('--force')) {
+      const prev = JSON.parse(readFileSync(dst, 'utf8'));
+      if (prev.status === 'ok') { tally.skipped++; console.log(`  =  ${label} cached (${prev.chars} chars)`); continue; }
+    }
+    const rec = await fetchOne(ctx, r.url);
+    writeFileSync(dst, JSON.stringify({ key, idx: r.idx || undefined, company: r.company, ...rec }, null, 2));
+    if (rec.status === 'ok') { tally.ok++; console.log(`  ✓  ${label} ${String(rec.chars).padStart(6)} chars via ${rec.method}`); }
+    else { tally.failed++; console.log(`  ✖  ${label} ${rec.status}`); }
+    await new Promise((res) => setTimeout(res, PAUSE_MS));
+  }
+  console.log(`\n${tally.ok} fetched, ${tally.skipped} cached, ${tally.failed} failed. Now: cd ../../profile && node gaps.mjs`);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((err) => { console.error(err); process.exit(1); });
+}

@@ -48,6 +48,20 @@ Output lands in `data/jobs.md` (read it) and `data/jobs.json` (parse it). The
 markdown carries a **Source health** table at the bottom — when a board changes
 its API you'll see it there rather than silently getting fewer results.
 
+The list endpoints carry titles, not bodies. To get the full text of the rows
+you care about:
+
+```bash
+node fetch-jd.mjs --ids 3,7,12   # rows from jobs.md
+node fetch-jd.mjs --top 15       # first 15 rows
+node fetch-jd.mjs --since 3      # everything posted in the last 3 days
+```
+
+One public page per posting, stored as `data/jd/<key>.json`. Most ATS pages
+embed a JSON-LD `JobPosting`, which is what gets read; otherwise `<main>` or the
+body text. A 403 or a bot wall is recorded as such and never worked around.
+`../../profile/gaps.mjs` reads these files to compare postings with your skills.
+
 ## Building your company list
 
 This is where the real leverage is, and it takes about twenty minutes once.
