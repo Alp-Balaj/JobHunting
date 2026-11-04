@@ -14,6 +14,7 @@ for a in "$@"; do
 done
 [ -n "$file" ] || { echo "latexmk shim: no input file" >&2; exit 2; }
 mkdir -p "$out"
-tectonic -X compile --keep-logs --outdir "$out" "$file" >/dev/null
+# xelatex resolves \input relative to the working directory; tectonic only looks beside the input file.
+tectonic -X compile -Z search-path="$PWD" --keep-logs --outdir "$out" "$file" >/dev/null
 base=$(basename "${file%.tex}")
 if [ -n "$job" ] && [ "$job" != "$base" ]; then mv -f "$out/$base.pdf" "$out/$job.pdf"; fi
