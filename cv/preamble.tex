@@ -1,0 +1,48 @@
+% ---------------------------------------------------------------
+% Shared preamble. Layout lives here and nowhere else.
+% Deliberately plain: no sidebars, no columns, no tikz.
+% Anything fancier breaks text extraction, which is what ATS reads.
+% ---------------------------------------------------------------
+% XeLaTeX + a real system font. Gives native Unicode (Prishtinë, Kelmendi)
+% and a clean text layer, which is what a parser actually reads.
+% Swap the font here and nowhere else.
+\usepackage{fontspec}
+\setmainfont{Latin Modern Roman}
+\usepackage[margin=1.5cm]{geometry}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xcolor}
+
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+
+% Section headings: small caps, rule underneath.
+\titleformat{\section}
+  {\large\scshape\raggedright}
+  {}{0pt}{}[\vspace{-6pt}\rule{\textwidth}{0.6pt}]
+\titlespacing{\section}{0pt}{10pt}{6pt}
+
+% \cventry{Title}{Organisation}{Dates}{Location}
+\newcommand{\cventry}[4]{%
+  \vspace{4pt}%
+  {\bfseries #1} \hfill {\small #3}\\%
+  {\itshape #2} \hfill {\small #4}%
+  \vspace{2pt}%
+}
+
+% \project{Name}{URL}{One-line what-it-is}
+\newcommand{\project}[3]{%
+  \vspace{4pt}%
+  {\bfseries #1} \hfill {\small\url{#2}}\\%
+  #3%
+  \vspace{2pt}%
+}
+
+% Bullets. Tight, no bullet glyph games, extraction-safe.
+\newenvironment{bullets}
+  {\begin{itemize}[leftmargin=1.2em,itemsep=1pt,topsep=3pt,parsep=0pt]}
+  {\end{itemize}}
+
+% \skillrow{Label}{Comma, separated, values}
+\newcommand{\skillrow}[2]{{\bfseries #1:} #2\\[2pt]}

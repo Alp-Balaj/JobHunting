@@ -1,0 +1,35 @@
+% =================================================================
+% ONE FILE PER APPLICATION. Not per role type.
+% Copy it with ./new.sh <company>, then edit two things:
+%   1. the summary below
+%   2. which blocks you \input, and in what order
+% Never edit content/ to suit one application. Content is shared.
+% =================================================================
+\documentclass[11pt,a4paper]{article}
+\input{preamble}
+
+\begin{document}
+
+\input{content/header}
+
+% ---- The only per-application prose. Rewrite it every time. -------
+% Two lines max. Say what you are and what you want, in their words.
+\section{Summary}
+TODO: two lines. Who you are for THIS company.
+
+% ---- Experience: newest first. Comment out what doesn't serve. ---
+\section{Experience}
+\input{content/experience/moveo}
+\input{content/experience/interadria}
+
+% ---- Projects: three slots. Order is the argument you're making. -
+\section{Projects}
+\input{content/projects/orchestrator}
+\input{content/projects/recipe-app}
+\input{content/projects/expense-tracker}
+% \input{content/projects/dotfiles}
+
+\input{content/skills}
+\input{content/education}
+
+\end{document}
