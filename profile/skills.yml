@@ -64,8 +64,9 @@ skills:
     category: languages
     aliases: [golang]
     patterns: ["\\bGo\\b(?!\\s+(to|for|live|through|beyond|above|the|out|over|ahead|get|back|on\\b))"]
-    state: not-yet
+    state: learning
     evidence: []
+    tier: go
   - id: rust
     name: Rust
     category: languages

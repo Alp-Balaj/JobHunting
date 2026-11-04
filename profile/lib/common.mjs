@@ -156,3 +156,34 @@ export function hasEvidence(skill) {
 export function tex(s) {
   return String(s).replace(/(?<!\\)([&%$#_{}~^])/g, '\\$1');
 }
+
+// ── The Skills section ──────────────────────────────────────────────────────
+/** Category → row on the CV. Data folds into Backend: on a one-page CV the split bought nothing. */
+export const CV_ROW_OF = { data: 'backend' };
+export const CV_ROW_ORDER = CATEGORY_ORDER.filter((c) => !CV_ROW_OF[c]);
+
+/**
+ * \skillrow lines for the skills given (the caller has already applied the rule: have + evidence,
+ * plus, for an application, everything the posting names). Inside a row the skills the posting
+ * asks for come first, so the first words of every row are the ones the reader is scanning for.
+ * Rows with a committed skill carry a comment naming it. Spoken languages are in the header.
+ */
+export function skillRows(skills, { wantedIds = new Set(), committedIds = new Set() } = {}) {
+  const rows = [];
+  for (const row of CV_ROW_ORDER) {
+    const inRow = skills.filter((s) => (CV_ROW_OF[s.category] ?? s.category) === row);
+    if (!inRow.length) continue;
+    const ordered = [...inRow.filter((s) => wantedIds.has(s.id)), ...inRow.filter((s) => !wantedIds.has(s.id))];
+    const names = ordered.map((s) => tex(s.label ?? s.name)).join(', ');
+    const learn = ordered.filter((s) => committedIds.has(s.id)).map((s) => s.name);
+    rows.push(`\\skillrow{${CATEGORY_LABEL[row]}}{${names}}${learn.length ? `   % committed, learn before the interview: ${learn.join(', ')}` : ''}`);
+  }
+  return rows;
+}
+
+/** The skill-id tags on each \tb bullet of a cv content block, in order. [] when the file has none. */
+export function bulletTags(file) {
+  if (!existsSync(file)) return [];
+  return [...readFileSync(file, 'utf8').matchAll(/\\tb\{([^}]*)\}/g)]
+    .map((m) => m[1].split(',').map((x) => x.trim()).filter(Boolean));
+}

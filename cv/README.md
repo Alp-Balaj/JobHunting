@@ -6,14 +6,17 @@ One content library. One file per application. No branches.
 
 ```bash
 ./new.sh acme-corp     # copies the template, opens it
-./build.sh acme-corp   # -> out/acme-corp.pdf
+./build.sh acme-corp   # -> out/acme-corp.pdf, then checks it (see below)
 ./build.sh             # builds everything
-git tag sent/2026-09-acme-corp   # after you send it
+cd ../profile && node track.mjs acme-corp --status sent   # freezes out/acme-corp.pdf as sent/acme-corp-<date>.pdf
+git add sent && git commit                                # that file is the page they are holding
 ```
 
-The tag is the point of using git here. It freezes the exact PDF a company
-is holding, so when they call in three months you can rebuild what they read.
-Branches can't do that — they keep moving.
+`out/` is scratch and gitignored. `sent/` is the record: the exact PDF a company
+received, copied there by `track.mjs` when you mark the application sent, so
+when they call in three months you open what they read instead of rebuilding
+it with whatever TeX engine is around by then. `track.mjs` refuses to freeze a
+PDF that still has a placeholder in it.
 
 ## From a posting
 
@@ -24,24 +27,58 @@ cd ../profile && node tailor.mjs 12 --slug acme-corp   # posting #12 from jobsca
 ```
 
 The file it writes is the template with the blocks ordered by overlap with the
-posting, a `matches:` comment on each `\input` so you know what to cut, and a
-header comment listing what the posting wants that you have, are learning, or
-do not have yet. The summary is still yours to write.
+posting, a `\wanted{...}` line naming the posting's skills, a `matches:` and
+`trimmed:` comment on each `\input` so you know what to cut, and a header
+comment listing what the posting wants that you have, are learning, or do not
+have yet. The summary is still yours to write.
+
+## What build.sh checks
+
+After every build the PDF is read the way a recipient's software reads it:
+
+- the text layer extracts, with the sections in page order (what an ATS parses);
+- no placeholder survived: `TODO`, `YOURHANDLE`, `YOURAPP`. One of these makes
+  the script exit 1 after building everything, so a CV with a TODO on it cannot
+  pass as finished;
+- one page. When it is not, how many lines spilled onto page 2.
+
+## Getting to one page
+
+Every bullet in `content/` is tagged with the skill ids it is evidence for:
+
+```latex
+\tb{kafka,aws,microservices}{Designed and built microservice architectures ...}
+```
+
+An application file says what the posting wants and, optionally, trims:
+
+```latex
+\wanted{kafka,aws,ai-agents}
+\trimbullets          % from here on, a tagged bullet prints only if one of its ids is wanted
+\input{content/experience/moveo}
+\allbullets           % this block in full again
+\input{content/experience/interadria}
+```
+
+A block whose bullets all trim away drops its list rather than leaving an
+empty bullet. `tailor.mjs` writes `\wanted` from the posting and switches
+`\trimbullets` on when every block keeps at least one bullet and at least half
+survive overall; otherwise it leaves the line commented out with the numbers.
+The order to cut in: enable `\trimbullets`, then a project slot, then a block.
 
 ## Rules
 
-- `content/` is shared. Never edit it to suit one application.
+- `content/` is shared. Never edit it to suit one application. Tag new bullets.
 - `content/skills.tex` is **generated** by `../profile/render-skills.mjs` from
   `../profile/skills.yml`: only skills with state `have` and evidence appear.
   An application written by `tailor.mjs` carries its own inline Skills section
-  instead: the evidenced skills plus everything the posting names, each gap
-  marked `committed` in a comment because it is now a brian-brennt tier to
-  learn before the interview.
-- `applications/*.tex` is where you choose blocks and order. That's the
-  whole customisation surface, plus the summary.
+  instead: the evidenced skills plus everything the posting names, the
+  posting's skills first in each row, each gap marked `committed` in a comment
+  because it is now a brian-brennt tier to learn before the interview.
+- `applications/*.tex` is where you choose blocks, order and trimming. That's
+  the whole customisation surface, plus the summary.
 - Three project slots. If you want a fourth in, something comes out.
-- `build.sh` checks the PDF extracts as readable text and warns above one
-  page. Both warnings are worth obeying.
+- Spoken languages are one item in the header line, not a Skills row.
 
 ## Requires
 
@@ -53,7 +90,9 @@ sudo pacman -S texlive-basic texlive-latex texlive-latexrecommended \
 ```
 
 `texlive-binextra` gives `latexmk`, `poppler` gives `pdftotext`/`pdfinfo`.
-Builds with XeLaTeX so `ë` and the like come out as real characters.
+Builds with XeLaTeX. The font is TeX Gyre Heros (in `texlive-fontsrecommended`
+and tectonic's bundle), loaded by file name so no system font setup is needed;
+Latin Modern is the fallback if it is missing. Windows: MiKTeX has both.
 
 ## Placeholders to fill
 
@@ -61,3 +100,5 @@ Builds with XeLaTeX so `ë` and the like come out as real characters.
 - `YOURAPP.example` in the recipe app and expense tracker
 - every `TODO:` — the `TODO:` in a bullet means that bullet has no number
   in it yet
+
+`build.sh` lists what is left, per PDF, until none remain.

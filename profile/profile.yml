@@ -17,7 +17,8 @@ candidate:
   github: ""        # TODO: handle. cv/content/header.tex still says YOURHANDLE.
   linkedin: ""      # TODO
 
-# Spoken languages. Rendered as the last skills row of the CV.
+# Spoken languages. On the CV they are the last item of the header line
+# (cv/content/header.tex, by hand), not a Skills row.
 languages:
   - Albanian (native)
   - English (fluent)
@@ -44,10 +45,9 @@ history:
     skills: [csharp, dotnet, angular, mssql, sql, rest, websockets, azure, system-design]
     confirmed: true
 
-# Blocks in cv/content/experience that are NOT part of the confirmed history
-# (interadria-first, interadria-return, work-travel, tender-consulting) were
-# written before this file existed and contradict it. They are not referenced
-# here; delete them once nothing in cv/applications/ uses them.
+# Bullets inside each block are tagged \tb{skill-ids}{...}; an application
+# with \trimbullets keeps only the bullets tagged with a skill the posting
+# names. Tags are checked against skills.yml by test.mjs.
 
 projects:
   - name: AI Agent Orchestrator

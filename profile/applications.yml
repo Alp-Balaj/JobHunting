@@ -3,6 +3,22 @@
 # committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.
 # Edit by hand or with: node track.mjs <slug> --status sent --interview 2026-11-20
 applications:
+  - slug: vmem
+    company: Matchmatch
+    title: Staff AI Software Engineer
+    url: https://www.arbeitnow.com/jobs/companies/matchmatch/remote-staff-ai-software-engineer-302654
+    source: arbeitnow
+    posting: 42
+    created: '2026-11-04'
+    status: drafted
+    interview: null
+    coverage: 88
+    have:
+      - typescript
+      - python
+      - ai-agents
+    committed:
+      - go
   - slug: rockstardevelopers
     company: Rockstardevelopers GmbH
     title: Backend-Entwickler C# / .NET – ASP.NET, SQL Server (m/w/d)

@@ -28,6 +28,8 @@ Two things stay strict:
 
 - The **shared** skills block (`cv/content/skills.tex`, used by the plain
   template) lists only `have` + evidence. `render-skills.mjs` generates it.
+  Row layout is one function (`lib/common.mjs skillRows`) shared with
+  `tailor.mjs`, which additionally puts the posting's skills first in each row.
 - Promotion to `have` needs evidence and, when a tier exists, a beaten hearing
   (`promote.mjs` refuses otherwise). So a committed skill becomes a permanent CV
   line only once it has actually been learned.
@@ -87,7 +89,7 @@ In Claude Code, from this folder: `/daily` does the above and shortlists;
 node gaps.mjs [--since N] [--job <n|text>] [--all] [--push]
 node render-skills.mjs [--dry]                      # skills.yml → cv/content/skills.tex
 node tailor.mjs <n|text> [--slug name] [--force] [--no-commit]   # one posting → application CV + learning commitments
-node track.mjs [<slug> --status sent|interview|rejected... --interview YYYY-MM-DD]   # list / update applications
+node track.mjs [<slug> --status sent|interview|rejected... --interview YYYY-MM-DD]   # list / update applications; sent freezes the PDF into cv/sent/
 node learn.mjs <id> [--register]                    # one gap → brian-brennt tier (tailor writes the skeleton; you write the pack; --register adds it)
 node promote.mjs <id> --to have|learning|not-yet [--evidence <block|url>]... [--progress <export.json>]
 node test.mjs
@@ -105,7 +107,11 @@ Row numbers (`#`) are the same as in `jobscan/data/jobs.md`.
    wanted it, in what words); the application is in `applications.yml`.
 2. Write the pack (`/learn kubernetes`), then `node learn.mjs kubernetes --register`.
    The tier is in the game, under "Before the interview · Acme".
-3. Write the Summary, `./build.sh acme`, send it. `node track.mjs acme --status sent`.
+3. Write the Summary, `./build.sh acme`. It reports lines over one page and exits 1 while a
+   placeholder (TODO, YOURHANDLE) is in the PDF. Over a page: `	rimbullets` in the .tex keeps only
+   the bullets tagged with a skill the posting names (tailor turns it on when enough survive), then
+   cut a block. Send it. `node track.mjs acme --status sent` freezes the PDF as `cv/sent/acme-<date>.pdf`;
+   commit that file.
 4. They call: `node track.mjs acme --interview 2026-11-20`. brian-brennt now
    counts down to that date and caps review intervals to fit.
 5. Drill daily. Build something small and real with it. Beat the hearing.

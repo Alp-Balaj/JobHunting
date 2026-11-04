@@ -10,3 +10,4 @@ profile/skills.yml
 cv/applications/
 cv/content/skills.tex
 cv/out/
+cv/sent/

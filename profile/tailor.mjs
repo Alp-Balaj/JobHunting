@@ -11,8 +11,10 @@
  *
  * The flow Alp asked for: find posting → put everything on the CV → the skills he lacks become
  * brian-brennt tiers → learn them before the interview. So this script:
- *   1. writes cv/applications/<slug>.tex with blocks ordered by overlap and an inline Skills
- *      section = evidenced `have` skills + every skill the posting names that is not `have`;
+ *   1. writes cv/applications/<slug>.tex: blocks ordered by overlap, a \wanted{...} line naming the
+ *      posting's skill ids so \trimbullets can keep only the tagged bullets that answer the posting,
+ *      and an inline Skills section = evidenced `have` skills + every skill the posting names that
+ *      is not `have`, with the posting's skills first in every row;
  *   2. flips those gap skills to `learning` in skills.yml and writes a skeleton pack for each
  *      one the game does not teach yet (write the pack with /learn <id>, then learn.mjs --register);
  *   3. records the application in applications.yml and refreshes brian-brennt/content/targets.json,
@@ -21,10 +23,10 @@
  */
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
-import { OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, slugify, todayStr, tex, hasEvidence, CATEGORY_ORDER, CATEGORY_LABEL } from './lib/common.mjs';
+import { OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, slugify, todayStr, tex, hasEvidence, skillRows, bulletTags } from './lib/common.mjs';
 import { editSkill } from './lib/skills-edit.mjs';
 import { hasPack, writeSkeleton, tierIdFor } from './lib/packs.mjs';
-import { upsertApplication, pushTargets } from './lib/applications.mjs';
+import { upsertApplication, loadApplications, pushTargets } from './lib/applications.mjs';
 
 const args = process.argv.slice(2);
 const sel = args.find((a) => !a.startsWith('--'));
@@ -35,15 +37,29 @@ if (!sel) { console.error('usage: node tailor.mjs <#|substring> [--slug name] [-
 const gapsFile = path.join(OUT_DIR, 'gaps.json');
 if (!existsSync(gapsFile)) { console.error('no out/gaps.json — run `node gaps.mjs` first'); process.exit(1); }
 const gaps = JSON.parse(readFileSync(gapsFile, 'utf8'));
-const n = Number(sel);
-const job = gaps.jobs.find((j) => (Number.isInteger(n) ? j.idx === n : `${j.title} ${j.company} ${j.url}`.toLowerCase().includes(sel.toLowerCase())));
-if (!job) { console.error(`no posting matches "${sel}" in out/gaps.json (${gaps.jobs.length} rows). If it was filtered as too thin, re-run gaps.mjs --all.`); process.exit(1); }
-
 const pipeline = loadPipeline();
 const profile = loadProfile();
 const skills = loadSkills();
 const byId = new Map(skills.map((s) => [s.id, s]));
 const cvRoot = repoPath(pipeline, 'cv');
+
+// Which posting? Row numbers change with every scan, so an application that already exists under
+// --slug is resolved by its recorded URL first. When that posting has left gaps.json altogether,
+// the CV is rebuilt from the application entry itself (its have + committed skills are the posting's).
+const n = Number(sel);
+const prior = opt('--slug') ? loadApplications().find((a) => a.slug === slugify(opt('--slug'))) : null;
+let job = prior && gaps.jobs.find((j) => j.url === prior.url);
+if (job && Number.isInteger(n) && job.idx !== n) console.log(`note: ${prior.slug} is posting #${job.idx} now (was #${n}); using the recorded URL`);
+if (!prior) job = gaps.jobs.find((j) => (Number.isInteger(n) ? j.idx === n : `${j.title} ${j.company} ${j.url}`.toLowerCase().includes(sel.toLowerCase())));
+if (!job && prior) {
+  const sk = (ids) => ids.map((id) => byId.get(id)).filter(Boolean);
+  const named = [...new Set([...(prior.have ?? []), ...(prior.committed ?? [])])];
+  const bucket = (st) => sk(named).filter((s) => s.state === st).map((s) => ({ id: s.id, name: s.name, unproven: st === 'have' && !hasEvidence(s) }));
+  job = { idx: prior.posting, title: prior.title, company: prior.company, url: prior.url, source: prior.source, location: '', postedAt: '',
+          hasJd: true, requirements: named.length, coverage: prior.coverage, skills: { have: bucket('have'), learning: bucket('learning'), 'not-yet': bucket('not-yet') } };
+  console.log(`note: posting #${prior.posting} is no longer in out/gaps.json; rebuilding ${prior.slug} from applications.yml (${named.length} skills)`);
+}
+if (!job) { console.error(`no posting matches "${sel}" in out/gaps.json (${gaps.jobs.length} rows). If it was filtered as too thin, re-run gaps.mjs --all.`); process.exit(1); }
 const wantedIds = new Set(['have', 'learning', 'not-yet'].flatMap((st) => job.skills[st].map((s) => s.id)));
 
 const slug = slugify(opt('--slug') ?? job.company ?? job.title);
@@ -56,31 +72,38 @@ const wantedSkills = [...wantedIds].map((id) => byId.get(id)).filter(Boolean);
 const committed = wantedSkills.filter((s) => s.state !== 'have');                 // learning or not-yet → tier to beat
 const unproven = wantedSkills.filter((s) => s.state === 'have' && !hasEvidence(s)); // claimed, needs evidence, not a lesson
 const onCv = [...new Map([...evidenced, ...unproven, ...committed].map((s) => [s.id, s])).values()];
-
-const C = (s) => `% ${s}`;
-const skillRows = [];
-for (const cat of CATEGORY_ORDER) {
-  const inCat = onCv.filter((s) => s.category === cat);
-  if (!inCat.length) continue;
-  const names = inCat.map((s) => tex(s.label ?? s.name)).join(', ');
-  const learn = inCat.filter((s) => committed.includes(s)).map((s) => s.name);
-  skillRows.push(`\\skillrow{${CATEGORY_LABEL[cat]}}{${names}}${learn.length ? `   ${C(`committed, learn before the interview: ${learn.join(', ')}`)}` : ''}`);
-}
-if (Array.isArray(profile.languages) && profile.languages.length) skillRows.push(`\\skillrow{Spoken}{${profile.languages.map(tex).join(', ')}}`);
+const skillLines = skillRows(onCv, { wantedIds, committedIds: new Set(committed.map((s) => s.id)) });
 
 // ── experience and projects ─────────────────────────────────────────────────
+// Each block gets a comment: which wanted skills it is evidence for (profile.yml), and how many of
+// its tagged bullets would survive \trimbullets. That is the number to look at when cutting.
+const C = (s) => `% ${s}`;
 const overlap = (block) => (block.skills || []).filter((id) => wantedIds.has(id));
 const texPath = (block) => block.replace(/\.tex$/, '');
 const nameOf = (id) => byId.get(id)?.name ?? id;
-const expLines = (profile.history || []).filter((h) => h.block).map((h) => {
-  const m = overlap(h);
-  return `\\input{${texPath(h.block)}}   ${C(m.length ? `matches: ${m.map(nameOf).join(', ')}` : 'no skill overlap with this posting')}`;
-});
-const projects = (profile.projects || []).filter((p) => p.block).map((p) => ({ ...p, m: overlap(p) })).sort((a, b) => b.m.length - a.m.length);
-const projLines = projects.map((p, i) => {
-  const note = C(p.m.length ? `matches: ${p.m.map(nameOf).join(', ')}` : 'no overlap');
-  return i < 3 ? `\\input{${texPath(p.block)}}   ${note}` : `% \\input{${texPath(p.block)}}   ${note}`;
-});
+const describe = (b) => {
+  const tags = bulletTags(path.join(cvRoot, b.block));
+  const keep = tags.filter((t) => t.some((id) => wantedIds.has(id))).length;
+  const m = overlap(b);
+  const what = m.length ? `matches: ${m.map(nameOf).join(', ')}` : 'no skill overlap with this posting';
+  const trim = tags.length ? ` · trimmed: ${keep} of ${tags.length} bullets` : '';
+  return { tags: tags.length, keep, note: C(what + trim) };
+};
+const expBlocks = (profile.history || []).filter((h) => h.block).map((h) => ({ ...h, ...describe(h) }));
+const expLines = expBlocks.map((h) => `\\input{${texPath(h.block)}}   ${h.note}`);
+const projBlocks = (profile.projects || []).filter((p) => p.block).map((p) => ({ ...p, m: overlap(p), ...describe(p) })).sort((a, b) => b.m.length - a.m.length);
+const projLines = projBlocks.map((p, i) => (i < 3 ? `\\input{${texPath(p.block)}}   ${p.note}` : `% \\input{${texPath(p.block)}}   ${p.note}`));
+
+// \trimbullets goes on when it is safe: every included block with tags keeps at least one bullet,
+// and at least half of all tagged bullets survive. Otherwise it is written commented out, with the
+// numbers, so turning it on is a one-line decision when the PDF runs over a page.
+const included = [...expBlocks, ...projBlocks.slice(0, 3)];
+const totalTags = included.reduce((a, b) => a + b.tags, 0);
+const totalKeep = included.reduce((a, b) => a + b.keep, 0);
+const trimOn = totalTags > 0 && included.every((b) => b.tags === 0 || b.keep >= 1) && totalKeep * 2 >= totalTags;
+const trimLine = trimOn
+  ? `\\trimbullets   % keeps ${totalKeep} of ${totalTags} tagged bullets; comment out to show them all`
+  : `% \\trimbullets   % off: would keep only ${totalKeep} of ${totalTags} tagged bullets. Enable when the PDF is over one page.`;
 
 const list = (st) => job.skills[st].map((s) => s.name).join(', ') || '—';
 const committedNames = committed.map((s) => s.name);
@@ -89,7 +112,7 @@ const out = `% =================================================================
 % ONE FILE PER APPLICATION. Not per role type.
 % Generated by profile/tailor.mjs on ${todayStr()} from posting #${job.idx}. Edit freely; it is yours now.
 %   1. rewrite the Summary below (two lines, their words)
-%   2. cut blocks until the PDF is one page (./build.sh ${slug} tells you)
+%   2. ./build.sh ${slug}: if it is over one page, enable \\trimbullets, then cut a block
 % Never edit content/ to suit one application. Content is shared.
 % =================================================================
 % ${job.title} -- ${job.company}${job.location ? ` (${job.location})` : ''}
@@ -104,7 +127,7 @@ const out = `% =================================================================
 % COMMITMENT
 %   This CV lists everything above. ${committedNames.length ? `The following were not 'have' when it was written and are\n%   now learning tiers in brian-brennt, due before this interview: ${committedNames.join(', ')}.` : 'Nothing on it is unproven.'}
 ${unproven.length ? `%   Claimed but not evidenced (on the CV, no lesson): ${unproven.map((s) => s.name).join(', ')}. Add evidence in skills.yml.\n` : ''}%   Track the application: node track.mjs ${slug} --status sent --interview YYYY-MM-DD   (in profile/)
-\\documentclass[11pt,a4paper]{article}
+\\documentclass[10pt,a4paper]{article}
 \\input{preamble}
 
 \\begin{document}
@@ -116,6 +139,12 @@ ${unproven.length ? `%   Claimed but not evidenced (on the CV, no lesson): ${unp
 \\section{Summary}
 TODO: two lines. Who you are for ${tex(job.company)}, for the \`\`${tex(job.title)}'' role.
 
+% ---- What the posting asks for (skill ids). With \\trimbullets on, a tagged bullet prints only
+% when one of these ids is on it; a block that keeps nothing drops its list. \\allbullets before an
+% \\input shows that block in full again.
+\\wanted{${[...wantedIds].join(',')}}
+${trimLine}
+
 % ---- Experience: newest first. Comment out what doesn't serve. ---
 \\section{Experience}
 ${expLines.join('\n')}
@@ -124,10 +153,10 @@ ${expLines.join('\n')}
 \\section{Projects}
 ${projLines.join('\n')}
 
-% ---- Skills: evidenced 'have' + everything this posting names. ----
+% ---- Skills: evidenced 'have' + everything this posting names, the posting's first in each row.
 % Built from profile/skills.yml for this posting; the shared content/skills.tex is 'have' only.
 \\section{Skills}
-${skillRows.join('\n')}
+${skillLines.join('\n')}
 
 \\input{content/education}
 
@@ -140,6 +169,7 @@ console.log(`posting #${job.idx}: ${job.title} — ${job.company}  (coverage ${j
 console.log(`  have       ${list('have')}`);
 console.log(`  learning   ${list('learning')}`);
 console.log(`  not yet    ${list('not-yet')}`);
+console.log(`  bullets    \\trimbullets ${trimOn ? 'on' : 'off'}: ${totalKeep} of ${totalTags} tagged bullets answer this posting`);
 
 // ── the commitment: gaps become learning tiers ──────────────────────────────
 if (!flag('--no-commit')) {
@@ -156,7 +186,8 @@ if (!flag('--no-commit')) {
   }
   upsertApplication({
     slug, company: job.company, title: job.title, url: job.url, source: job.source, posting: job.idx,
-    created: todayStr(), status: 'drafted', interview: null, coverage: job.coverage,
+    created: prior?.created ?? todayStr(), status: prior?.status ?? 'drafted', interview: prior?.interview ?? null, coverage: job.coverage,
+    ...(prior?.sent ? { sent: prior.sent, pdf: prior.pdf } : {}),
     have: job.skills.have.filter((s) => !s.unproven).map((s) => s.id),
     committed: committed.map((s) => s.id),
   });

@@ -171,7 +171,8 @@ async function action(body) {
     }
     case 'build': {
       const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw Object.assign(new Error('bad slug'), { code: 400 });
-      return run(`Build ${slug}.pdf`, [{ cmd: 'bash', args: ['./build.sh', slug], cwd: P.cv, show: `./build.sh ${slug}` }]);
+      // build.sh exits 1 while a placeholder (TODO, YOURHANDLE) is in the PDF; the PDF is still written and the log says what is left.
+      return run(`Build ${slug}.pdf`, [{ cmd: 'bash', args: ['./build.sh', slug], cwd: P.cv, show: `./build.sh ${slug}`, optional: true }]);
     }
     case 'learn': {
       const id = String(body.id || ''); if (!SKILL_ID.test(id)) throw Object.assign(new Error('bad skill id'), { code: 400 });
