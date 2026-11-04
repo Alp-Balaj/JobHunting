@@ -15,7 +15,6 @@ candidate:
   email: alpbalaj1203@gmail.com
   phone: "+383 44 199 827"
   github: "Alp-Balaj"
-  linkedin: ""      # TODO
 
 # Spoken languages. On the CV they are the last item of the header line
 # (cv/content/header.tex, by hand), not a Skills row.

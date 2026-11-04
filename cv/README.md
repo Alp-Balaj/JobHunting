@@ -107,7 +107,7 @@ Latin Modern is the fallback if it is missing. Windows: MiKTeX has both.
 
 ## Placeholders to fill
 
-- `YOURHANDLE` in `content/header.tex` (LinkedIn), `YOURREPO` in the orchestrator block
+- `YOURREPO` in the orchestrator block
 - `YOURAPP.example` in the expense tracker
 - every `TODO:` — the `TODO:` in a bullet means that bullet has no number
   in it yet
