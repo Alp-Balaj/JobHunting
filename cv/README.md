@@ -78,7 +78,8 @@ The order to cut in: enable `\trimbullets`, then a project slot, then a block.
 - `applications/*.tex` is where you choose blocks, order and trimming. That's
   the whole customisation surface, plus the summary.
 - Three project slots. If you want a fourth in, something comes out.
-- Spoken languages are one item in the header line, not a Skills row.
+- Spoken languages are one item in the header line, not a Skills row. Data
+  skills sit in the Backend row and testing skills in Practices.
 
 ## Requires
 

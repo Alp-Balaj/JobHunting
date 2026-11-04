@@ -34,7 +34,7 @@ history:
     block: content/experience/moveo.tex
     skills: [csharp, dotnet, angular, mssql, postgres, mongodb, redis, elasticsearch, docker, kafka, aws,
              microservices, rest, auth, css, git, azure, cicd, message-queues, agile, mentoring, system-design,
-             ai-agents, sql]
+             ai-agents, sql, unit-testing, e2e-testing]
     confirmed: true
 
   - employer: InterAdria

@@ -158,8 +158,8 @@ export function tex(s) {
 }
 
 // ── The Skills section ──────────────────────────────────────────────────────
-/** Category → row on the CV. Data folds into Backend: on a one-page CV the split bought nothing. */
-export const CV_ROW_OF = { data: 'backend' };
+/** Category → row on the CV. Data folds into Backend and Testing into Practices: on a one-page CV those splits bought nothing. */
+export const CV_ROW_OF = { data: 'backend', testing: 'practices' };
 export const CV_ROW_ORDER = CATEGORY_ORDER.filter((c) => !CV_ROW_OF[c]);
 
 /**

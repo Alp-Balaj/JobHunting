@@ -147,8 +147,8 @@ skills:
     aliases: ["node.js", nodejs, "node js"]
     patterns: ["\\bNode\\b"]
     state: have
-    evidence: []
-    confirm: "jobscan profile lists Node in title filters and Int-Prep's server.js is Node. Add evidence (a repo) or demote to learning."
+    evidence: ["https://github.com/Alp-Balaj/JobHunting"]
+    since: 2026-11
   - id: nestjs
     name: NestJS
     category: backend
@@ -445,15 +445,15 @@ skills:
     category: testing
     aliases: [playwright, cypress, selenium, "e2e", "end-to-end testing", "end to end testing", "browser automation", "test automation", "ui automation", puppeteer]
     state: have
-    evidence: []
-    confirm: "jobscan profile calls browser/E2E automation a core competence. Which tool, which project? Add evidence."
+    evidence: [content/experience/moveo.tex]
+    since: 2026-11
   - id: unit-testing
     name: Unit testing
     category: testing
     aliases: ["unit testing", "unit tests", xunit, nunit, jest, vitest, pytest, mocha, "tdd", "test-driven"]
     state: have
-    evidence: []
-    confirm: "Surely some, but nothing on the CV names it. Add evidence."
+    evidence: [content/experience/moveo.tex]
+    since: 2026-11
   - id: api-testing
     name: API / load testing
     category: testing
