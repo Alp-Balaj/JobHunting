@@ -1,0 +1,18 @@
+{
+  "_comment": "Pack manifest. app.js loads these files in order; `tiers` is the display order (tiers not listed are appended). profile/learn.mjs appends a pack and its tier here when a market gap becomes a lesson.",
+  "tiers": ["agentic", "aws", "react-python", "security", "ediscovery", "cv"],
+  "packs": [
+    "content/tier1a-agentic-orchestration.json",
+    "content/tier1b-agentic-rag-evals.json",
+    "content/tier1c-aws-services.json",
+    "content/tier1d-terraform-iam.json",
+    "content/tier2a-react-python.json",
+    "content/tier2b-security.json",
+    "content/tier3-ediscovery.json",
+    "content/cv-a-dotnet.json",
+    "content/cv-b-data.json",
+    "content/cv-c-distributed.json",
+    "content/cv-d-angular.json",
+    "content/cv-e-senior-ai.json"
+  ]
+}

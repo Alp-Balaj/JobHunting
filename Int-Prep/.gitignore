@@ -1,0 +1,6 @@
+.DS_Store
+node_modules/
+*.log
+data/
+brian-brennt/content/today.json
+brian-brennt/content/targets.json
