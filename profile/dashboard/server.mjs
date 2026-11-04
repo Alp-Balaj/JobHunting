@@ -1,0 +1,250 @@
+#!/usr/bin/env node
+/**
+ * dashboard/server.mjs — the web view over the whole pipeline.
+ *
+ *   npm run web            # http://127.0.0.1:4100
+ *   PORT=4100 HOST=0.0.0.0 PASSPHRASE=... node dashboard/server.mjs   # when exposed beyond localhost
+ *
+ * Reads: jobscan/data (jobs.json, jd/), profile (skills, applications, out/gaps.json), cv (applications/, out/).
+ * Runs, one at a time: scan, fetch-jd, gaps, tailor, track, learn, build.sh. Every parameter that reaches a
+ * command line is validated against a strict shape first; posting text is never passed to a shell.
+ * No dependencies beyond js-yaml, which this repo already has.
+ */
+import http from 'node:http';
+import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdirSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import * as yaml from 'js-yaml';
+import { ROOT, OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, urlKey, hasEvidence, slugify } from '../lib/common.mjs';
+import { loadApplications, saveApplications, pushTargets, STATUSES } from '../lib/applications.mjs';
+import { hasPack, packPath, readManifest } from '../lib/packs.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC = path.join(__dirname, 'public');
+const PORT = Number(process.env.PORT || 4100);
+const HOST = process.env.HOST || '127.0.0.1';
+const PASSPHRASE = process.env.PASSPHRASE || '';
+const SHORTLIST_FILE = path.join(ROOT, 'shortlist.json');
+
+const pipeline = loadPipeline();
+const P = { jobscan: repoPath(pipeline, 'jobscan'), cv: repoPath(pipeline, 'cv'), intprep: repoPath(pipeline, 'intprep') };
+
+// ───────────────────────────── helpers ─────────────────────────────
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.pdf': 'application/pdf', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const json = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
+const text = (res, code, body, type = 'text/plain; charset=utf-8') => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' }); res.end(body); };
+const readJson = (f, fallback) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return fallback; } };
+const SLUG = /^[a-z0-9][a-z0-9-]{0,47}$/;
+const SKILL_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const readBody = (req) => new Promise((resolve, reject) => { let b = ''; req.on('data', (c) => { b += c; if (b.length > 2e6) { reject(new Error('body too large')); req.destroy(); } }); req.on('end', () => resolve(b)); req.on('error', reject); });
+
+function shortlist() { return readJson(SHORTLIST_FILE, {}); }
+function saveShortlist(s) { writeFileSync(SHORTLIST_FILE, JSON.stringify(s, null, 2) + '\n'); }
+
+// One command at a time; the UI shows the log as it arrives through /api/log.
+let running = null; // { id, label, log: [], done, ok, startedAt }
+function run(label, steps) {
+  if (running && !running.done) throw Object.assign(new Error(`busy: ${running.label}`), { code: 409 });
+  running = { id: randomBytes(4).toString('hex'), label, log: [], done: false, ok: null, startedAt: Date.now() };
+  const job = running;
+  (async () => {
+    for (const s of steps) {
+      job.log.push(`$ ${s.show}`);
+      const ok = await new Promise((resolve) => {
+        const child = spawn(s.cmd, s.args, { cwd: s.cwd, shell: false, env: { ...process.env, FORCE_COLOR: '0' } });
+        child.stdout.on('data', (d) => job.log.push(String(d).replace(/\s+$/, '')));
+        child.stderr.on('data', (d) => job.log.push(String(d).replace(/\s+$/, '')));
+        child.on('error', (e) => { job.log.push(`error: ${e.message}`); resolve(false); });
+        child.on('close', (code) => resolve(code === 0));
+      });
+      if (!ok && !s.optional) { job.ok = false; job.done = true; return; }
+    }
+    job.ok = true; job.done = true;
+  })();
+  return job;
+}
+const node = (cwd, script, ...args) => ({ cmd: process.execPath, args: [script, ...args], cwd, show: `node ${script} ${args.join(' ')}`.trim() });
+
+// ───────────────────────────── state ─────────────────────────────
+function cvFiles() {
+  const dir = path.join(P.cv, 'applications');
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter((f) => f.endsWith('.tex') && !f.startsWith('_')).map((f) => {
+    const slug = f.slice(0, -4); const pdf = path.join(P.cv, 'out', `${slug}.pdf`);
+    const st = statSync(path.join(dir, f));
+    return { slug, tex: `applications/${f}`, updated: st.mtime.toISOString(), hasPdf: existsSync(pdf), pdfUpdated: existsSync(pdf) ? statSync(pdf).mtime.toISOString() : null };
+  }).sort((a, b) => (a.updated < b.updated ? 1 : -1));
+}
+
+function state() {
+  const scan = readJson(path.join(P.jobscan, 'data', 'jobs.json'), { scannedAt: null, stats: [], jobs: [] });
+  const gaps = readJson(path.join(OUT_DIR, 'gaps.json'), { jobs: [], backlog: [], generatedAt: null });
+  const gapByIdx = new Map(gaps.jobs.map((j) => [j.idx, j]));
+  const jdDir = path.join(P.jobscan, 'data', 'jd');
+  const jd = new Map();
+  if (existsSync(jdDir)) for (const f of readdirSync(jdDir)) if (f.endsWith('.json')) { const d = readJson(path.join(jdDir, f), null); if (d?.url) jd.set(urlKey(d.url), d); }
+  const apps = loadApplications();
+  const appByUrl = new Map(apps.map((a) => [a.url, a]));
+  const sl = shortlist();
+  const skills = loadSkills();
+  const byId = new Map(skills.map((s) => [s.id, s]));
+  const files = cvFiles();
+  const fileBySlug = new Map(files.map((f) => [f.slug, f]));
+
+  const jobs = scan.jobs.map((j, i) => {
+    const idx = i + 1; const key = urlKey(j.url); const g = gapByIdx.get(idx); const d = jd.get(key); const a = appByUrl.get(j.url); const s = sl[key] || {};
+    return {
+      idx, key, title: j.title, company: j.company, location: j.location, url: j.url, source: j.source,
+      postedAt: j.postedAt ? new Date(j.postedAt).toISOString().slice(0, 10) : null,
+      jd: d ? { status: d.status, chars: d.chars || 0, fetchedAt: d.fetchedAt } : null,
+      coverage: g?.coverage ?? null, requirements: g?.requirements ?? null,
+      skills: g ? g.skills : null,
+      application: a ? { slug: a.slug, status: a.status, interview: a.interview ?? null } : null,
+      wanted: !!s.wanted, hidden: !!s.hidden, note: s.note || '',
+    };
+  });
+
+  const manifest = readManifest(pipeline);
+  const pendingPacks = existsSync(path.join(P.intprep, 'content')) ? readdirSync(path.join(P.intprep, 'content')).filter((f) => /^gap-.*\.json$/.test(f) && !manifest.packs.includes(`content/${f}`)).map((f) => f.slice(4, -5)) : [];
+
+  const applications = apps.map((a) => ({
+    ...a,
+    file: fileBySlug.get(a.slug) || null,
+    committedSkills: (a.committed || []).map((id) => { const s = byId.get(id); return { id, name: s?.name ?? id, state: s?.state ?? 'unknown', tier: s?.tier ?? null, hasPack: s ? hasPack(pipeline, s) : false, pending: pendingPacks.includes(id) }; }),
+  }));
+
+  const profile = loadProfile();
+  return {
+    now: new Date().toISOString(),
+    candidate: profile.candidate, paths: P,
+    scan: { scannedAt: scan.scannedAt, stats: scan.stats, total: scan.jobs.length },
+    gapsGeneratedAt: gaps.generatedAt,
+    jobs, applications, files,
+    backlog: gaps.backlog || [],
+    skills: skills.map((s) => ({ id: s.id, name: s.name, category: s.category, state: s.state, evidence: s.evidence, tier: s.tier ?? null, confirm: s.confirm ?? null, proven: hasEvidence(s), hasPack: hasPack(pipeline, s), pending: pendingPacks.includes(s.id) })),
+    pendingPacks, statuses: STATUSES,
+    running: running ? { id: running.id, label: running.label, done: running.done, ok: running.ok } : null,
+  };
+}
+
+// ───────────────────────────── actions ─────────────────────────────
+function action(body) {
+  const t = body?.type;
+  const st = () => state();
+  switch (t) {
+    case 'scan': {
+      const since = Number.isInteger(body.since) && body.since > 0 && body.since <= 60 ? String(body.since) : '3';
+      return run('Scan boards, fetch new descriptions, redo gap analysis', [
+        node(P.jobscan, 'scan.mjs'),
+        { ...node(P.jobscan, 'fetch-jd.mjs', '--since', since), optional: true },
+        node(ROOT, 'gaps.mjs', '--push'),
+      ]);
+    }
+    case 'fetch': {
+      const idx = body.idx; if (!Number.isInteger(idx) || idx < 1 || idx > 5000) throw Object.assign(new Error('bad idx'), { code: 400 });
+      return run(`Fetch description for #${idx}`, [{ ...node(P.jobscan, 'fetch-jd.mjs', '--ids', String(idx), '--force'), optional: true }, node(ROOT, 'gaps.mjs', '--push')]);
+    }
+    case 'gaps': return run('Redo gap analysis', [node(ROOT, 'gaps.mjs', '--push')]);
+    case 'tailor': {
+      const idx = body.idx; if (!Number.isInteger(idx) || idx < 1) throw Object.assign(new Error('bad idx'), { code: 400 });
+      const slug = String(body.slug || '').trim(); if (!SLUG.test(slug)) throw Object.assign(new Error('slug must be lowercase letters, digits and dashes'), { code: 400 });
+      const args = ['tailor.mjs', String(idx), '--slug', slug]; if (body.force) args.push('--force');
+      return run(`Generate CV ${slug} from #${idx}`, [node(ROOT, ...args), { cmd: 'bash', args: ['./build.sh', slug], cwd: P.cv, show: `./build.sh ${slug}`, optional: true }]);
+    }
+    case 'build': {
+      const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw Object.assign(new Error('bad slug'), { code: 400 });
+      return run(`Build ${slug}.pdf`, [{ cmd: 'bash', args: ['./build.sh', slug], cwd: P.cv, show: `./build.sh ${slug}` }]);
+    }
+    case 'learn': {
+      const id = String(body.id || ''); if (!SKILL_ID.test(id)) throw Object.assign(new Error('bad skill id'), { code: 400 });
+      return run(`Start a lesson skeleton for ${id}`, [node(ROOT, 'learn.mjs', id), node(ROOT, 'gaps.mjs', '--push')]);
+    }
+    case 'register': {
+      const id = String(body.id || ''); if (!SKILL_ID.test(id)) throw Object.assign(new Error('bad skill id'), { code: 400 });
+      return run(`Register pack for ${id}`, [node(ROOT, 'learn.mjs', id, '--register'), node(ROOT, 'gaps.mjs', '--push')]);
+    }
+    case 'track': {
+      const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw Object.assign(new Error('bad slug'), { code: 400 });
+      const apps = loadApplications(); const a = apps.find((x) => x.slug === slug); if (!a) throw Object.assign(new Error('no such application'), { code: 404 });
+      if (body.status !== undefined) { if (!STATUSES.includes(body.status)) throw Object.assign(new Error('bad status'), { code: 400 }); a.status = body.status; }
+      if (body.interview !== undefined) { if (body.interview !== null && !DATE.test(body.interview)) throw Object.assign(new Error('bad date'), { code: 400 }); a.interview = body.interview; if (body.interview && body.status === undefined) a.status = 'interview'; }
+      if (body.note !== undefined) a.note = String(body.note).slice(0, 2000);
+      saveApplications(apps); pushTargets(pipeline);
+      return { sync: true, state: st() };
+    }
+    case 'shortlist': {
+      const key = String(body.key || ''); if (!/^[0-9a-f]{16}$/.test(key)) throw Object.assign(new Error('bad key'), { code: 400 });
+      const sl = shortlist(); const cur = sl[key] || {};
+      if (body.wanted !== undefined) cur.wanted = !!body.wanted;
+      if (body.hidden !== undefined) cur.hidden = !!body.hidden;
+      if (body.note !== undefined) cur.note = String(body.note).slice(0, 2000);
+      cur.updated = new Date().toISOString();
+      if (!cur.wanted && !cur.hidden && !cur.note) delete sl[key]; else sl[key] = cur;
+      saveShortlist(sl);
+      return { sync: true, state: st() };
+    }
+    default: throw Object.assign(new Error(`unknown action ${t}`), { code: 400 });
+  }
+}
+
+// ───────────────────────────── auth (only when PASSPHRASE is set) ─────────────────────────────
+const sessions = new Set();
+function authed(req) {
+  if (!PASSPHRASE) return true;
+  const m = /(?:^|;\s*)dash=([0-9a-f]{32})/.exec(req.headers.cookie || '');
+  return !!(m && sessions.has(m[1]));
+}
+function safeEq(a, b) { const x = Buffer.from(String(a)); const y = Buffer.from(String(b)); return x.length === y.length && timingSafeEqual(x, y); }
+
+// ───────────────────────────── server ─────────────────────────────
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  try {
+    if (url.pathname === '/api/login' && req.method === 'POST') {
+      const body = JSON.parse(await readBody(req) || '{}');
+      if (!PASSPHRASE || !safeEq(body.passphrase || '', PASSPHRASE)) return json(res, 401, { error: 'wrong passphrase' });
+      const tok = randomBytes(16).toString('hex'); sessions.add(tok);
+      res.setHeader('set-cookie', `dash=${tok}; Path=/; HttpOnly; SameSite=Strict${url.protocol === 'https:' ? '; Secure' : ''}; Max-Age=2592000`);
+      return json(res, 200, { ok: true });
+    }
+    if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/pdf/')) {
+      if (!authed(req)) return json(res, 401, { error: 'login required', needsPassphrase: true });
+    }
+    if (url.pathname === '/api/state') return json(res, 200, state());
+    if (url.pathname === '/api/log') { if (!running) return json(res, 200, { running: null }); const from = Number(url.searchParams.get('from') || 0); return json(res, 200, { running: { id: running.id, label: running.label, done: running.done, ok: running.ok, startedAt: running.startedAt }, lines: running.log.slice(from), next: running.log.length }); }
+    if (url.pathname === '/api/jd') {
+      const key = url.searchParams.get('key') || ''; if (!/^[0-9a-f]{16}$/.test(key)) return json(res, 400, { error: 'bad key' });
+      const f = path.join(P.jobscan, 'data', 'jd', `${key}.json`); if (!existsSync(f)) return json(res, 404, { error: 'not fetched yet' });
+      const d = readJson(f, {}); return json(res, 200, { status: d.status, title: d.title, method: d.method, fetchedAt: d.fetchedAt, text: d.text || '' });
+    }
+    if (url.pathname === '/api/tex') {
+      const slug = url.searchParams.get('slug') || ''; if (!SLUG.test(slug)) return json(res, 400, { error: 'bad slug' });
+      const f = path.join(P.cv, 'applications', `${slug}.tex`);
+      if (req.method === 'GET') { if (!existsSync(f)) return json(res, 404, { error: 'no such file' }); return json(res, 200, { slug, text: readFileSync(f, 'utf8') }); }
+      if (req.method === 'PUT') { const body = await readBody(req); if (!existsSync(f)) return json(res, 404, { error: 'no such file; generate it first' }); writeFileSync(f, body); return json(res, 200, { ok: true, saved: new Date().toISOString() }); }
+    }
+    if (url.pathname === '/api/action' && req.method === 'POST') {
+      const body = JSON.parse(await readBody(req) || '{}');
+      try { const r = action(body); return json(res, 200, r.sync ? r : { started: { id: r.id, label: r.label } }); }
+      catch (e) { return json(res, e.code || 500, { error: e.message }); }
+    }
+    if (url.pathname.startsWith('/pdf/')) {
+      const slug = url.pathname.slice(5).replace(/\.pdf$/, ''); if (!SLUG.test(slug)) return text(res, 400, 'bad slug');
+      const f = path.join(P.cv, 'out', `${slug}.pdf`); if (!existsSync(f)) return text(res, 404, 'no PDF yet; build it first');
+      res.writeHead(200, { 'content-type': 'application/pdf', 'cache-control': 'no-store', 'content-disposition': `inline; filename="${slug}.pdf"` }); return res.end(readFileSync(f));
+    }
+    // static
+    let rel = url.pathname === '/' ? '/index.html' : url.pathname;
+    const f = path.normalize(path.join(PUBLIC, rel));
+    if (!f.startsWith(PUBLIC) || !existsSync(f) || statSync(f).isDirectory()) return text(res, 404, 'not found');
+    res.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-cache' }); return res.end(readFileSync(f));
+  } catch (e) {
+    return json(res, 500, { error: e.message });
+  }
+});
+
+mkdirSync(OUT_DIR, { recursive: true });
+server.listen(PORT, HOST, () => console.log(`dashboard on http://${HOST}:${PORT}  (passphrase ${PASSPHRASE ? 'on' : 'off: localhost only'})`));

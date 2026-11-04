@@ -1,0 +1,11 @@
+# Where the other repos live, relative to this folder. Edit if you move things.
+paths:
+  jobscan: ../Job-Scan-App/jobscan     # scanner: data/jobs.json, data/jd/*.json
+  cv: ../cv                            # LaTeX CV: content/, applications/
+  intprep: ../Int-Prep/brian-brennt    # learning game: content/*.json
+
+# Gap analysis knobs
+gaps:
+  since_days: 45          # ignore postings older than this (0 = no limit)
+  min_requirements: 2     # skip postings where fewer skills than this were detected (title-only rows)
+  top_backlog: 25         # how many not-yet / learning skills to list in backlog.md

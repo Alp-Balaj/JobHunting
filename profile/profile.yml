@@ -1,0 +1,78 @@
+# profile.yml — who Alp is. The single source of truth for the pipeline.
+#
+# Three repos read this file:
+#   jobscan  (../Job-Scan-App/jobscan)  finds postings
+#   cv       (../cv)                    assembles one PDF per application
+#   Int-Prep (../Int-Prep/brian-brennt) teaches what the gap analysis finds
+#
+# skills.yml holds the skills and their state. This file holds the person.
+# History confirmed by Alp on 2026-11-02 (pasted from his employment history).
+
+candidate:
+  name: Alp Balaj
+  location: Prishtinë, Kosovo
+  timezone: Europe/Belgrade
+  email: alpbalaj1203@gmail.com
+  phone: "+383 44 199 827"
+  github: ""        # TODO: handle. cv/content/header.tex still says YOURHANDLE.
+  linkedin: ""      # TODO
+
+# Spoken languages. Rendered as the last skills row of the CV.
+languages:
+  - Albanian (native)
+  - English (fluent)
+
+# Work history, newest first. `block` points at the cv content file that
+# describes it. `skills` are skill ids from skills.yml that this role is
+# evidence for.
+history:
+  - employer: Moveo
+    role: Software Developer (.NET, Angular)
+    from: 2024-08
+    to: present
+    block: content/experience/moveo.tex
+    skills: [csharp, dotnet, angular, mssql, postgres, mongodb, redis, elasticsearch, docker, kafka, aws,
+             microservices, rest, auth, css, git, azure, cicd, message-queues, agile, mentoring, system-design,
+             ai-agents, sql]
+    confirmed: true
+
+  - employer: InterAdria
+    role: Software Developer (.NET, Angular)
+    from: 2022-03
+    to: 2024-08
+    block: content/experience/interadria.tex
+    skills: [csharp, dotnet, angular, mssql, sql, rest, websockets, azure, system-design]
+    confirmed: true
+
+# Blocks in cv/content/experience that are NOT part of the confirmed history
+# (interadria-first, interadria-return, work-travel, tender-consulting) were
+# written before this file existed and contradict it. They are not referenced
+# here; delete them once nothing in cv/applications/ uses them.
+
+projects:
+  - name: AI Agent Orchestrator
+    block: content/projects/orchestrator.tex
+    url: ""              # TODO: publish the repo; block still says YOURHANDLE
+    skills: [csharp, ai-agents, cli-tooling]
+  - name: Recipe App (BSc thesis)
+    block: content/projects/recipe-app.tex
+    url: ""
+    skills: [llm-integration, rest, postgres, python]
+  - name: Expense Tracker
+    block: content/projects/expense-tracker.tex
+    url: ""
+    skills: [typescript, react, rest, javascript, css]
+  - name: Dotfiles
+    block: content/projects/dotfiles.tex
+    url: ""
+    skills: [linux, bash]
+
+education:
+  - BSc Computer Science, University of Business and Technology (UBT), Prishtinë
+  - React Developer Certificate, Bit Academy
+
+# What the CV may say. tailor.mjs and render-skills.mjs implement these.
+rules:
+  - The shared Skills block (content/skills.tex) lists only skills whose state is `have` AND that have evidence.
+  - An application CV lists, in addition, every skill the posting names that Alp does not have yet. Putting it there is a commitment; tailor.mjs turns each such skill into a brian-brennt learning tier tied to that application, to be learned before the interview.
+  - Promotion to `have` needs evidence (a repo, a shipped thing, a role) and, when a brian-brennt tier exists for it, a beaten hearing.

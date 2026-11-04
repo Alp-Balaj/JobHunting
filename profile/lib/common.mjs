@@ -1,0 +1,142 @@
+// Shared loaders and the skill matcher. Everything else in this repo imports from here.
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as yaml from 'js-yaml';
+
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+export const OUT_DIR = path.join(ROOT, 'out');
+
+export const STATES = ['have', 'learning', 'not-yet'];
+export const CATEGORY_ORDER = ['languages', 'backend', 'frontend', 'data', 'cloud', 'devops', 'ai', 'testing', 'practices', 'tooling'];
+export const CATEGORY_LABEL = {
+  languages: 'Languages', backend: 'Backend', frontend: 'Frontend', data: 'Data', cloud: 'Cloud',
+  devops: 'DevOps', ai: 'AI', testing: 'Testing', practices: 'Practices', tooling: 'Tooling',
+};
+
+export function loadYaml(file) {
+  return yaml.load(readFileSync(file, 'utf8'));
+}
+
+export function loadPipeline() {
+  return loadYaml(path.join(ROOT, 'pipeline.yml'));
+}
+
+export function loadProfile() {
+  return loadYaml(path.join(ROOT, 'profile.yml'));
+}
+
+/** Load skills.yml and validate the parts the scripts rely on. Throws on a broken file. */
+export function loadSkills() {
+  const doc = loadYaml(path.join(ROOT, 'skills.yml'));
+  const skills = doc?.skills;
+  if (!Array.isArray(skills) || skills.length === 0) throw new Error('skills.yml: `skills` must be a non-empty list');
+  const seen = new Set();
+  for (const s of skills) {
+    if (!s.id || !/^[a-z0-9-]+$/.test(s.id)) throw new Error(`skills.yml: bad id ${JSON.stringify(s.id)}`);
+    if (seen.has(s.id)) throw new Error(`skills.yml: duplicate id ${s.id}`);
+    seen.add(s.id);
+    if (!s.name) throw new Error(`skills.yml: ${s.id} has no name`);
+    if (!STATES.includes(s.state)) throw new Error(`skills.yml: ${s.id} state must be one of ${STATES.join('|')}`);
+    if (!CATEGORY_ORDER.includes(s.category)) throw new Error(`skills.yml: ${s.id} category ${s.category} unknown`);
+    s.aliases ??= [];
+    s.patterns ??= [];
+    s.evidence ??= [];
+  }
+  return skills;
+}
+
+/** Absolute path of another repo, from pipeline.yml. */
+export function repoPath(pipeline, key) {
+  const rel = pipeline?.paths?.[key];
+  if (!rel) throw new Error(`pipeline.yml: paths.${key} missing`);
+  return path.resolve(ROOT, rel);
+}
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * One RegExp per alias/pattern. Aliases are case-insensitive and bounded so
+ * "go" never matches "Django" and "c#" is a whole token. Patterns are used
+ * verbatim and case-sensitive, for words that need capitalisation to mean
+ * anything (Go, Rust, Java, Node, REST).
+ */
+export function buildMatchers(skills) {
+  return skills.map((s) => {
+    const res = [];
+    for (const a of s.aliases) {
+      if (!a) continue;
+      res.push(new RegExp(`(?<![\\w#+.])${escapeRe(a)}(?![\\w#+])`, 'i'));
+    }
+    for (const p of s.patterns) res.push(new RegExp(p));
+    return { skill: s, res };
+  });
+}
+
+/**
+ * Which skills does this text mention? Returns a Map id -> { skill, terms }.
+ * `terms` is the set of alias/pattern texts that hit, kept so the report can
+ * show *why* a skill was detected.
+ */
+export function detectSkills(text, matchers) {
+  const hits = new Map();
+  if (!text) return hits;
+  for (const { skill, res } of matchers) {
+    for (const re of res) {
+      const m = re.exec(text);
+      if (m) {
+        const cur = hits.get(skill.id) ?? { skill, terms: new Set() };
+        cur.terms.add(m[0]);
+        hits.set(skill.id, cur);
+      }
+    }
+  }
+  return hits;
+}
+
+/** Stable key for a posting URL. Shared with jobscan/fetch-jd.mjs: keep in sync. */
+export function urlKey(url) {
+  return createHash('sha1').update(String(url).trim()).digest('hex').slice(0, 16);
+}
+
+/** jobscan output: data/jobs.json plus any fetched descriptions in data/jd/. */
+export function loadJobs(pipeline) {
+  const dir = path.join(repoPath(pipeline, 'jobscan'), 'data');
+  const file = path.join(dir, 'jobs.json');
+  if (!existsSync(file)) throw new Error(`no scan output at ${file} — run \`node scan.mjs\` in jobscan first`);
+  const scan = JSON.parse(readFileSync(file, 'utf8'));
+  const jdDir = path.join(dir, 'jd');
+  const jd = new Map();
+  if (existsSync(jdDir)) {
+    for (const f of readdirSync(jdDir)) {
+      if (!f.endsWith('.json')) continue;
+      try {
+        const d = JSON.parse(readFileSync(path.join(jdDir, f), 'utf8'));
+        if (d?.url) jd.set(urlKey(d.url), d);
+      } catch { /* skip a broken file; fetch-jd will rewrite it */ }
+    }
+  }
+  return { scan, jd };
+}
+
+/** Everything we have to read about one posting, as one string. */
+export function postingText(job, jdDoc) {
+  const parts = [job.title, job.company, job.location, job.description ?? ''];
+  if (jdDoc?.text) parts.push(jdDoc.text);
+  return parts.filter(Boolean).join('\n');
+}
+
+export const slugify = (s) => String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
+  .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'posting';
+
+export const todayStr = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+export function hasEvidence(skill) {
+  return Array.isArray(skill.evidence) && skill.evidence.some((e) => typeof e === 'string' && e.trim());
+}
+
+/** LaTeX-escape plain text for the CV. Names that are already escaped in skills.yml (C\#) pass through. */
+export function tex(s) {
+  return String(s).replace(/(?<!\\)([&%$#_{}~^])/g, '\\$1');
+}

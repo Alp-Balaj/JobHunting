@@ -1,0 +1,17 @@
+{
+  "name": "profile",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Single source of truth for the job-hunting pipeline: who Alp is, which skills are have / learning / not-yet, and the scripts that connect jobscan, cv and brian-brennt.",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "gaps": "node gaps.mjs",
+    "skills": "node render-skills.mjs",
+    "web": "node dashboard/server.mjs",
+    "test": "node test.mjs"
+  },
+  "dependencies": {
+    "js-yaml": "^4.1.0"
+  }
+}
