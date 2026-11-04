@@ -3,6 +3,7 @@
 'use strict';
 
 // ---------------------------------------------------------------- constants
+// Fallback only. The live list is content/packs.json (written by profile/learn.mjs); see loadContent().
 const PACK_FILES = [
   'content/tier1a-agentic-orchestration.json',
   'content/tier1b-agentic-rag-evals.json',
@@ -17,7 +18,9 @@ const PACK_FILES = [
   'content/cv-d-angular.json',
   'content/cv-e-senior-ai.json',
 ];
-const TIER_ORDER = ['agentic', 'aws', 'react-python', 'security', 'ediscovery', 'cv'];
+let TIER_ORDER = ['agentic', 'aws', 'react-python', 'security', 'ediscovery', 'cv'];
+const ROLLING_HORIZON_DAYS = 30;   // in rolling mode, review intervals and pace plan over this many days
+const ROLLING_NEW_PER_DAY = 12;
 const TIER_WEIGHT = { 1: 6, 2: 3, 3: 1 };
 const DAY = 86400000;
 const CLEAN_HIT_MS = 8000;
@@ -141,13 +144,22 @@ async function connectDb() {
 
 // ---------------------------------------------------------------- content
 async function loadContent() {
+  // content/packs.json lists the packs and the tier order. profile/learn.mjs appends to it when a
+  // new gap tier is created; without it, fall back to the list compiled into this file.
+  let files = PACK_FILES;
+  try {
+    const r = await fetch('content/packs.json');
+    if (r.ok) { const m = await r.json(); if (Array.isArray(m.packs) && m.packs.length) files = m.packs; if (Array.isArray(m.tiers) && m.tiers.length) TIER_ORDER = m.tiers; }
+  } catch { /* no manifest */ }
   const packs = [];
-  for (const f of PACK_FILES) {
+  for (const f of files) {
     try { const r = await fetch(f); if (r.ok) packs.push(await r.json()); } catch { /* missing pack */ }
   }
-  const [stories, quests] = await Promise.all([
+  const [stories, quests, today, targets] = await Promise.all([
     fetch('content/stories.json').then(r => r.json()).catch(() => null),
     fetch('content/quests.json').then(r => r.json()).catch(() => null),
+    fetch('content/today.json').then(r => r.ok ? r.json() : null).catch(() => null),
+    fetch('content/targets.json').then(r => r.ok ? r.json() : null).catch(() => null),   // applications + committed skills, from profile/tailor.mjs
   ]);
   const tiers = {}; const nodes = []; const items = {}; const bossQ = {}; let finalQ = null;
   for (const p of packs) {
@@ -166,7 +178,9 @@ async function loadContent() {
     }
   }
   const nodeById = Object.fromEntries(nodes.map(n => [n.id, n]));
-  C = { tiers, tierList: TIER_ORDER.filter(t => tiers[t]).map(t => tiers[t]), nodes, nodeById, items, bossQ, finalQ, stories, quests };
+  // Ordered tiers first, then any tier the manifest did not mention (a freshly generated gap pack).
+  const ordered = TIER_ORDER.filter(t => tiers[t]); for (const t of Object.keys(tiers)) if (!ordered.includes(t)) ordered.push(t);
+  C = { tiers, tierList: ordered.map(t => tiers[t]), nodes, nodeById, items, bossQ, finalQ, stories, quests, today, targets };
   if (quests?.interviewDate && !lsGet(LS.state)) { S.settings.interviewDate = quests.interviewDate; S.settings.startDate = quests.startDate; }
 }
 
@@ -175,10 +189,17 @@ const rec = (id) => S.cards[id] || (S.cards[id] = { ef: 2.5, iv: 0, due: 0, reps
 const seen = (id) => (S.cards[id]?.reps || 0) > 0;
 const stable = (id) => { const r = S.cards[id]; return !!r && r.lg >= GOOD && (r.days?.length || 0) >= 2; };
 const isDue = (id) => { const r = S.cards[id]; return !!r && r.reps > 0 && r.due <= endOfToday(); };
-const daysLeft = () => Math.max(0, Math.ceil((parseDate(S.settings.interviewDate).getTime() - Date.now()) / DAY));
+// Rolling mode: no interview on the calendar (or it has passed), so the game is a daily practice
+// loop fed by the market backlog instead of a countdown. Intervals and pace plan over a fixed horizon.
+// The date that matters: the nearest upcoming interview among open applications (targets.json, from
+// profile/track.mjs), else the manually set interview date.
+const nextTarget = () => { const t = todayStr(); return (C?.targets?.applications || []).filter(a => a.interview && a.interview >= t).sort((a, b) => a.interview < b.interview ? -1 : 1)[0] || null; };
+const effectiveDate = () => nextTarget()?.interview || S.settings.interviewDate || '';
+const rolling = () => S.settings.mode === 'rolling' || (S.settings.mode !== 'sprint' && (!effectiveDate() || parseDate(effectiveDate()).getTime() < parseDate(todayStr()).getTime()));
+const daysLeft = () => (rolling() || !effectiveDate()) ? ROLLING_HORIZON_DAYS : Math.max(0, Math.ceil((parseDate(effectiveDate()).getTime() - Date.now()) / DAY));
 const dayIndex = () => Math.floor((parseDate(todayStr()).getTime() - parseDate(S.settings.startDate).getTime()) / DAY) + 1;
 const today = () => S.days[todayStr()] || (S.days[todayStr()] = { answered: 0, correct: 0, newSeen: 0, reviews: 0, scenario: 0, story: 0, cleanHits: 0, ms: 0, min: false, tiers: {} });
-function newPerDay() { const d = dayIndex(); if (d >= 14) return 0; if (d >= 11) return 10; return 22; }
+function newPerDay() { if (rolling()) return S.settings.newPerDay || ROLLING_NEW_PER_DAY; const d = dayIndex(); if (d >= 14) return 0; if (d >= 11) return 10; return 22; }
 
 function nodeUnlocked(node) {
   const tier = C.tiers[node.tier]; const idx = tier.nodes.indexOf(node.id);
@@ -415,15 +436,22 @@ function renderHome() {
   const bossReady = C.tierList.map(t => ({ t, s: tierStable(t.id), b: S.bosses[t.id] })).filter(x => x.s.f >= BOSS_UNLOCK_STABLE && !x.b?.beaten && !(x.b?.lockedUntil > Date.now()));
   const nearBoss = C.tierList.map(t => ({ t, s: tierStable(t.id), b: S.bosses[t.id] })).filter(x => !x.b?.beaten && x.s.f < BOSS_UNLOCK_STABLE).sort((a, b) => b.s.f - a.s.f)[0];
   const tomorrowDue = Object.keys(C.items).filter(id => { const r = S.cards[id]; return r && r.reps > 0 && r.due > endOfToday() && r.due <= endOfToday() + DAY; }).length;
-  const interviewDay = left === 0;
+  const interviewDay = !rolling() && left === 0;
   const fewItems = allItemsCount() === 0;
+  const focus = C.today?.focus || [];
+  const focusLine = focus.length ? `Market wants: ${focus.slice(0, 3).map(f => `${esc(f.name)} ${f.share}%`).join(' · ')}` : 'Run `node gaps.mjs --push` in profile/ to see what the market wants.';
+  const hero = rolling()
+    ? `<div class="eyebrow">Daily practice</div>
+        <div class="days num">${sk}<small>${sk === 1 ? 'day streak' : 'day streak'}</small></div>
+        <div class="sub">${focusLine} <button class="btn ghost small" data-go="settings" style="min-height:28px;padding:2px 8px">settings</button></div>`
+    : `<div class="eyebrow">${interviewDay ? 'Interview day' : 'Until the interview'}${nextTarget() ? ` · ${esc(nextTarget().company)}` : ''}</div>
+        <div class="days num">${interviewDay ? 'Today' : left}<small>${interviewDay ? '' : left === 1 ? 'day' : 'days'}</small></div>
+        <div class="sub">${todayQuest ? `Day ${dayN} of 14 · ${esc(todayQuest.title)}` : dayN < 1 ? `Plan starts ${esc(S.settings.startDate)}` : 'Review only. Nothing new today.'} <button class="btn ghost small" data-go="settings" style="min-height:28px;padding:2px 8px">dates</button></div>`;
   return `
   <section class="panel">
     <div class="hero">
       <div>
-        <div class="eyebrow">${interviewDay ? 'Interview day' : 'Until the interview'}</div>
-        <div class="days num">${interviewDay ? 'Today' : left}<small>${interviewDay ? '' : left === 1 ? 'day' : 'days'}</small></div>
-        <div class="sub">${todayQuest ? `Day ${dayN} of 14 · ${esc(todayQuest.title)}` : dayN < 1 ? `Plan starts ${esc(S.settings.startDate)}` : 'Review only. Nothing new today.'} <button class="btn ghost small" data-go="settings" style="min-height:28px;padding:2px 8px">dates</button></div>
+        ${hero}
       </div>
       <div class="stack" style="align-items:flex-end">
         <div class="streak-pill ${sk ? 'hot' : ''}"><span aria-hidden="true">🔥</span> <b class="num">${sk}</b>&nbsp;day streak</div>
@@ -451,6 +479,19 @@ function renderHome() {
 
   ${bossReady.length ? `<section class="panel"><div class="boss-card"><div><div class="eyebrow">Hearing unlocked</div><h3>${esc(bossReady[0].t.name)}</h3><div class="small muted">3 questions, 3 minutes each. Fail and it locks for 24 hours.</div></div><button class="btn primary" data-boss="${bossReady[0].t.id}">Enter the hearing</button></div></section>` : ''}
 
+  ${(C.targets?.applications || []).some(a => a.skills.length) ? `<section class="panel">
+    <div class="panel-head"><h2>Before the interview</h2><span class="small muted num">${C.targets.applications.length} open</span></div>
+    <p class="small muted" style="margin-bottom:10px">Skills you put on an application CV before having them. Each is a tier to beat before that interview. From profile/applications.yml.</p>
+    <div class="stack">${C.targets.applications.filter(a => a.skills.length).map(a => `<div class="docket-item" style="flex-wrap:wrap;gap:6px"><span class="label" style="flex:1 1 100%"><b>${esc(a.company)}</b> <span class="small muted">· ${esc(a.title)}${a.interview ? ` · interview ${esc(a.interview)}` : ' · no date yet'}</span></span>${a.skills.map(s => { const t = s.tier && C.tiers[s.tier]; const beaten = t && S.bosses[t.id]?.beaten; return t ? `<button class="btn small${beaten ? '' : ' primary'}" data-start="deep" data-tier="${esc(t.id)}" style="min-height:30px">${esc(s.name)}${beaten ? ' ✓' : ''}</button>` : `<span class="chip">${esc(s.name)} · no pack yet</span>`; }).join('')}</div>`).join('')}</div>
+  </section>` : ''}
+
+  ${focus.length ? `<section class="panel">
+    <div class="panel-head"><h2>What the market wants</h2><span class="small muted num">${C.today.postings} postings · ${esc(C.today.date)}</span></div>
+    <p class="small muted" style="margin-bottom:10px">Skills the last scan asked for that are not on your CV yet, by share of postings. From profile/out/backlog.md.</p>
+    <div class="stack">${focus.map(f => { const t = f.tier && C.tiers[f.tier]; return `<div class="docket-item"><span class="count num" style="min-width:3.2em">${f.share}%</span><span class="label">${esc(f.name)} <span class="small muted">· ${f.state}${t ? ` · ${esc(t.name)}` : ''}</span></span>${t ? `<button class="btn small" data-start="deep" data-tier="${esc(f.tier)}" style="min-height:30px">Drill</button>` : `<span class="small muted">no pack yet</span>`}</div>`; }).join('')}</div>
+    ${focus.some(f => !(f.tier && C.tiers[f.tier])) ? `<p class="hint" style="margin-top:10px">A skill without a pack: in profile/ run <code>node learn.mjs &lt;id&gt;</code>, then write the pack with /learn.</p>` : ''}
+  </section>` : ''}
+
   <section class="panel">
     <div class="panel-head"><h2>Accuracy, last ${RECENT_WINDOW}</h2><span class="small muted">headshot ratio</span></div>
     <div class="meters">
@@ -462,8 +503,8 @@ function renderHome() {
     <div class="panel-head"><h2>Pace</h2><span class="small muted num">${p.seen}/${p.total} seen</span></div>
     <div class="progress" style="height:8px"><i style="width:${p.total ? pct(p.seen / p.total) : 0}%"></i></div>
     <p class="small muted" style="margin-top:10px">
-      ${p.left > 0 ? `To see everything before the interview you need <b class="num">${p.needPerDay}</b> new items a day.` : 'The interview is here. Review only.'}
-      ${p.projected != null && p.left > 0 ? ` At your recent pace (<span class="num">${Math.round(p.recentNew)}</span>/day) you will have seen <b class="num">${pct(p.projected / p.total)}%</b> of the material by then.` : ''}
+      ${rolling() ? `Rolling practice: <b class="num">${newPerDay()}</b> new items a day clears the unseen material in <b class="num">${Math.max(1, Math.ceil((p.total - p.seen) / Math.max(1, newPerDay())))}</b> days.` : p.left > 0 ? `To see everything before the interview you need <b class="num">${p.needPerDay}</b> new items a day.` : 'The interview is here. Review only.'}
+      ${p.projected != null && p.left > 0 && !rolling() ? ` At your recent pace (<span class="num">${Math.round(p.recentNew)}</span>/day) you will have seen <b class="num">${pct(p.projected / p.total)}%</b> of the material by then.` : ''}
     </p>
   </section>
 
@@ -864,10 +905,15 @@ function spark(cv, pts, min, max, color, gridColor, invert) {
 
 // ---- Settings
 function renderSettings() {
-  return `<section class="panel"><button class="btn ghost" data-go="home">← Docket</button><h2 style="margin-top:12px">Dates</h2>
+  const mode = S.settings.mode || (rolling() ? 'rolling' : 'sprint');
+  return `<section class="panel"><button class="btn ghost" data-go="home">← Docket</button><h2 style="margin-top:12px">Mode</h2>
+    <div class="grid-2" style="margin-top:12px"><div><label for="set-mode">Practice mode</label><select id="set-mode"><option value="auto" ${!S.settings.mode ? 'selected' : ''}>Auto (sprint until the interview date, then rolling)</option><option value="sprint" ${S.settings.mode === 'sprint' ? 'selected' : ''}>Sprint to a date</option><option value="rolling" ${S.settings.mode === 'rolling' ? 'selected' : ''}>Rolling daily practice</option></select></div><div><label for="set-new">New items per day (rolling)</label><input type="number" id="set-new" min="0" max="60" value="${esc(S.settings.newPerDay || ROLLING_NEW_PER_DAY)}"></div></div>
+    <p class="hint" style="margin-top:8px">Currently: <b>${mode}</b>. Rolling mode plans reviews over ${ROLLING_HORIZON_DAYS} days and shows what the market wants on the docket instead of a countdown.</p>
+    <h2 style="margin-top:18px">Dates</h2>
     <div class="grid-2" style="margin-top:12px"><div><label for="set-int">Interview date</label><input type="date" id="set-int" value="${esc(S.settings.interviewDate)}"></div><div><label for="set-start">Day 1 of the plan</label><input type="date" id="set-start" value="${esc(S.settings.startDate)}"></div></div>
-    <p class="hint" style="margin-top:8px">Review intervals are capped so every card resurfaces before the interview date. The schedule on the Build tab keeps its own dates.</p>
-    <div class="row" style="margin-top:14px"><button class="btn primary" data-save-settings="1">Save</button></div>
+    <p class="hint" style="margin-top:8px">In sprint mode review intervals are capped so every card resurfaces before the interview date. The schedule on the Build tab keeps its own dates.</p>
+    <div class="row" style="margin-top:14px"><button class="btn primary" data-save-settings="1">Save</button><button class="btn" data-export="1">Export progress</button></div>
+    <p class="hint" style="margin-top:8px">Export writes a JSON file with every card, hearing and XP. <code>profile/promote.mjs --progress &lt;file&gt;</code> reads it to check a hearing was beaten before a skill moves to the CV.</p>
     <hr><div class="small muted">Storage: ${dbStatus === 'synced' ? 'synced to the page database and this browser' : 'this browser only'}. XP ${S.xp}. ${Object.keys(S.cards).length} cards touched.</div></section>`;
 }
 
@@ -906,7 +952,18 @@ function bind(root) {
   }));
   root.querySelectorAll('[data-story-reveal]').forEach(b => b.addEventListener('click', () => storyReveal(b.dataset.storyReveal)));
   root.querySelectorAll('[data-quest]').forEach(b => b.addEventListener('change', () => { toggleQuest(b.dataset.quest, b.checked); b.closest('.quest').classList.toggle('done', b.checked); }));
-  root.querySelectorAll('[data-save-settings]').forEach(b => b.addEventListener('click', () => { S.settings.interviewDate = $('#set-int').value || S.settings.interviewDate; S.settings.startDate = $('#set-start').value || S.settings.startDate; persist('state'); toast('Dates saved.'); go('home'); }));
+  root.querySelectorAll('[data-save-settings]').forEach(b => b.addEventListener('click', () => {
+    S.settings.interviewDate = $('#set-int').value || S.settings.interviewDate; S.settings.startDate = $('#set-start').value || S.settings.startDate;
+    const m = $('#set-mode')?.value; S.settings.mode = m === 'auto' ? undefined : m;
+    const n = parseInt($('#set-new')?.value, 10); S.settings.newPerDay = Number.isFinite(n) && n >= 0 ? n : undefined;
+    persist('state'); toast('Settings saved.'); go('home');
+  }));
+  root.querySelectorAll('[data-export]').forEach(b => b.addEventListener('click', () => {
+    const payload = { exportedAt: new Date().toISOString(), tiers: C.tierList.map(t => ({ id: t.id, name: t.name, beaten: !!S.bosses[t.id]?.beaten, beatenAt: S.bosses[t.id]?.beatenAt || null, stable: tierStable(t.id) })), state: S };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `brian-brennt-progress-${todayStr()}.json`; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000); toast('Progress exported.');
+  }));
   root.querySelectorAll('[data-timer-start]').forEach(b => b.addEventListener('click', async () => {
     const secs = +b.dataset.timerStart; const area = $('#rec-area');
     b.disabled = true; b.textContent = 'Speaking…';

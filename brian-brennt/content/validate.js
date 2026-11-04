@@ -14,10 +14,12 @@ const err = (m) => errors.push(m);
 let pack;
 try { pack = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { console.error('JSON parse error: ' + e.message); process.exit(1); }
 
-const TIERS = ['agentic', 'aws', 'react-python', 'security', 'ediscovery', 'cv'];
+// Any slug is a valid tier: gap-driven packs (profile/learn.mjs) create one tier per skill id.
+// The original six (agentic, aws, react-python, security, ediscovery, cv) are just the first ones.
+const TIER_ID = /^[a-z0-9][a-z0-9-]{1,39}$/;
 const words = (s) => (s || '').trim().split(/\s+/).filter(Boolean).length;
 
-if (!pack.tier || !TIERS.includes(pack.tier.id)) err('tier.id must be one of ' + TIERS.join('|'));
+if (!pack.tier || !TIER_ID.test(String(pack.tier.id || ''))) err('tier.id must be a slug matching ' + TIER_ID);
 if (!pack.tier?.name) err('tier.name missing');
 if (![1, 2, 3].includes(pack.tier?.level)) err('tier.level must be 1, 2 or 3');
 if (!pack.tier?.tease || pack.tier.tease.length > 100) err('tier.tease missing or > 100 chars');

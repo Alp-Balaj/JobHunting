@@ -5,7 +5,7 @@ One JSON file per content pack. Several packs may share a `tier.id`; the game me
 ```jsonc
 {
   "tier": {
-    "id": "agentic",              // one of: agentic | aws | react-python | security | ediscovery | cv
+    "id": "agentic",              // a slug. Original tiers: agentic | aws | react-python | security | ediscovery | cv. Gap tiers use the skill id from profile/skills.yml (e.g. kubernetes). Register the file in content/packs.json.
     "name": "Agentic AI",
     "level": 1,                   // 1, 2 or 3 (from the prep doc)
     "tease": "<= 100 chars. A hook, not a summary. e.g. 'Why the demo that wowed the room would leak a client's documents on day one.'"
