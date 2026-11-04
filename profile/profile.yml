@@ -14,7 +14,7 @@ candidate:
   timezone: Europe/Belgrade
   email: alpbalaj1203@gmail.com
   phone: "+383 44 199 827"
-  github: ""        # TODO: handle. cv/content/header.tex still says YOURHANDLE.
+  github: "Alp-Balaj"
   linkedin: ""      # TODO
 
 # Spoken languages. On the CV they are the last item of the header line
@@ -52,11 +52,11 @@ history:
 projects:
   - name: AI Agent Orchestrator
     block: content/projects/orchestrator.tex
-    url: ""              # TODO: publish the repo; block still says YOURHANDLE
+    url: ""              # TODO: publish the repo; block still says YOURREPO
     skills: [csharp, ai-agents, cli-tooling]
   - name: Recipe App (BSc thesis)
     block: content/projects/recipe-app.tex
-    url: ""
+    url: "https://github.com/Alp-Balaj/Recipe_App_Back"
     skills: [llm-integration, rest, postgres, python]
   - name: Expense Tracker
     block: content/projects/expense-tracker.tex
@@ -64,7 +64,7 @@ projects:
     skills: [typescript, react, rest, javascript, css]
   - name: Dotfiles
     block: content/projects/dotfiles.tex
-    url: ""
+    url: "https://github.com/Alp-Balaj/Dotfiles"   # private at the moment
     skills: [linux, bash]
 
 education:

@@ -11,7 +11,7 @@
  *
  * `sent` copies the PDF that was actually sent into cv/sent/ (committed, unlike cv/out/), so when
  * the company calls months later the page they are holding can be opened, not rebuilt with whatever
- * TeX engine is around by then. It refuses when there is no PDF or a placeholder (TODO, YOURHANDLE)
+ * TeX engine is around by then. It refuses when there is no PDF or a placeholder (TODO, YOURHANDLE, YOURREPO, YOURAPP)
  * is still in it: a CV with one of those was not sent, or should not have been.
  */
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
@@ -60,7 +60,7 @@ function freezePdf(a) {
   let text = null;
   try { text = execFileSync('pdftotext', [src, '-'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { /* no pdftotext here; skip the check */ }
   if (text !== null) {
-    const found = [...new Set((text.match(/TODO|YOURHANDLE|YOURAPP\.example/g) || []))];
+    const found = [...new Set((text.match(/TODO|YOURHANDLE|YOURREPO|YOURAPP\.example/g) || []))];
     if (found.length) { console.error(`cv/out/${a.slug}.pdf still has placeholders (${found.join(', ')}). Fix the .tex, rebuild, then mark it sent.`); process.exit(1); }
   } else {
     console.error('warning: pdftotext not found; could not check the PDF for placeholders');

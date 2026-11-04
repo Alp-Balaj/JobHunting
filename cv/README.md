@@ -37,7 +37,7 @@ have yet. The summary is still yours to write.
 After every build the PDF is read the way a recipient's software reads it:
 
 - the text layer extracts, with the sections in page order (what an ATS parses);
-- no placeholder survived: `TODO`, `YOURHANDLE`, `YOURAPP`. One of these makes
+- no placeholder survived: `TODO`, `YOURHANDLE`, `YOURREPO`, `YOURAPP`. One of these makes
   the script exit 1 after building everything, so a CV with a TODO on it cannot
   pass as finished;
 - one page. When it is not, how many lines spilled onto page 2.
@@ -61,10 +61,20 @@ An application file says what the posting wants and, optionally, trims:
 ```
 
 A block whose bullets all trim away drops its list rather than leaving an
-empty bullet. `tailor.mjs` writes `\wanted` from the posting and switches
-`\trimbullets` on when every block keeps at least one bullet and at least half
-survive overall; otherwise it leaves the line commented out with the numbers.
-The order to cut in: enable `\trimbullets`, then a project slot, then a block.
+empty bullet. `\maxbullets{4}` is the milder knob: every block prints at most
+its first four bullets (bullets in `content/` are ordered most important first),
+and `\maxbullets{0}` lifts the cap. The two combine. `tailor.mjs` writes
+`\wanted` from the posting and switches `\trimbullets` on when every block
+keeps at least one bullet and at least half survive overall; otherwise it
+writes `\maxbullets{4}` on and leaves `\trimbullets` commented out with the
+numbers. The order to cut in: lower `\maxbullets`, enable `\trimbullets`,
+then a project slot, then a block.
+
+Project links are written without the scheme, `github.com/user/repo`: that is
+what prints, and it links to `https://`. Entries with no bullets under them
+(education) use `\cvline`, which sets the dates inline: a right-aligned date
+column next to an entry with nothing below it is read by text extractors as a
+separate column, and the dates land on the wrong entry.
 
 ## Rules
 
@@ -97,8 +107,8 @@ Latin Modern is the fallback if it is missing. Windows: MiKTeX has both.
 
 ## Placeholders to fill
 
-- `YOURHANDLE` in `content/header.tex` and the project files
-- `YOURAPP.example` in the recipe app and expense tracker
+- `YOURHANDLE` in `content/header.tex` (LinkedIn), `YOURREPO` in the orchestrator block
+- `YOURAPP.example` in the expense tracker
 - every `TODO:` — the `TODO:` in a bullet means that bullet has no number
   in it yet
 

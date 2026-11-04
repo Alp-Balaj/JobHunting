@@ -16,6 +16,8 @@
 \usepackage{titlesec}
 \usepackage[hidelinks]{hyperref}
 \usepackage{xcolor}
+\urlstyle{same}   % links in the body font, not monospace
+\hypersetup{pdftitle={Alp Balaj -- CV},pdfauthor={Alp Balaj},pdflang={en}}
 
 \pagestyle{empty}
 \setlength{\parindent}{0pt}
@@ -38,10 +40,20 @@
   \vspace{2pt}%
 }
 
-% \project{Name}{URL}{One-line what-it-is}. Leave the URL empty to omit it.
+% \cvline{Title}{Organisation}{Dates}: a one-line entry for blocks with no bullets
+% (education, courses). Dates sit inline after the organisation on purpose: an entry
+% without bullets under it has nothing to separate it from the next one, and a text
+% extractor reading a right-aligned date column pairs the dates with the wrong entries.
+\newcommand{\cvline}[3]{%
+  \par\vspace{3pt}%
+  {\bfseries #1}, #2 \textbullet{} {\small #3}\par%
+}
+
+% \project{Name}{link}{One-line what-it-is}. The link is written without the scheme
+% (github.com/user/repo); it prints that way and links to https://. Empty omits it.
 \newcommand{\project}[3]{%
   \par\vspace{4pt}%
-  {\bfseries #1}\if\relax\detokenize{#2}\relax\else{} \hfill {\small\url{#2}}\fi\par%
+  {\bfseries #1}\if\relax\detokenize{#2}\relax\else{} \hfill {\small\href{https://#2}{\nolinkurl{#2}}}\fi\par%
   #3\par%
   \vspace{2pt}%
 }
@@ -56,22 +68,33 @@
 % \trimbullets: from then on a bullet prints only when one of its ids is
 % wanted. \allbullets switches back. A list that trims to nothing is dropped
 % rather than left as an empty bullet. Untagged \item bullets always print.
+%
+% \maxbullets{N} is the milder knob: each block prints at most its first N tagged
+% bullets (content blocks list bullets most important first). \maxbullets{0} lifts
+% it. The two combine: a bullet prints when it passes the trim filter and the block
+% has not yet printed N. Use \maxbullets when \trimbullets would strip a block bare.
 \makeatletter
 \def\cv@wanted{,}
 \newcommand{\wanted}[1]{\def\cv@wanted{,#1,}}
 \newif\ifcv@trim
 \newcommand{\trimbullets}{\cv@trimtrue}
 \newcommand{\allbullets}{\cv@trimfalse}
+\newcount\cv@max      % 0 = no cap
+\newcount\cv@printed
+\newcommand{\maxbullets}[1]{\cv@max=#1\relax}
 \newif\ifcv@hit
 \newif\ifcv@any
 \newbox\cv@bulletbox
+\newcommand{\cv@emit}[1]{%
+  \ifnum\cv@max=0 \global\cv@anytrue\item #1%
+  \else\ifnum\cv@printed<\cv@max \global\advance\cv@printed by 1 \global\cv@anytrue\item #1\fi\fi}
 \newcommand{\tb}[2]{%
   \ifcv@trim
     \cv@hitfalse
     \@for\cv@id:=#1\do{\edef\cv@probe{\noexpand\in@{,\cv@id,}{\cv@wanted}}\cv@probe\ifin@\cv@hittrue\fi}%
-    \ifcv@hit\global\cv@anytrue\item #2\fi
-  \else\global\cv@anytrue\item #2\fi}
+    \ifcv@hit\cv@emit{#2}\fi
+  \else\cv@emit{#2}\fi}
 \newenvironment{bullets}
-  {\global\cv@anyfalse\setbox\cv@bulletbox=\vbox\bgroup\begin{itemize}[leftmargin=1.2em,itemsep=1pt,topsep=3pt,parsep=0pt]}
+  {\global\cv@anyfalse\global\cv@printed=0 \setbox\cv@bulletbox=\vbox\bgroup\begin{itemize}[leftmargin=1.2em,itemsep=1pt,topsep=3pt,parsep=0pt]}
   {\ifcv@any\else\item\relax\fi\end{itemize}\egroup\ifcv@any\unvbox\cv@bulletbox\fi}
 \makeatother

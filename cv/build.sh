@@ -3,7 +3,7 @@
 #
 # After each build the PDF is checked the way a recipient would read it:
 #   - the text layer extracts, with the sections in order (what an ATS parses)
-#   - no placeholder survived (TODO, YOURHANDLE, YOURAPP): a CV with one is not sendable
+#   - no placeholder survived (TODO, YOURHANDLE, YOURREPO, YOURAPP): a CV with one is not sendable
 #   - one page; when it is not, how many lines spilled over
 # Placeholders make the script exit 1 after building everything, so nothing with
 # a TODO on it can pass as finished. Overflow is reported, not fatal.
@@ -50,7 +50,7 @@ for f in "${targets[@]}"; do
     done
 
     # Placeholders: anything that must be filled in before this can be sent.
-    ph=$(grep -o -E "TODO[^.]*|YOURHANDLE|YOURAPP\.example" <<<"$txt" | sort | uniq -c | sort -rn || true)
+    ph=$(grep -o -E "TODO[^.]*|YOURHANDLE|YOURREPO|YOURAPP\.example" <<<"$txt" | sort | uniq -c | sort -rn || true)
     if [ -n "$ph" ]; then
       blocked=1
       echo "  NOT SENDABLE: placeholders in the PDF:"
@@ -67,7 +67,7 @@ for f in "${targets[@]}"; do
         lines=$(pdftotext -f 2 "$pdf" - 2>/dev/null | grep -c . || true)
         over=" (${lines} lines spill onto page 2)"
       fi
-      echo "  NOTE: $n pages$over — enable \\trimbullets, then cut a block."
+      echo "  NOTE: $n pages$over — lower \\maxbullets or enable \\trimbullets, then cut a block."
     fi
   fi
 done
