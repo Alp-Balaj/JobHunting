@@ -15,6 +15,10 @@ const DATA_DIR = process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH |
 const MAX_DOC_BYTES = 1024 * 1024;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
 const BLOCKED = new Set(['test-local.html', 'content/validate.js', 'content/SCHEMA.md']);
+// Feeds the job pipeline pushes (profile/lib/brennt.mjs): PUT /api/content/<name> stores them in DATA_DIR,
+// and GET content/<name> serves that copy over the one in the repo.
+const FEEDS = new Set(['today.json', 'targets.json']);
+const feedFile = (name) => path.join(DATA_DIR, 'content__' + name);
 // Well-known paths browsers probe without reading the page head (iOS asks for /apple-touch-icon*.png).
 const ALIASES = { '/favicon.ico': '/icons/favicon-32.png', '/apple-touch-icon.png': '/icons/apple-touch-icon.png', '/apple-touch-icon-precomposed.png': '/icons/apple-touch-icon.png' };
 
@@ -92,6 +96,19 @@ async function api(req, res, url) {
       return json(res, 200, { ok: true });
     }
   }
+  const feed = /^\/api\/content\/([a-z]+\.json)$/.exec(url.pathname);
+  if (feed && FEEDS.has(feed[1])) {
+    if (req.method !== 'PUT') return json(res, 405, { error: 'PUT only' });
+    let data;
+    try { data = JSON.parse(await readBody(req)); }
+    catch (e) { return e.code === 413 ? json(res, 413, { error: 'too large' }) : json(res, 400, { error: 'bad json' }); }
+    if (!data || typeof data !== 'object') return json(res, 400, { error: 'bad json' });
+    const file = feedFile(feed[1]);
+    const tmp = file + '.' + process.pid + '.tmp';
+    await fs.promises.writeFile(tmp, JSON.stringify(data));
+    await fs.promises.rename(tmp, file);
+    return json(res, 200, { ok: true });
+  }
   return json(res, 404, { error: 'not found' });
 }
 
@@ -111,8 +128,12 @@ http.createServer((req, res) => {
     res.writeHead(404).end('Not found');
     return;
   }
-  fs.readFile(file, (err, data) => {
-    if (err) { res.writeHead(404).end('Not found'); return; }
+  const relPosix = rel.split(path.sep).join('/');
+  const m = /^content\/([a-z]+\.json)$/.exec(relPosix);
+  const candidates = m && FEEDS.has(m[1]) ? [feedFile(m[1]), file] : [file];
+  const serve = (i) => fs.readFile(candidates[i], (err, data) => {
+    if (err) { if (i + 1 < candidates.length) return serve(i + 1); res.writeHead(404).end('Not found'); return; }
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' }).end(data);
   });
+  serve(0);
 }).listen(PORT, () => console.log(`brian-brennt on :${PORT}, sync ${PASSPHRASE ? 'on, data in ' + DATA_DIR : 'off'}`));

@@ -160,7 +160,7 @@ if (!flag('--no-commit')) {
     have: job.skills.have.filter((s) => !s.unproven).map((s) => s.id),
     committed: committed.map((s) => s.id),
   });
-  const dstTargets = pushTargets(pipeline);
+  const dstTargets = (await pushTargets(pipeline)).join(', ');
   if (committed.length) {
     console.log(`\ncommitted to learn before the interview: ${committedNames.join(', ')}`);
     for (const k of skeletons) console.log(`  ${k.created ? 'skeleton written' : 'skeleton exists '}  brian-brennt/content/gap-${k.id}.json  → write it with /learn ${k.id}, then: node learn.mjs ${k.id} --register`);

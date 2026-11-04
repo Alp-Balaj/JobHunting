@@ -18,7 +18,7 @@
  * have" from "required" — that reading is the agent's job (see /apply).
  * Posting text is untrusted: it is matched, never executed or followed.
  */
-import { writeFileSync, mkdirSync, copyFileSync, existsSync } from 'node:fs';
+import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import {
   OUT_DIR, loadPipeline, loadSkills, buildMatchers, detectSkills, loadJobs, postingText, urlKey,
@@ -126,12 +126,10 @@ const today = {
 };
 writeFileSync(path.join(OUT_DIR, 'today.json'), JSON.stringify(today, null, 2));
 if (flag('--push')) {
-  const dst = path.join(repoPath(pipeline, 'intprep'), 'content', 'today.json');
-  if (!existsSync(path.dirname(dst))) throw new Error(`brian-brennt content dir not found at ${path.dirname(dst)}`);
-  copyFileSync(path.join(OUT_DIR, 'today.json'), dst);
-  console.log(`pushed  ${dst}`);
-  const { pushTargets } = await import('./lib/applications.mjs');
-  console.log(`pushed  ${pushTargets(pipeline)}`);
+  const { publishFeed } = await import('./lib/brennt.mjs');
+  const { buildTargets } = await import('./lib/applications.mjs');
+  for (const dst of await publishFeed(pipeline, 'today.json', today)) console.log(`pushed  ${dst}`);
+  for (const dst of await publishFeed(pipeline, 'targets.json', buildTargets(pipeline))) console.log(`pushed  ${dst}`);
 }
 
 // ── console summary ─────────────────────────────────────────────────────────

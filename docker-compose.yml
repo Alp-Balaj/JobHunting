@@ -1,0 +1,28 @@
+# Local stand-in for the Railway layout: the desk and the game as two services, each with its own volume.
+#   docker compose up --build
+#   desk  http://localhost:4100   (passphrase: $PASSPHRASE, default "desk")
+#   game  http://localhost:8080   (passphrase: $APP_PASSPHRASE, default "game")
+services:
+  desk:
+    build: .
+    ports: ["4100:4100"]
+    environment:
+      PASSPHRASE: ${PASSPHRASE:-desk}
+      BRENNT_URL: http://game:8080
+      BRENNT_PASSPHRASE: ${APP_PASSPHRASE:-game}
+    volumes:
+      - desk-data:/data
+    depends_on: [game]
+
+  game:
+    build: ./Int-Prep
+    ports: ["8080:8080"]
+    environment:
+      APP_PASSPHRASE: ${APP_PASSPHRASE:-game}
+      DATA_DIR: /data
+    volumes:
+      - game-data:/data
+
+volumes:
+  desk-data: {}
+  game-data: {}

@@ -1,15 +1,18 @@
 # JobHunting
 
-Four repos, one loop: find jobs, learn what they ask for, prove it, put it on the CV.
+One repo, four parts, one loop: find jobs, learn what they ask for, prove it, put it on the CV.
 
 ```
 Job-Scan-App/jobscan   scan boards + ATS endpoints → data/jobs.md, data/jd/   (zero tokens)   @Job-Scan-App/jobscan/AGENTS.md
 profile/               who Alp is; skills have/learning/not-yet; gaps, tailor, learn, promote  @profile/README.md
 cv/                    LaTeX CV: shared content/ blocks, one applications/<company>.tex each, out/*.pdf
-Int-Prep/brian-brennt  spaced-repetition game; content packs per tier; reads profile's backlog
+Int-Prep/brian-brennt  spaced-repetition game; content packs per tier; reads profile's feeds
+deploy/, Dockerfile    the desk (profile/dashboard) as a container; docker-compose.yml runs desk + game locally   @DEPLOY.md
 ```
 
-Start in `profile/`: its `/daily`, `/apply`, `/learn` commands drive the whole loop.
+`/daily`, `/apply`, `/learn` (in `.claude/commands/`, run from this root) drive the whole loop. Scripts
+are run from their own folder (`cd profile && node gaps.mjs`). When the desk runs in the cloud, state
+moves with `profile/sync.mjs pull|push`; packs and code move with git. See `DEPLOY.md`.
 
 Rules that apply everywhere:
 

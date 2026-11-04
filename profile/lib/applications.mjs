@@ -3,8 +3,9 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import * as yaml from 'js-yaml';
-import { ROOT, repoPath, loadSkills } from './common.mjs';
+import { ROOT, loadSkills } from './common.mjs';
 import { hasPack, tierIdFor } from './packs.mjs';
+import { publishFeed } from './brennt.mjs';
 
 const FILE = path.join(ROOT, 'applications.yml');
 export const STATUSES = ['drafted', 'sent', 'interview', 'offer', 'rejected', 'withdrawn'];
@@ -45,9 +46,7 @@ export function buildTargets(pipeline) {
   };
 }
 
+/** Send targets.json to the game (local content dir and/or BRENNT_URL). Resolves to the destinations written. */
 export function pushTargets(pipeline) {
-  const dst = path.join(repoPath(pipeline, 'intprep'), 'content', 'targets.json');
-  if (!existsSync(path.dirname(dst))) throw new Error(`brian-brennt content dir not found at ${path.dirname(dst)}`);
-  writeFileSync(dst, JSON.stringify(buildTargets(pipeline), null, 2) + '\n');
-  return dst;
+  return publishFeed(pipeline, 'targets.json', buildTargets(pipeline));
 }

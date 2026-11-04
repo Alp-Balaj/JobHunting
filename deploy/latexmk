@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# latexmk stand-in for the container. cv/build.sh calls
+#   latexmk -xelatex -interaction=nonstopmode -halt-on-error -jobname=<n> -outdir=out <file>
+# and this forwards it to tectonic, a single-binary XeLaTeX that fetches packages on first use.
+set -euo pipefail
+out=out; job=""; file=""
+for a in "$@"; do
+  case "$a" in
+    -outdir=*) out="${a#-outdir=}" ;;
+    -jobname=*) job="${a#-jobname=}" ;;
+    -*) ;;
+    *) file="$a" ;;
+  esac
+done
+[ -n "$file" ] || { echo "latexmk shim: no input file" >&2; exit 2; }
+mkdir -p "$out"
+tectonic -X compile --keep-logs --outdir "$out" "$file" >/dev/null
+base=$(basename "${file%.tex}")
+if [ -n "$job" ] && [ "$job" != "$base" ]; then mv -f "$out/$base.pdf" "$out/$job.pdf"; fi

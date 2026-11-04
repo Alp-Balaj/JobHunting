@@ -20,13 +20,21 @@ import * as yaml from 'js-yaml';
 import { ROOT, OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, urlKey, hasEvidence, slugify } from '../lib/common.mjs';
 import { loadApplications, saveApplications, pushTargets, STATUSES } from '../lib/applications.mjs';
 import { hasPack, packPath, readManifest } from '../lib/packs.mjs';
+import { bundle, unbundle } from '../lib/state.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(__dirname, 'public');
 const PORT = Number(process.env.PORT || 4100);
 const HOST = process.env.HOST || '127.0.0.1';
 const PASSPHRASE = process.env.PASSPHRASE || '';
+// 'local': everything runs here. 'cloud' (the container): pack authoring is refused, since packs are
+// content that reaches the game through git, and the PC exchanges state with this desk via /api/sync.
+const DESK_MODE = process.env.DESK_MODE === 'cloud' ? 'cloud' : 'local';
 const SHORTLIST_FILE = path.join(ROOT, 'shortlist.json');
+if (HOST !== '127.0.0.1' && HOST !== 'localhost' && !PASSPHRASE) {
+  console.error(`refusing to listen on ${HOST} without PASSPHRASE: the desk runs scripts and edits files.`);
+  process.exit(1);
+}
 
 const pipeline = loadPipeline();
 const P = { jobscan: repoPath(pipeline, 'jobscan'), cv: repoPath(pipeline, 'cv'), intprep: repoPath(pipeline, 'intprep') };
@@ -39,7 +47,7 @@ const readJson = (f, fallback) => { try { return JSON.parse(readFileSync(f, 'utf
 const SLUG = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const SKILL_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const readBody = (req) => new Promise((resolve, reject) => { let b = ''; req.on('data', (c) => { b += c; if (b.length > 2e6) { reject(new Error('body too large')); req.destroy(); } }); req.on('end', () => resolve(b)); req.on('error', reject); });
+const readBody = (req, max = 2e6) => new Promise((resolve, reject) => { let b = ''; req.on('data', (c) => { b += c; if (b.length > max) { reject(new Error('body too large')); req.destroy(); } }); req.on('end', () => resolve(b)); req.on('error', reject); });
 
 function shortlist() { return readJson(SHORTLIST_FILE, {}); }
 function saveShortlist(s) { writeFileSync(SHORTLIST_FILE, JSON.stringify(s, null, 2) + '\n'); }
@@ -125,15 +133,18 @@ function state() {
     jobs, applications, files,
     backlog: gaps.backlog || [],
     skills: skills.map((s) => ({ id: s.id, name: s.name, category: s.category, state: s.state, evidence: s.evidence, tier: s.tier ?? null, confirm: s.confirm ?? null, proven: hasEvidence(s), hasPack: hasPack(pipeline, s), pending: pendingPacks.includes(s.id) })),
-    pendingPacks, statuses: STATUSES,
+    pendingPacks, statuses: STATUSES, mode: DESK_MODE,
     running: running ? { id: running.id, label: running.label, done: running.done, ok: running.ok } : null,
   };
 }
 
 // ───────────────────────────── actions ─────────────────────────────
-function action(body) {
+async function action(body) {
   const t = body?.type;
   const st = () => state();
+  if (DESK_MODE === 'cloud' && (t === 'learn' || t === 'register')) {
+    throw Object.assign(new Error('Packs are written on the PC (/learn <id>), committed and pushed; the game redeploys with them.'), { code: 409 });
+  }
   switch (t) {
     case 'scan': {
       const since = Number.isInteger(body.since) && body.since > 0 && body.since <= 60 ? String(body.since) : '3';
@@ -172,7 +183,7 @@ function action(body) {
       if (body.status !== undefined) { if (!STATUSES.includes(body.status)) throw Object.assign(new Error('bad status'), { code: 400 }); a.status = body.status; }
       if (body.interview !== undefined) { if (body.interview !== null && !DATE.test(body.interview)) throw Object.assign(new Error('bad date'), { code: 400 }); a.interview = body.interview; if (body.interview && body.status === undefined) a.status = 'interview'; }
       if (body.note !== undefined) a.note = String(body.note).slice(0, 2000);
-      saveApplications(apps); pushTargets(pipeline);
+      saveApplications(apps); await pushTargets(pipeline);
       return { sync: true, state: st() };
     }
     case 'shortlist': {
@@ -228,8 +239,18 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/api/action' && req.method === 'POST') {
       const body = JSON.parse(await readBody(req) || '{}');
-      try { const r = action(body); return json(res, 200, r.sync ? r : { started: { id: r.id, label: r.label } }); }
+      try { const r = await action(body); return json(res, 200, r.sync ? r : { started: { id: r.id, label: r.label } }); }
       catch (e) { return json(res, e.code || 500, { error: e.message }); }
+    }
+    // State exchange with a PC (profile/sync.mjs): the files in deploy/state-paths.txt, text only.
+    if (url.pathname === '/api/sync') {
+      if (req.method === 'GET') return json(res, 200, bundle());
+      if (req.method === 'PUT') {
+        if (running && !running.done) return json(res, 409, { error: `busy: ${running.label}` });
+        let b; try { b = JSON.parse(await readBody(req, 64e6)); } catch (e) { return json(res, 400, { error: e.message }); }
+        try { const written = unbundle(b); return json(res, 200, { ok: true, written: written.length }); }
+        catch (e) { return json(res, 400, { error: e.message }); }
+      }
     }
     if (url.pathname.startsWith('/pdf/')) {
       const slug = url.pathname.slice(5).replace(/\.pdf$/, ''); if (!SLUG.test(slug)) return text(res, 400, 'bad slug');
@@ -247,4 +268,4 @@ const server = http.createServer(async (req, res) => {
 });
 
 mkdirSync(OUT_DIR, { recursive: true });
-server.listen(PORT, HOST, () => console.log(`dashboard on http://${HOST}:${PORT}  (passphrase ${PASSPHRASE ? 'on' : 'off: localhost only'})`));
+server.listen(PORT, HOST, () => console.log(`dashboard on http://${HOST}:${PORT}  (${DESK_MODE}, passphrase ${PASSPHRASE ? 'on' : 'off: localhost only'})`));

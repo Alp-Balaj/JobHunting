@@ -8,6 +8,22 @@ import * as yaml from 'js-yaml';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const OUT_DIR = path.join(ROOT, 'out');
 
+// ../.env (the repo root, gitignored): DESK_URL, DESK_PASSPHRASE, BRENNT_URL, BRENNT_PASSPHRASE.
+// Real environment variables win; this only fills in what is unset.
+(() => {
+  const f = path.join(ROOT, '..', '.env');
+  if (!existsSync(f)) return;
+  for (const raw of readFileSync(f, 'utf8').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq < 1) continue;
+    const k = line.slice(0, eq).trim(); let v = line.slice(eq + 1).trim();
+    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+    if (process.env[k] === undefined) process.env[k] = v;
+  }
+})();
+
 export const STATES = ['have', 'learning', 'not-yet'];
 export const CATEGORY_ORDER = ['languages', 'backend', 'frontend', 'data', 'cloud', 'devops', 'ai', 'testing', 'practices', 'tooling'];
 export const CATEGORY_LABEL = {

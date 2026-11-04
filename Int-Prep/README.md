@@ -28,9 +28,10 @@ Progress is stored in the artifact's database and in the browser; nothing in thi
 
 ### Railway
 
-Also hosted on Railway (project `brian-brennt`, service `web`): https://brian-brennt.up.railway.app. Pushes to `main` deploy automatically.
+Also hosted on Railway (project `brian-brennt`, service `web`): https://brian-brennt.up.railway.app. The service builds from the JobHunting monorepo with root directory `Int-Prep` and this folder's `Dockerfile`; pushes to `main` deploy automatically. The whole layout is in the repo root's `DEPLOY.md`.
 
 - `server.js` serves `brian-brennt/` (no dependencies, `npm start`). It wraps `index.html` in a document skeleton, since the artifact runtime normally adds one.
+- `PUT /api/content/today.json` and `/api/content/targets.json` (with the sync token) store the pipeline's feeds in `DATA_DIR`; `content/today.json` and `content/targets.json` are then served from there instead of this folder. `profile/gaps.mjs --push` and `tailor.mjs` send them when `BRENNT_URL` and `BRENNT_PASSPHRASE` are set.
 - With `APP_PASSPHRASE` set, it injects `brian-brennt/sync.js` — a stand-in for the artifact's `db` and `user` capabilities — and stores docs as JSON files in `DATA_DIR` (a Railway volume at `/data`). The app asks for the passphrase once per browser; without it, progress stays in that browser.
 - Installable as a PWA (add to home screen): server.js adds the manifest, icons and service-worker registration to the page head. `brian-brennt/sw.js` is network-first with an offline fallback and never caches `/api`. Icons in `brian-brennt/icons/` (SVG sources plus rendered PNGs).
 - Run locally: `APP_PASSPHRASE=dev npm start` (data goes to `./data/`).

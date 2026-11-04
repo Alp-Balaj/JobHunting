@@ -31,5 +31,5 @@ const interview = opt('--interview');
 if (interview) { if (!/^\d{4}-\d{2}-\d{2}$/.test(interview)) { console.error('interview must be YYYY-MM-DD'); process.exit(1); } app.interview = interview; if (!status) app.status = 'interview'; }
 if (!status && !interview) { console.error('nothing to change. Pass --status and/or --interview.'); process.exit(1); }
 saveApplications(apps);
-const dst = pushTargets(loadPipeline());
+const dst = (await pushTargets(loadPipeline())).join(', ');
 console.log(`${app.slug}: status ${app.status}${app.interview ? `, interview ${app.interview}` : ''}. targets pushed to ${dst}`);

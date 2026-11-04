@@ -45,7 +45,8 @@ interview.
 | `pipeline.yml` | relative paths to the other repos, gap-analysis knobs |
 | `applications.yml` | every application CV made with tailor.mjs: status, interview date, skills committed for it |
 | `shortlist.json` | stars, hidden rows and notes from the Jobs tab, keyed by posting URL |
-| `dashboard/` | the web view: `server.mjs` plus a static page. `DEPLOY.md` covers tunnels and Railway. |
+| `dashboard/` | the web view: `server.mjs` plus a static page. The repo root's `DEPLOY.md` covers the container, Railway and tunnels. |
+| `sync.mjs` | `pull`/`push` the runtime state (scan data, reports, applications, skills.yml, application CVs) between this PC and a desk in the cloud |
 | `out/` | generated: `gaps.json`, `gaps.md`, `backlog.md`, `today.json` (gitignored) |
 
 ## The web view

@@ -1,0 +1,13 @@
+**/.git
+**/node_modules
+**/out
+Job-Scan-App/jobscan/data
+Job-Scan-App/jobscan/docs
+Job-Scan-App/jobscan/.claude
+Int-Prep/data
+Int-Prep/brian-brennt/content/today.json
+Int-Prep/brian-brennt/content/targets.json
+.claude
+.env
+*.pdf
+JobHunting-pre-monorepo

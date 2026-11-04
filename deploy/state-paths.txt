@@ -1,0 +1,12 @@
+# Pipeline state the desk writes at runtime, relative to the repo root.
+# A trailing slash marks a directory. Read by deploy/entrypoint.sh (moved onto the
+# /data volume in the container) and by profile/lib/state.mjs (sync between PC and desk).
+# Code and authored content (packs, experience blocks, profile.yml) are NOT here: they come from git.
+Job-Scan-App/jobscan/data/
+profile/out/
+profile/applications.yml
+profile/shortlist.json
+profile/skills.yml
+cv/applications/
+cv/content/skills.tex
+cv/out/
