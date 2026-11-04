@@ -15,7 +15,10 @@
 //
 // Wire in via a `job_boards:` entry with `provider: arbeitnow`.
 
+import { htmlToText } from './_html-to-text.mjs';
+
 const FEED_BASE = 'https://www.arbeitnow.com/api/job-board-api';
+const BODY_CAP = 12_000;
 const TRUSTED_HOST = 'www.arbeitnow.com';
 const PER_PAGE = 100;
 const DEFAULT_MAX_PAGES = 3;
@@ -92,6 +95,10 @@ export function normalizeArbeitnowJob(j, fallbackCompany) {
   /** @type {{ title: string, url: string, company: string, location: string, postedAt?: number }} */
   const job = { title, url, company, location };
   if (Number.isFinite(j.created_at)) job.postedAt = j.created_at * 1000; // epoch seconds → ms
+  // The feed carries the full body as HTML. Visa sponsorship shows up as a tag.
+  const description = htmlToText(j.description, BODY_CAP);
+  const tags = Array.isArray(j.tags) ? j.tags.filter((t) => typeof t === 'string').join(', ') : '';
+  if (description || tags) job.description = [description, tags ? `Tags: ${tags}` : ''].filter(Boolean).join('\n');
   return job;
 }
 

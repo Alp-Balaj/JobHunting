@@ -45,10 +45,19 @@ filters:
     - javascript
     - python
     - golang
-    - " go "                       # padded: bare "go" matches "Django", "Goal"
+    - go                           # three letters or fewer match whole words only, so not "Django"
     - ".net"
     - c#
     - java
+
+    # ── German titles (Arbeitnow is DACH-heavy; English keywords miss these) ──
+    - entwickler                    # Softwareentwickler, Webentwickler, Anwendungsentwickler
+    - softwareentwicklung
+    - programmierer
+    - informatiker
+    - testautomatisierer
+    - testautomatisierung
+    - fachinformatiker
 
     # ── frontend ──
     - frontend
@@ -112,6 +121,16 @@ filters:
     - recruiter
     - sales
     - account executive
+    # German: internships, working-student slots (need German enrolment), apprenticeships, leadership
+    - projektentwickler            # real-estate "project developer", not software
+    - praktikum
+    - praktikant
+    - werkstudent
+    - "working student"
+    - ausbildung
+    - leitung
+    - teamleiter
+    - abteilungsleiter
 
   # Phrase appears anywhere (title, location, description) → drop.
   exclude:
@@ -155,6 +174,98 @@ filters:
     - slovenia
     - greece
     - "united kingdom"
+    # Country codes (Landing.jobs writes "Lisbon, PT"). Entries of three
+    # characters or fewer match whole words only, so "de" never hits "Dresden".
+    - de
+    - at
+    - ch
+    - nl
+    - pl
+    - pt
+    - es
+    - ie
+    - cz
+    - ee
+    - lt
+    - ro
+    - bg
+    - hr
+    - si
+    - gr
+    - uk
+    - gb
+    - xk
+    - al
+    - mk
+    - rs
+    # Cities. Arbeitnow and Landing.jobs give the city, not the country, and an
+    # on-site role in Nuremberg or Lisbon is exactly the relocation market those
+    # boards exist for.
+    - berlin
+    - munich
+    - münchen
+    - hamburg
+    - frankfurt
+    - cologne
+    - köln
+    - düsseldorf
+    - stuttgart
+    - nuremberg
+    - nürnberg
+    - leipzig
+    - dresden
+    - hannover
+    - bremen
+    - karlsruhe
+    - heidelberg
+    - vienna
+    - wien
+    - graz
+    - linz
+    - zurich
+    - zürich
+    - basel
+    - bern
+    - amsterdam
+    - rotterdam
+    - utrecht
+    - eindhoven
+    - warsaw
+    - warszawa
+    - kraków
+    - krakow
+    - wrocław
+    - wroclaw
+    - prague
+    - praha
+    - brno
+    - tallinn
+    - vilnius
+    - bucharest
+    - cluj
+    - sofia
+    - zagreb
+    - ljubljana
+    - athens
+    - lisbon
+    - lisboa
+    - porto
+    - braga
+    - madrid
+    - barcelona
+    - valencia
+    - dublin
+    - london
+    - manchester
+    - prishtina
+    - prishtinë
+    - pristina
+    - tirana
+    - tiranë
+    - skopje
+    - belgrade
+    - beograd
+    - novi sad
 
 # ── Read by your agent when scoring. Not used by the scanner. ────────────────
 context: |

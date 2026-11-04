@@ -10,7 +10,24 @@
 // RemoteOK API ToS asks for a follow link-back when republishing — N/A for
 // private scanning, but don't redistribute this feed publicly without it.
 
+import { htmlToText } from './_html-to-text.mjs';
+
 const FEED_URL = 'https://remoteok.com/api';
+const BODY_CAP = 12_000;
+
+/** RemoteOK's `epoch` is seconds; `date` is ISO. Prefer the number. */
+function postedAt(j) {
+  if (typeof j.epoch === 'number' && Number.isFinite(j.epoch) && j.epoch > 0) return j.epoch < 1_000_000_000_000 ? j.epoch * 1000 : j.epoch;
+  if (typeof j.date === 'string') { const t = Date.parse(j.date); if (!Number.isNaN(t)) return t; }
+  return undefined;
+}
+
+/** salary_min / salary_max are annual USD; 0 means unknown. */
+function salary(j) {
+  const min = Number(j.salary_min) || 0;
+  const max = Number(j.salary_max) || 0;
+  return min || max ? { min: min || undefined, max: max || undefined, currency: 'USD' } : undefined;
+}
 
 /** @type {Provider} */
 export default {
@@ -38,6 +55,9 @@ export default {
         url: j.url.trim(),
         company: typeof j.company === 'string' && j.company.trim() ? j.company.trim() : (entry.name || 'RemoteOK'),
         location: typeof j.location === 'string' ? j.location.trim() : '',
+        description: htmlToText(j.description, BODY_CAP),
+        postedAt: postedAt(j),
+        salary: salary(j),
       }));
   },
 };

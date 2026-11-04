@@ -9,7 +9,16 @@
 //
 // Wire in via a `job_boards:` entry with `provider: remotive`.
 
+import { htmlToText } from './_html-to-text.mjs';
+
 const FEED_URL = 'https://remotive.com/api/remote-jobs';
+const BODY_CAP = 12_000;
+
+const toEpochMs = (value) => {
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? undefined : parsed;
+};
 
 /** @type {Provider} */
 export default {
@@ -37,6 +46,10 @@ export default {
         url: j.url.trim(),
         company: typeof j.company_name === 'string' && j.company_name.trim() ? j.company_name.trim() : (entry.name || 'Remotive'),
         location: typeof j.candidate_required_location === 'string' ? j.candidate_required_location.trim() : '',
+        // The feed ships the full body as HTML; keep it so the phrase filter and
+        // the gap analysis see more than the title (fetch-jd then skips this row).
+        description: htmlToText(j.description, BODY_CAP),
+        postedAt: toEpochMs(j.publication_date),
       }));
   },
 };

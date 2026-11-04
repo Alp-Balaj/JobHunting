@@ -8,8 +8,11 @@
 //
 // Wire in via a `job_boards:` entry with `provider: himalayas`.
 
+import { htmlToText } from './_html-to-text.mjs';
+
 const FEED_URL = 'https://himalayas.app/jobs/api?limit=50';
 const TRUSTED_HOST = 'himalayas.app';
+const BODY_CAP = 12_000;
 
 /** @param {string} url */
 function assertHimalayasUrl(url) {
@@ -122,6 +125,7 @@ export function parseHimalayasResponse(json) {
       company: cleanText(item.companyName),
       location: locationText(item.locationRestrictions),
       postedAt: toEpochMs(item.pubDate),
+      description: htmlToText(item.description, BODY_CAP) || htmlToText(item.excerpt, BODY_CAP),
     });
   }
 

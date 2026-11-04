@@ -29,7 +29,7 @@ npm install
 cp config/portals.example.yml config/portals.yml
 cp config/profile.example.yml config/profile.yml
 $EDITOR config/profile.yml     # your filters live here
-node smoke-test.mjs            # 17 checks, no network needed
+node smoke-test.mjs            # 26 checks, no network needed
 node scan.mjs
 ```
 
@@ -40,21 +40,33 @@ Node 20+. No Playwright, no browser download, no postinstall script.
 ```bash
 node scan.mjs                  # everything enabled
 node scan.mjs --only remoteok  # one source
-node scan.mjs --since 14       # postings from the last 14 days
+node scan.mjs --since 14       # postings posted, or first seen, in the last 14 days
 node scan.mjs --json           # jobs.json only, skip the markdown
 ```
 
 Output lands in `data/jobs.md` (read it) and `data/jobs.json` (parse it). The
 markdown carries a **Source health** table at the bottom — when a board changes
-its API you'll see it there rather than silently getting fewer results.
+its API you'll see it there rather than silently getting fewer results, and
+each row says how many postings the profile filters dropped and why (title,
+location, phrase, seniority), so a board that keeps 0 of 300 is explainable.
 
-The list endpoints carry titles, not bodies. To get the full text of the rows
-you care about:
+`data/seen.json` remembers when every posting was first and last seen. The
+table marks rows first seen this scan as **new**, and a posting that drops out
+of a board's window stays listed for `retain_days` (portals.yml, default 7) as
+"gone since <date>", so a starred row does not vanish overnight. The same
+employer posting the same title on two boards is one row; the other URLs are
+kept under `alsoAt`.
+
+Boards whose list API ships the posting body (Remotive, RemoteOK, Jobicy,
+Himalayas, Arbeitnow; Greenhouse, Lever and Ashby among the ATS providers) have
+it stored by the scan itself, as `data/jd/<key>.json` with `method: "feed"`,
+and the phrase filters ("US only", "no sponsorship") see it. For the rest, to
+get the full text of the rows you care about:
 
 ```bash
 node fetch-jd.mjs --ids 3,7,12   # rows from jobs.md
 node fetch-jd.mjs --top 15       # first 15 rows
-node fetch-jd.mjs --since 3      # everything posted in the last 3 days
+node fetch-jd.mjs --since 3      # everything posted, or first seen, in the last 3 days
 ```
 
 One public page per posting, stored as `data/jd/<key>.json`. Most ATS pages

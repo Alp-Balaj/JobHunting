@@ -35,9 +35,11 @@ function stripMarkup(content) {
  * Exported for tests.
  *
  * @param {unknown} content
+ * @param {number} [cap] - max characters kept; DESCRIPTION_CAP unless a board
+ *   ships full bodies worth keeping whole (scan.mjs caps again at 12k).
  * @returns {string}
  */
-export function htmlToText(content) {
+export function htmlToText(content, cap = DESCRIPTION_CAP) {
   if (typeof content !== 'string' || !content) return '';
   // Strip literal markup before decoding: quote entities inside a quoted
   // attribute are data, and decoding them first would turn them into false
@@ -51,5 +53,5 @@ export function htmlToText(content) {
     .replace(/<(?=\/?[a-z!?])/gi, '')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, DESCRIPTION_CAP);
+    .slice(0, cap);
 }

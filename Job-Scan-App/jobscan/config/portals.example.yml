@@ -6,43 +6,63 @@
 #
 # Board feeds need an explicit `provider:`. ATS entries usually auto-detect
 # from `careers_url` — run `node detect-ats.mjs <url>` to find out which.
+#
+# `remote_board: true` on a feed means every posting there is remote by
+# definition, so an empty location passes the location filter (a non-empty one
+# such as "USA" is still a candidate restriction and is checked). Without it,
+# RemoteOK lost a fifth of its engineering rows for having no location field.
+#
+# `retain_days`: a posting that drops out of a board's window is still listed
+# for this many days, marked "gone since", so a starred row does not vanish
+# overnight and row numbers stay put. data/seen.json holds the dates.
+
+retain_days: 7
 
 job_boards:
   # ── Remote-first feeds. These work from anywhere, including Kosovo. ────────
   - name: RemoteOK
     provider: remoteok
+    remote_board: true
     enabled: true
 
   - name: Remotive
     provider: remotive
+    remote_board: true
     enabled: true
 
   - name: WeWorkRemotely
     provider: weworkremotely
+    remote_board: true
     enabled: true
 
   - name: Working Nomads
     provider: workingnomads
+    remote_board: true
     enabled: true
 
   - name: Himalayas
     provider: himalayas
+    remote_board: true
     enabled: true
 
   - name: Jobicy
     provider: jobicy
+    remote_board: true
     enabled: true
 
   - name: NoDesk
     provider: nodesk
+    remote_board: true
     enabled: true
 
   - name: Jobspresso
     provider: jobspresso
+    remote_board: true
     enabled: true
 
   - name: 4 Day Week
     provider: 4dayweek
+    remote_board: true
     enabled: true
 
   # ── EU-specific. The two most useful for a Kosovo-based dev. ──────────────

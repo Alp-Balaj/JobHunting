@@ -4,7 +4,7 @@
  *
  *   node fetch-jd.mjs --ids 3,7,12      # rows from data/jobs.md
  *   node fetch-jd.mjs --top 15          # first 15 rows of the last scan
- *   node fetch-jd.mjs --since 7         # every row posted in the last 7 days
+ *   node fetch-jd.mjs --since 7         # every row posted (or first seen) in the last 7 days
  *   node fetch-jd.mjs --url <posting>   # one URL, need not be in the scan
  *   node fetch-jd.mjs --all             # every row (slow; be kind to the boards)
  *   add --force to refetch rows that already have a file
@@ -101,7 +101,10 @@ export function selectRows(jobs, { ids, top, since, all }) {
     const idx = i + 1;
     if (ids && !ids.includes(idx)) return;
     if (top && idx > top) return;
-    if (since && !(job.postedAt && job.postedAt >= cutoff)) return;
+    // Boards without posting dates fall back to when the scan first saw the row
+    // (data/seen.json), so the nightly `--since 3` reaches them too.
+    const fresh = job.postedAt ?? job.firstSeen ?? null;
+    if (since && !(fresh && fresh >= cutoff)) return;
     if (!ids && !top && !since && !all) return;
     out.push({ idx, ...job });
   });

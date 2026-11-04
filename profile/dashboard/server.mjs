@@ -107,6 +107,10 @@ function state() {
     return {
       idx, key, title: j.title, company: j.company, location: j.location, url: j.url, source: j.source,
       postedAt: j.postedAt ? new Date(j.postedAt).toISOString().slice(0, 10) : null,
+      firstSeen: j.firstSeen ? new Date(j.firstSeen).toISOString().slice(0, 10) : null,
+      isNew: Boolean(j.firstSeen && scan.scannedAt && new Date(j.firstSeen).toISOString().slice(0, 10) === String(scan.scannedAt).slice(0, 10)),
+      gone: j.seenToday === false ? (j.lastSeen ? new Date(j.lastSeen).toISOString().slice(0, 10) : true) : false,
+      alsoAt: Array.isArray(j.alsoAt) ? j.alsoAt : [],
       jd: d ? { status: d.status, chars: d.chars || 0, fetchedAt: d.fetchedAt } : null,
       coverage: g?.coverage ?? null, requirements: g?.requirements ?? null,
       skills: g ? g.skills : null,
@@ -128,7 +132,7 @@ function state() {
   return {
     now: new Date().toISOString(),
     candidate: profile.candidate, paths: P,
-    scan: { scannedAt: scan.scannedAt, stats: scan.stats, total: scan.jobs.length },
+    scan: { scannedAt: scan.scannedAt, stats: scan.stats, total: scan.jobs.length, summary: scan.summary ?? null },
     gapsGeneratedAt: gaps.generatedAt,
     jobs, applications, files,
     backlog: gaps.backlog || [],

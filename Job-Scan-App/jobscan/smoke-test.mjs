@@ -137,53 +137,59 @@ await test('greenhouse: refuses plain HTTP', async () => {
   );
 });
 
-console.log('\n▸ filters + dedup (scan.mjs logic)');
+console.log('\n▸ filters + dedup (lib/filter.mjs, the code scan.mjs runs)');
 
-// Mirrors scan.mjs — kept in sync by eye; if you change scan.mjs, change this.
-const lower = (s) => String(s ?? '').toLowerCase();
-const anyMatch = (h, n) => !n?.length || n.some((x) => lower(h).includes(lower(x)));
-const makeKeep = (F) => (job) => {
-  const blob = `${job.title} ${job.location} ${job.description ?? ''}`;
-  if (F.title_include?.length && !anyMatch(job.title, F.title_include)) return false;
-  if (F.title_exclude?.length && anyMatch(job.title, F.title_exclude)) return false;
-  if (F.exclude?.length && anyMatch(blob, F.exclude)) return false;
-  if (F.location_include?.length) {
-    const remote = /remote|anywhere|worldwide|distributed|work from home/i.test(`${job.location} ${job.title}`);
-    if (!remote && !anyMatch(job.location, F.location_include)) return false;
-  }
-  return true;
-};
+const { makeKeep, dedupKey, titleKey, locationMatches, normalizeTitle } = await import('./lib/filter.mjs');
+const { applyLedger } = await import('./lib/ledger.mjs');
 
 await test('title_include / title_exclude behave', () => {
   const keep = makeKeep({ title_include: ['backend', 'full stack'], title_exclude: ['director'] });
-  assert.equal(keep({ title: 'Backend Engineer', location: 'Remote' }), true);
-  assert.equal(keep({ title: 'Marketing Lead', location: 'Remote' }), false);
-  assert.equal(keep({ title: 'Backend Director', location: 'Remote' }), false);
+  assert.equal(keep({ title: 'Backend Engineer', location: 'Remote' }), null);
+  assert.equal(keep({ title: 'Marketing Lead', location: 'Remote' }), 'title');
+  assert.equal(keep({ title: 'Backend Director', location: 'Remote' }), 'title_exclude');
 });
 
 await test('US-only postings are excluded by phrase', () => {
   const keep = makeKeep({ exclude: ['US only', 'security clearance'] });
-  assert.equal(keep({ title: 'Backend Eng', location: 'Remote', description: 'Remote, US only.' }), false);
-  assert.equal(keep({ title: 'Backend Eng', location: 'Remote', description: 'Remote, EU.' }), true);
+  assert.equal(keep({ title: 'Backend Eng', location: 'Remote', description: 'Remote, US only.' }), 'exclude');
+  assert.equal(keep({ title: 'Backend Eng', location: 'Remote', description: 'Remote, EU.' }), null);
 });
 
 await test('remote postings bypass the location allowlist', () => {
   const keep = makeKeep({ location_include: ['europe', 'kosovo'] });
-  assert.equal(keep({ title: 'Backend Eng', location: 'Remote — Worldwide' }), true, 'remote should pass');
-  assert.equal(keep({ title: 'Backend Eng', location: 'Prishtinë, Kosovo' }), true, 'allowlisted city should pass');
-  assert.equal(keep({ title: 'Backend Eng', location: 'Austin, TX' }), false, 'non-remote non-EU should fail');
+  assert.equal(keep({ title: 'Backend Eng', location: 'Remote — Worldwide' }), null, 'remote should pass');
+  assert.equal(keep({ title: 'Backend Eng', location: 'Prishtinë, Kosovo' }), null, 'allowlisted city should pass');
+  assert.equal(keep({ title: 'Backend Eng', location: 'Austin, TX' }), 'location', 'non-remote non-EU should fail');
 });
 
-const dedupKey = (job) => {
-  try {
-    const u = new URL(job.url);
-    u.hash = '';
-    for (const p of [...u.searchParams.keys()]) if (/^(utm_|ref|source|gh_src|lever-|src$)/i.test(p)) u.searchParams.delete(p);
-    return `${u.host}${u.pathname.replace(/\/+$/, '')}${u.search}`.toLowerCase();
-  } catch {
-    return lower(`${job.company}|${job.title}`);
-  }
-};
+await test('short title needles match whole words only', () => {
+  const keep = makeKeep({ title_include: ['api', 'qa', ' go ', 'rag', 'backend'] });
+  assert.equal(keep({ title: 'API Engineer', location: 'Remote' }), null);
+  assert.equal(keep({ title: 'Consultant (Capital raising)', location: 'Remote' }), 'title', '"api" inside "Capital"');
+  assert.equal(keep({ title: 'QA Automation Engineer', location: 'Remote' }), null);
+  assert.equal(keep({ title: 'Go Developer', location: 'Remote' }), null);
+  assert.equal(keep({ title: 'Django Developer', location: 'Remote' }), 'title', '"go" inside "Django"');
+  assert.equal(keep({ title: 'Storage Engineer', location: 'Remote' }), 'title', '"rag" inside "Storage"');
+  assert.equal(keep({ title: 'Backend/RAG Engineer', location: 'Remote' }), null);
+});
+
+await test('an empty location passes only on a remote_board entry', () => {
+  const keep = makeKeep({ location_include: ['europe'] });
+  assert.equal(keep({ title: 'Backend Eng', location: '' }, { remote_board: true }), null);
+  assert.equal(keep({ title: 'Backend Eng', location: '' }, {}), 'location');
+  assert.equal(keep({ title: 'Backend Eng', location: 'USA' }, { remote_board: true }), 'location', 'a stated restriction still counts');
+});
+
+await test('country codes match as upper-case whole words only', () => {
+  const codes = ['de', 'pt', 'eu', 'germany'];
+  assert.equal(locationMatches('Lisbon, PT', codes), true);
+  assert.equal(locationMatches('Munich, DE', codes), true);
+  assert.equal(locationMatches('EU timezones', codes), true);
+  assert.equal(locationMatches('Dresden', codes), false);
+  assert.equal(locationMatches('Rio de Janeiro', codes), false);
+  assert.equal(locationMatches('Sweden', codes), false);
+  assert.equal(locationMatches('Berlin, Germany', codes), true, 'long needles stay case-insensitive substrings');
+});
 
 await test('dedup collapses tracking params, trailing slash and case', () => {
   const a = dedupKey({ url: 'https://Jobs.Example.com/eng/12/?utm_source=remoteok&gh_src=x' });
@@ -200,6 +206,38 @@ await test('dedup keeps genuinely different postings apart', () => {
 
 await test('dedup falls back to company|title on a malformed URL', () => {
   assert.equal(dedupKey({ url: 'not a url', company: 'Acme', title: 'Dev' }), 'acme|dev');
+});
+
+await test('titleKey merges the same opening across boards, never across employers', () => {
+  assert.equal(normalizeTitle('Senior Backend Developer (m/w/d) – Remote'), 'seniorbackenddeveloperremote');
+  assert.equal(normalizeTitle('Fullstack Engineer (H/U/M/A/N) full-time'), 'fullstackengineerfulltime');
+  assert.equal(titleKey({ company: 'Proxify AB', title: 'Senior Backend Developer (Python)' }), titleKey({ company: 'Proxify', title: 'Senior Backend Developer (Python)' }));
+  assert.notEqual(titleKey({ company: 'Acme', title: 'Backend Engineer' }), titleKey({ company: 'Beta', title: 'Backend Engineer' }));
+  assert.equal(titleKey({ company: 'RemoteOK', title: 'Backend Engineer' }, 'RemoteOK'), null, 'board name as company is unknown employer');
+  assert.equal(titleKey({ company: '', title: 'Backend Engineer' }), null);
+});
+
+await test('ledger: firstSeen sticks, gone rows are carried for retain_days then dropped', () => {
+  const day = 86_400_000;
+  const t0 = Date.parse('2026-11-01T05:00:00Z');
+  const ledger = { version: 1, entries: {} };
+  const a = { title: 'A', company: 'X', url: 'https://x/a' };
+  const b = { title: 'B', company: 'Y', url: 'https://y/b' };
+  let r = applyLedger(ledger, new Map([['a', a], ['b', b]]), { now: t0, retainDays: 7 });
+  assert.equal(r.newCount, 2);
+  assert.deepEqual(r.jobs.map((j) => j.firstSeen), [t0, t0]);
+  r = applyLedger(ledger, new Map([['a', a]]), { now: t0 + 2 * day, retainDays: 7 });
+  assert.equal(r.newCount, 0);
+  assert.equal(r.carried, 1, 'b is carried');
+  const carried = r.jobs.find((j) => j.url === b.url);
+  assert.equal(carried.seenToday, false);
+  assert.equal(carried.firstSeen, t0);
+  assert.equal(r.jobs.find((j) => j.url === a.url).firstSeen, t0, 'firstSeen does not move');
+  r = applyLedger(ledger, new Map([['a', a]]), { now: t0 + 10 * day, retainDays: 7 });
+  assert.equal(r.carried, 0, 'b has aged out of the retain window');
+  assert.ok(ledger.entries.b, 'but is still remembered, so it will not count as new if it returns');
+  r = applyLedger(ledger, new Map([['a', a]]), { now: t0 + 100 * day, retainDays: 7 });
+  assert.equal(ledger.entries.b, undefined, 'pruned after PRUNE_DAYS');
 });
 
 // ───────────────────────── fetch-jd: posting page → readable text ─────────────────────────
@@ -234,11 +272,11 @@ await test('fetch-jd recognises a bot wall and does not store it as a descriptio
 
 await test('fetch-jd row selection matches jobs.md numbering (1-based) and --since', () => {
   const now = Date.now();
-  const jobs = [{ url: 'a', postedAt: now }, { url: 'b', postedAt: now - 10 * 86400000 }, { url: 'c', postedAt: null }];
+  const jobs = [{ url: 'a', postedAt: now }, { url: 'b', postedAt: now - 10 * 86400000 }, { url: 'c', postedAt: null }, { url: 'd', postedAt: null, firstSeen: now }];
   assert.deepEqual(selectRows(jobs, { ids: [2, 3] }).map((r) => r.idx), [2, 3]);
   assert.deepEqual(selectRows(jobs, { top: 1 }).map((r) => r.url), ['a']);
-  assert.deepEqual(selectRows(jobs, { since: 7 }).map((r) => r.url), ['a']);
-  assert.deepEqual(selectRows(jobs, { all: true }).length, 3);
+  assert.deepEqual(selectRows(jobs, { since: 7 }).map((r) => r.url), ['a', 'd'], 'undated rows count from when the scan first saw them');
+  assert.deepEqual(selectRows(jobs, { all: true }).length, 4);
   assert.deepEqual(selectRows(jobs, {}).length, 0, 'no selector selects nothing');
   assert.equal(urlKey(' https://x.y/z '), urlKey('https://x.y/z'), 'key ignores surrounding whitespace');
   assert.equal(urlKey('https://x.y/z').length, 16);

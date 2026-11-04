@@ -6,7 +6,10 @@
 //
 // Wire in via a `job_boards:` entry with `provider: jobicy`.
 
+import { htmlToText } from './_html-to-text.mjs';
+
 const FEED_URL = 'https://jobicy.com/api/v2/remote-jobs?count=50';
+const BODY_CAP = 12_000;
 
 /** @type {Provider} */
 export default {
@@ -71,6 +74,8 @@ export function parseJobicyResponse(json, defaultCompany = 'Jobicy') {
       const company = typeof j.companyName === 'string' && j.companyName.trim() ? j.companyName.trim() : defaultCompany;
       const location = typeof j.jobGeo === 'string' ? j.jobGeo.trim() : '';
       const postedAt = toEpochMs(j.pubDate);
+      // jobDescription is the full body as HTML; jobExcerpt is a teaser.
+      const description = htmlToText(j.jobDescription, BODY_CAP) || htmlToText(j.jobExcerpt, BODY_CAP);
 
       return {
         title,
@@ -78,6 +83,7 @@ export function parseJobicyResponse(json, defaultCompany = 'Jobicy') {
         company,
         location,
         postedAt,
+        description,
       };
     })
     .filter(j => j !== null);

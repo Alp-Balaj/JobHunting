@@ -10,7 +10,7 @@ const slugify = (s) => String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ
 
 let S = null;                 // server state
 let openRow = null;           // expanded job key
-let filters = { q: '', source: '', minCov: 0, onlyWanted: false, showHidden: false, needJd: false, sort: 'cov' };
+let filters = { q: '', source: '', minCov: 0, onlyWanted: false, onlyNew: false, showHidden: false, needJd: false, sort: 'cov' };
 let cvSel = null;
 let logFrom = 0; let logTimer = null;
 
@@ -85,7 +85,8 @@ function render() {
   if (!S) return;
   const [tab, arg] = route();
   document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === `#${tab}`));
-  $('#scan-info').textContent = S.scan.scannedAt ? `Last scan ${ago(S.scan.scannedAt)}, ${S.scan.total} postings` : 'No scan yet';
+  const sm = S.scan.summary;
+  $('#scan-info').textContent = S.scan.scannedAt ? `Last scan ${ago(S.scan.scannedAt)}, ${S.scan.total} postings${sm ? `, ${sm.newToday} new` : ''}` : 'No scan yet';
   $('#btn-scan').disabled = !!(S.running && !S.running.done);
   const fn = { overview: viewOverview, jobs: viewJobs, applications: viewApplications, cvs: viewCvs, learning: viewLearning, skills: viewSkills }[tab] || viewOverview;
   $('#view').innerHTML = fn(arg);
@@ -134,7 +135,8 @@ function viewJobs() {
   const sources = [...new Set(S.jobs.map((j) => j.source))].sort();
   let rows = S.jobs.filter((j) => (filters.showHidden || !j.hidden) && (!filters.onlyWanted || j.wanted) && (!filters.needJd || j.jd?.status !== 'ok') && (!filters.source || j.source === filters.source) && (j.coverage ?? 0) >= filters.minCov && (!filters.q || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(filters.q.toLowerCase())));
   if (filters.sort === 'cov') rows.sort((a, b) => (b.coverage ?? -1) - (a.coverage ?? -1) || (b.requirements ?? 0) - (a.requirements ?? 0));
-  if (filters.sort === 'new') rows.sort((a, b) => (b.postedAt || '') < (a.postedAt || '') ? -1 : 1);
+  if (filters.sort === 'new') rows.sort((a, b) => ((b.postedAt || b.firstSeen || '') < (a.postedAt || a.firstSeen || '') ? -1 : 1));
+  if (filters.onlyNew) rows = rows.filter((j) => j.isNew);
   if (filters.sort === 'idx') rows.sort((a, b) => a.idx - b.idx);
   return `
   <div class="head"><div><h1>Jobs</h1><p class="muted">${S.jobs.length} postings from the last scan. Star what you want, generate a CV when you are ready.</p></div></div>
@@ -143,6 +145,7 @@ function viewJobs() {
     <select id="f-source"><option value="">All sources</option>${sources.map((s) => `<option ${filters.source === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
     <label>Min coverage <input type="number" id="f-cov" min="0" max="100" step="5" value="${filters.minCov}" style="width:72px"></label>
     <select id="f-sort"><option value="cov" ${filters.sort === 'cov' ? 'selected' : ''}>Best coverage first</option><option value="new" ${filters.sort === 'new' ? 'selected' : ''}>Newest first</option><option value="idx" ${filters.sort === 'idx' ? 'selected' : ''}>Scan order</option></select>
+    <button class="btn small ${filters.onlyNew ? 'on' : ''}" id="f-new">New today</button>
     <button class="btn small ${filters.onlyWanted ? 'on' : ''}" id="f-wanted">Wanted only</button>
     <button class="btn small ${filters.needJd ? 'on' : ''}" id="f-needjd">Missing description</button>
     <button class="btn small ${filters.showHidden ? 'on' : ''}" id="f-hidden">Show hidden</button>
@@ -159,7 +162,7 @@ function rowJob(j) {
   const app = j.application;
   const main = `<tr class="row ${open ? 'open' : ''} ${j.hidden ? 'dim' : ''}" data-row="${j.key}">
     <td class="r num faint">${j.idx}</td>
-    <td><span class="title">${j.wanted ? '<span class="star">★</span> ' : ''}${esc(j.title)}</span>${app ? `<div class="sub">${statusPill(app.status)} ${esc(app.slug)}</div>` : ''}</td>
+    <td><span class="title">${j.wanted ? '<span class="star">★</span> ' : ''}${esc(j.title)}</span>${j.isNew ? ' <span class="chip learning" title="first seen in the last scan">new</span>' : ''}${j.gone ? ` <span class="chip gap" title="no longer listed by its board${typeof j.gone === 'string' ? `; last seen ${esc(j.gone)}` : ''}">gone</span>` : ''}${app ? `<div class="sub">${statusPill(app.status)} ${esc(app.slug)}</div>` : ''}</td>
     <td>${esc(j.company)}</td>
     <td class="small">${esc(j.location)}</td>
     <td class="small nowrap">${esc(j.postedAt || '')}</td>
@@ -174,7 +177,7 @@ function rowJob(j) {
       <button class="btn small" data-fetch="${j.idx}">${j.jd?.status === 'ok' ? 'Refetch description' : 'Fetch description'}</button>
       ${app ? `<a class="btn small" href="#cvs/${esc(app.slug)}">Open CV</a><button class="btn small" data-tailor="${j.key}" data-force="1">Regenerate CV</button>` : `<button class="btn small primary" data-tailor="${j.key}">Generate CV</button>`}
       <button class="btn small ${j.hidden ? 'on' : ''}" data-hide="${j.key}" data-val="${j.hidden ? 0 : 1}">${j.hidden ? 'Unhide' : 'Hide'}</button>
-      <span class="spacer"></span><span class="small faint">${esc(j.source)} · ${j.requirements ?? 0} skills named</span>
+      <span class="spacer"></span><span class="small faint">${esc(j.source)}${j.alsoAt?.length ? ` (also on ${j.alsoAt.map((a) => esc(a.source)).join(', ')})` : ''}${j.firstSeen ? ` · first seen ${esc(j.firstSeen)}` : ''} · ${j.requirements ?? 0} skills named</span>
     </div>
     ${j.skills ? `<div class="grid-3" style="margin-bottom:12px">
       <div><div class="small muted" style="margin-bottom:4px">You have</div><div class="chips">${chips(j.skills.have, 'have') || '<span class="faint small">none detected</span>'}</div></div>
@@ -269,6 +272,7 @@ function bind(root) {
   const f = (id, ev, fn) => { const el = root.querySelector(id); if (el) el.addEventListener(ev, fn); };
   f('#f-q', 'input', (e) => { filters.q = e.target.value; renderKeepFocus('#f-q'); });
   f('#f-source', 'change', (e) => { filters.source = e.target.value; render(); });
+  f('#f-new', 'click', () => { filters.onlyNew = !filters.onlyNew; render(); });
   f('#f-cov', 'change', (e) => { filters.minCov = Number(e.target.value) || 0; render(); });
   f('#f-sort', 'change', (e) => { filters.sort = e.target.value; render(); });
   f('#f-wanted', 'click', () => { filters.onlyWanted = !filters.onlyWanted; render(); });
