@@ -15,6 +15,8 @@ done
 [ -n "$file" ] || { echo "latexmk shim: no input file" >&2; exit 2; }
 mkdir -p "$out"
 # xelatex resolves \input relative to the working directory; tectonic only looks beside the input file.
-tectonic -X compile -Z search-path="$PWD" --keep-logs --outdir "$out" "$file" >/dev/null
+# tectonic probes system fonts under names like font.otf:0-GID and warns about each miss; drop that noise.
+tectonic -X compile -Z search-path="$PWD" --keep-logs --outdir "$out" "$file" >/dev/null \
+  2> >(grep -Ev '^(warning: (accessing absolute path|open of input)|caused by: access to the path)' >&2 || true)
 base=$(basename "${file%.tex}")
 if [ -n "$job" ] && [ "$job" != "$base" ]; then mv -f "$out/$base.pdf" "$out/$job.pdf"; fi
