@@ -28,7 +28,7 @@ Progress is stored in the artifact's database and in the browser; nothing in thi
 
 ### Railway
 
-Also hosted on Railway (project `brian-brennt`, service `web`): https://brian-brennt.up.railway.app. The service builds from the JobHunting monorepo with root directory `Int-Prep` and this folder's `Dockerfile`; pushes to `main` deploy automatically. The whole layout is in the repo root's `DEPLOY.md`.
+Also hosted on Railway (project `brian-brennt`, service `web`): https://brian-brennt.up.railway.app. The service builds from the JobHunting monorepo with `deploy/game.Dockerfile` (service variable `RAILWAY_DOCKERFILE_PATH`); pushes to `main` deploy automatically. The whole layout is in the repo root's `DEPLOY.md`.
 
 - `server.js` serves `brian-brennt/` (no dependencies, `npm start`). It wraps `index.html` in a document skeleton, since the artifact runtime normally adds one.
 - `PUT /api/content/today.json` and `/api/content/targets.json` (with the sync token) store the pipeline's feeds in `DATA_DIR`; `content/today.json` and `content/targets.json` are then served from there instead of this folder. `profile/gaps.mjs --push` and `tailor.mjs` send them when `BRENNT_URL` and `BRENNT_PASSPHRASE` are set.

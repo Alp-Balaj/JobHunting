@@ -5,7 +5,7 @@ Two services, one repository:
 | service | what | source | writable state |
 |---------|------|--------|----------------|
 | **desk** | `profile/dashboard` over jobscan, profile and cv, with tectonic for the PDFs | root `Dockerfile` | volume at `/data`: everything in `deploy/state-paths.txt` |
-| **game** | brian-brennt (`Int-Prep/server.js`) | `Int-Prep/Dockerfile`, root directory `Int-Prep` | volume: progress docs and the two feeds |
+| **game** | brian-brennt (`Int-Prep/server.js`) | `deploy/game.Dockerfile`, selected with the service variable `RAILWAY_DOCKERFILE_PATH` | volume: progress docs and the two feeds |
 
 Where each kind of state lives, and how it moves:
 
@@ -29,14 +29,27 @@ The first build downloads tectonic's packages while compiling the CV template, s
 
 One project, two services from the same GitHub repository.
 
-1. Push this repository to GitHub (private).
-2. **game**: in the existing `brian-brennt` project, point the `web` service at the new repository, set *Root Directory* to `Int-Prep`. It picks up `Int-Prep/Dockerfile`. Keep the existing volume and `APP_PASSPHRASE`.
-3. **desk**: new service from the same repository, root directory empty (the repo root), builder Dockerfile. Add a volume mounted at `/data`. Variables:
+1. Push this repository to GitHub (private). The Railway GitHub App must be allowed to see it.
+2. **game**: in the existing `brian-brennt` project, the `web` service builds from this repository with the variable `RAILWAY_DOCKERFILE_PATH=deploy/game.Dockerfile` (both services share the repo root, so the game names its Dockerfile instead of a root directory). Keep the existing volume and `APP_PASSPHRASE`.
+
+   ```bash
+   railway link -p brian-brennt -e production -s web
+   railway variable set RAILWAY_DOCKERFILE_PATH=deploy/game.Dockerfile -s web --skip-deploys
+   railway service source connect --repo Alp-Balaj/JobHunting --branch main --service web
+   ```
+3. **desk**: new service from the same repository, builder Dockerfile (the root one is auto-detected). Add a volume mounted at `/data`. Variables:
    - `PASSPHRASE` – the desk login
    - `BRENNT_URL` – the game's public URL, `https://brian-brennt.up.railway.app`
    - `BRENNT_PASSPHRASE` – the game's `APP_PASSPHRASE`
    - `PORT` is set by Railway; `HOST`, `DESK_MODE=cloud`, `DATA_DIR=/data` come from the Dockerfile.
    Generate a public domain for it.
+
+   ```bash
+   railway add --service desk --repo Alp-Balaj/JobHunting --branch main \
+     --variables PASSPHRASE=... --variables BRENNT_URL=https://brian-brennt.up.railway.app --variables BRENNT_PASSPHRASE=...
+   railway volume add --mount-path /data -s desk
+   railway domain -s desk
+   ```
 4. On the PC, copy `.env.example` to `.env` and fill in `DESK_URL`, `DESK_PASSPHRASE`, `BRENNT_URL`, `BRENNT_PASSPHRASE`. Then `cd profile && node sync.mjs push` once, so the desk starts from this PC's state instead of the image's.
 5. Scheduled scans: a Railway cron service, or any scheduler, calling the desk:
 
@@ -45,7 +58,7 @@ One project, two services from the same GitHub repository.
    curl -s -b jar -X POST "$DESK_URL/api/action" -H 'content-type: application/json' -d '{"type":"scan","since":3}'
    ```
 
-`railway up` from the root also works for the desk (`railway link` first); for the game run it from `Int-Prep/`.
+`railway up -s desk` or `-s web` from the root deploys the working tree without a push.
 
 ## Keep it on the PC instead
 
