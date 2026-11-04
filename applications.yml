@@ -3,6 +3,27 @@
 # committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.
 # Edit by hand or with: node track.mjs <slug> --status sent --interview 2026-11-20
 applications:
+  - slug: rockstardevelopers
+    company: Rockstardevelopers GmbH
+    title: Backend-Entwickler C# / .NET – ASP.NET, SQL Server (m/w/d)
+    url: >-
+      https://www.arbeitnow.com/jobs/companies/rockstardevelopers-gmbh/backend-entwickler-c-net-aspnet-sql-server-berlin-187174
+    source: arbeitnow
+    posting: 1
+    created: '2026-11-02'
+    status: drafted
+    interview: null
+    coverage: 94
+    have:
+      - csharp
+      - sql
+      - dotnet
+      - mssql
+      - react
+      - git
+      - llm-integration
+    committed:
+      - rag
   - slug: kuali
     company: Kuali
     title: Senior AI Engineer
@@ -32,24 +53,3 @@ applications:
       - security
       - graphql
       - sre
-  - slug: rockstardevelopers
-    company: Rockstardevelopers GmbH
-    title: Backend-Entwickler C# / .NET – ASP.NET, SQL Server (m/w/d)
-    url: >-
-      https://www.arbeitnow.com/jobs/companies/rockstardevelopers-gmbh/backend-entwickler-c-net-aspnet-sql-server-berlin-187174
-    source: arbeitnow
-    posting: 2
-    created: '2026-11-02'
-    status: drafted
-    interview: null
-    coverage: 94
-    have:
-      - csharp
-      - sql
-      - dotnet
-      - mssql
-      - react
-      - git
-      - llm-integration
-    committed:
-      - rag
