@@ -21,6 +21,7 @@ candidate:
 languages:
   - Albanian (native)
   - English (fluent)
+  - German (A2, studying for B1)
 
 # Work history, newest first. `block` points at the cv content file that
 # describes it. `skills` are skill ids from skills.yml that this role is
@@ -53,13 +54,13 @@ projects:
     block: content/projects/orchestrator.tex
     url: ""              # TODO: publish the repo; block still says YOURREPO
     skills: [csharp, ai-agents, cli-tooling]
-  - name: Recipe App (BSc thesis)
+  - name: Cooked (BSc thesis)
     block: content/projects/recipe-app.tex
-    url: "https://github.com/Alp-Balaj/Recipe_App_Back"
+    url: "https://cooked.up.railway.app"
     skills: [llm-integration, rest, postgres, python]
-  - name: Expense Tracker
+  - name: EasyTrack - EZT
     block: content/projects/expense-tracker.tex
-    url: ""
+    url: "https://easytrack.up.railway.app"
     skills: [typescript, react, rest, javascript, css]
   - name: Dotfiles
     block: content/projects/dotfiles.tex

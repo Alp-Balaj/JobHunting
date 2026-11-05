@@ -1,6 +1,6 @@
-% Leads for AI / systems roles. Publish the repo and put its name in the link before sending this.
-\project{AI Agent Orchestrator}{github.com/Alp-Balaj/YOURREPO}{C\# tool that coordinates multiple AI agents and produces checkpointed specs and plans, runnable and managed from the tool itself.}
+% Leads for AI / systems roles. The repo (Orca) is private: publish it and add the link here.
+\project{AI Agent Orchestrator}{}{C\# tool that runs Claude Code through human-approved, checkpointed plans, from a CLI and a terminal UI.}
 \begin{bullets}
-  \tb{ai-agents,system-design}{TODO: what was hard about it (state between agents? recovery? concurrency?).}
-  \tb{cli-tooling,csharp}{TODO: installed globally via CLI; one command to run.}
+  \tb{ai-agents,system-design}{Each agent run is a single scoped process whose prompt is rebuilt from plan files, so an interrupted attempt resumes without repeating paid work.}
+  \tb{cli-tooling,csharp,dotnet,unit-testing}{.NET 10 global tool with 600+ xUnit tests, plus a contract test that fails loudly when the Claude Code CLI changes.}
 \end{bullets}
