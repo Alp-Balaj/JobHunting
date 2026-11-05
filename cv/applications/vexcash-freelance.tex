@@ -1,0 +1,70 @@
+% =================================================================
+% ONE FILE PER APPLICATION. Not per role type.
+% Copied by hand from vexcash-ag.tex on 2026-11-05: tailor.mjs cannot read this posting
+% (join.com is not a jobscan provider, so it is not in gaps.json). Not in applications.yml.
+% Never edit content/ to suit one application. Content is shared.
+% =================================================================
+% Developer C# / .NET as Freelancer (all genders) -- Vexcash AG (Remote, worldwide)
+% https://join.com/companies/vexcash/16918340-developer-c-net-as-freelancer-all-genders
+% source join.com, read 2026-11-05; full description read
+% Contract: freelancer, 12 months, 40 h/week, ASAP. English required, German a plus.
+%
+% Asks for (all `have`): C\#, .NET Framework (legacy), .NET 8+, ASP.NET Core, EF Core, ADO.NET,
+%   REST APIs, SQL Server, design patterns / clean code, xUnit/NUnit/MSTest, Git, code review,
+%   CI/CD, Azure, Agile.
+% NOT EVIDENCED ON THIS CV (fill only if true, in content/ for every CV):
+%   - SQL Server data modelling, query optimisation, performance tuning
+%   - Azure cloud services (only Azure DevOps is evidenced)
+%   - .NET 8+ / EF Core at Moveo or Darn (only the projects say so)
+%   - integration tests at work (only EasyTrack says so)
+%   - Darn is part-time; content/experience/darn.tex does not say so on the page
+\documentclass[11pt,a4paper]{article}
+\input{preamble}
+\roomylayout   % two pages, so give it air
+
+\begin{document}
+
+\input{content/header}
+
+% ---- The only per-application prose. Rewrite it every time. -------
+% Two lines max. Say what you are and what you want, in their words.
+\section{Summary}
+Software developer with 4+ years of C\# and .NET: maintaining .NET Framework applications and building ASP.NET Core REST APIs with Entity Framework, ADO.NET and SQL Server.
+Available for a full-time, 12-month remote contract from TODO: start date.
+
+% ---- What the posting asks for (skill ids). With \trimbullets on, a tagged bullet prints only
+% when one of these ids is on it; a block that keeps nothing drops its list. \maxbullets{N} caps
+% every block at its first N bullets. \allbullets and \maxbullets{0} before an \input show that
+% block in full again.
+\wanted{csharp,dotnet,rest,mssql,sql,unit-testing,git,cicd,azure,system-design,agile}
+\trimbullets   % backend only: drops the Angular/CSS bullet this posting does not ask for
+% \maxbullets{4}   % next knob if still over a page: at most 4 bullets per block (longest has 6)
+
+% ---- Experience: newest first. Comment out what doesn't serve. ---
+\section{Experience}
+\input{content/experience/moveo}   % matches: C\#, .NET, MSSQL, REST APIs, Git, Azure, CI/CD, Agile / Scrum, System design, SQL, Unit testing · trimmed: 5 of 6 bullets
+\input{content/experience/darn}   % matches: C\#, .NET, MSSQL, REST APIs, Git, Azure, CI/CD, Agile, Microservices, System design, Unit testing
+\input{content/experience/interadria}   % matches: C\#, .NET, MSSQL, SQL, REST APIs, Azure, System design · trimmed: 4 of 4 bullets
+
+% ---- Projects: three slots. Order is the argument you're making. -
+\newpage   % page 2 opens with Projects; Experience gets page 1 to itself
+\section{Projects}
+\input{content/projects/recipe-app}   % .NET 10, EF Core, 1,300+ xUnit tests; live site and public repos, so it leads
+\input{content/projects/expense-tracker}   % EasyTrack: .NET 8, EF Core, Identity + JWT
+\input{content/projects/orchestrator}   % Orca: C\# / .NET 10, 600+ xUnit tests, system design; on-posting even without the AI angle
+% \input{content/projects/dotfiles}   % no skill overlap with this posting
+
+% ---- Skills: evidenced 'have' + everything this posting names, the posting's first in each row.
+% Built from profile/skills.yml for this posting; the shared content/skills.tex is 'have' only.
+\section{Skills}
+% Hand-written for this posting, in its words. Python is left off: no block evidences it.
+\skillrow{Languages}{C\#, SQL (T-SQL), TypeScript, JavaScript}
+\skillrow{.NET}{ASP.NET Core, .NET Framework, Entity Framework Core, ADO.NET, REST APIs, Razor Pages, MVC, SignalR}
+\skillrow{Data}{SQL Server, SSRS, PostgreSQL, MongoDB, Redis}
+% \skillrow{Frontend}{HTML/CSS, Bootstrap, Angular, React}   % backend contract: cut
+\skillrow{Cloud and DevOps}{Azure DevOps, CI/CD, Docker, AWS, Kafka}
+\skillrow{Practices}{Unit and integration testing (xUnit), code review, clean architecture and design patterns, Agile/Scrum, Git}
+
+\input{content/education}
+
+\end{document}
