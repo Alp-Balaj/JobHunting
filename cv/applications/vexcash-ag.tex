@@ -18,8 +18,9 @@
 %   This CV lists everything above. Nothing on it is unproven.
 %   Posting asks for good German command; German is B1.
 %   Track the application: node track.mjs vexcash-ag --status sent --interview YYYY-MM-DD   (in profile/)
-\documentclass[10pt,a4paper]{article}
+\documentclass[11pt,a4paper]{article}
 \input{preamble}
+\roomylayout   % two pages, so give it air
 
 \begin{document}
 
@@ -46,10 +47,10 @@ Looking to bring maintainable, tested code to Vexcash AG's online lending platfo
 \input{content/experience/interadria}   % matches: C\#, .NET, MSSQL, SQL, REST APIs, Azure, System design · trimmed: 4 of 4 bullets
 
 % ---- Projects: three slots. Order is the argument you're making. -
+\newpage   % page 2 opens with Projects; Experience gets page 1 to itself
 \section{Projects}
 \input{content/projects/recipe-app}   % .NET 10, EF Core, 1,300+ xUnit tests; live site and public repos, so it leads
 \input{content/projects/expense-tracker}   % EasyTrack: .NET 8, EF Core, Identity + JWT
-\newpage
 \input{content/projects/orchestrator}   % Orca: C\# / .NET 10, 600+ xUnit tests, system design; on-posting even without the AI angle
 % \input{content/projects/dotfiles}   % no skill overlap with this posting
 

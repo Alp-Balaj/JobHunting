@@ -28,16 +28,23 @@
   {}{0pt}{}[\vspace{-6pt}\rule{\textwidth}{0.6pt}]
 \titlespacing{\section}{0pt}{6pt}{4pt}
 
+% Spacing knobs. Defaults are the tight one-page layout; \roomylayout (below)
+% loosens them for an application that runs to two pages anyway.
+\newlength{\entrygap}\setlength{\entrygap}{4pt}     % above each entry/project
+\newlength{\entryafter}\setlength{\entryafter}{2pt} % between entry heading and bullets
+\newlength{\bulletgap}\setlength{\bulletgap}{1pt}   % between bullets
+\newlength{\rowgap}\setlength{\rowgap}{2pt}         % between skill rows
+
 % Every entry macro starts and ends a paragraph. Without that, an entry
 % with no bullets runs into the next one on the same line, and a text
 % extractor merges rows that look separate on the page.
 
 % \cventry{Title}{Organisation}{Dates}{Location}
 \newcommand{\cventry}[4]{%
-  \par\vspace{4pt}%
+  \par\vspace{\entrygap}%
   {\bfseries #1} \hfill {\small #3}\par%
   {\itshape #2} \hfill {\small #4}\par%
-  \vspace{2pt}%
+  \vspace{\entryafter}%
 }
 
 % \cvline{Title}{Organisation}{Dates}: a one-line entry for blocks with no bullets
@@ -52,22 +59,35 @@
 % \project{Name}{link}{One-line what-it-is}. The link is written without the scheme
 % (github.com/user/repo); it prints that way and links to https://. Empty omits it.
 \newcommand{\project}[3]{%
-  \par\vspace{4pt}%
+  \par\vspace{\entrygap}%
   {\bfseries #1}\if\relax\detokenize{#2}\relax\else{} \hfill {\small\href{https://#2}{\nolinkurl{#2}}}\fi\par%
   #3\par%
-  \vspace{2pt}%
+  \vspace{\entryafter}%
 }
 
 % \projecttwo{Name}{link}{link}{One-line what-it-is}: \project for work split over two repos.
 \newcommand{\projecttwo}[4]{%
-  \par\vspace{4pt}%
+  \par\vspace{\entrygap}%
   {\bfseries #1} \hfill {\small\href{https://#2}{\nolinkurl{#2}} \textbullet{} \href{https://#3}{\nolinkurl{#3}}}\par%
   #4\par%
-  \vspace{2pt}%
+  \vspace{\entryafter}%
 }
 
 % \skillrow{Label}{Comma, separated, values}
-\newcommand{\skillrow}[2]{{\bfseries #1:} #2\par\vspace{2pt}}
+\newcommand{\skillrow}[2]{{\bfseries #1:} #2\par\vspace{\rowgap}}
+
+% \roomylayout: for an application that is two pages anyway. Call it right after
+% \input{preamble}. Wider margins, more air between sections, entries and bullets,
+% slightly more leading. Pair it with the 11pt class option.
+\newcommand{\roomylayout}{%
+  \newgeometry{margin=1.8cm,top=1.6cm,bottom=1.6cm}%
+  \linespread{1.08}\selectfont
+  \titlespacing{\section}{0pt}{14pt}{7pt}%
+  \setlength{\entrygap}{9pt}%
+  \setlength{\entryafter}{3pt}%
+  \setlength{\bulletgap}{3pt}%
+  \setlength{\rowgap}{4pt}%
+}
 
 % ---- Tagged bullets ---------------------------------------------
 % Content blocks write \tb{skill-ids}{text}: the ids (from profile/skills.yml)
@@ -103,6 +123,6 @@
     \ifcv@hit\cv@emit{#2}\fi
   \else\cv@emit{#2}\fi}
 \newenvironment{bullets}
-  {\global\cv@anyfalse\global\cv@printed=0 \setbox\cv@bulletbox=\vbox\bgroup\begin{itemize}[leftmargin=1.2em,itemsep=1pt,topsep=3pt,parsep=0pt]}
+  {\global\cv@anyfalse\global\cv@printed=0 \setbox\cv@bulletbox=\vbox\bgroup\begin{itemize}[leftmargin=1.2em,itemsep=\bulletgap,topsep=3pt,parsep=0pt]}
   {\ifcv@any\else\item\relax\fi\end{itemize}\egroup\ifcv@any\unvbox\cv@bulletbox\fi}
 \makeatother
