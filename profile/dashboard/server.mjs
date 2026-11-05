@@ -18,7 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import * as yaml from 'js-yaml';
-import { ROOT, OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, urlKey, hasEvidence, companyKey } from '../lib/common.mjs';
+import { ROOT, OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, urlKey, hasEvidence, companyKey, inKosovo } from '../lib/common.mjs';
 import { loadApplications, saveApplications, removeApplication, pushTargets, freezePdf, cvOf, attachCv, deleteCv, STATUSES } from '../lib/applications.mjs';
 import { hasPack, packPath, readManifest } from '../lib/packs.mjs';
 import { bundle, unbundle } from '../lib/state.mjs';
@@ -127,7 +127,7 @@ function state() {
     const idx = i + 1; const key = urlKey(j.url); const g = gapByIdx.get(idx); const d = jd.get(key); const a = appByUrl.get(j.url); const s = sl[key] || {};
     const co = companyKey(j.company); const muted = !!cos[co]?.muted;   // a muted company's postings are hidden like any other hidden row
     return {
-      idx, key, title: j.title, company: j.company, companyKey: co, location: j.location, url: j.url, source: j.source,
+      idx, key, title: j.title, company: j.company, companyKey: co, location: j.location, kosovo: inKosovo(j.location), url: j.url, source: j.source,
       postedAt: j.postedAt ? new Date(j.postedAt).toISOString().slice(0, 10) : null,
       firstSeen: j.firstSeen ? new Date(j.firstSeen).toISOString().slice(0, 10) : null,
       isNew: Boolean(j.firstSeen && scan.scannedAt && new Date(j.firstSeen).toISOString().slice(0, 10) === String(scan.scannedAt).slice(0, 10)),

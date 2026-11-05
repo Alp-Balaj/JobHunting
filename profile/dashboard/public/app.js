@@ -65,7 +65,7 @@ const jds = new Map();        // job key → { at: fetchedAt, text }
 let busy = false; let logFrom = 0; let logTimer = null; let hideTimer = null;
 let lastTab = null; let inspKey = null; let dateTimer = null;
 
-const SCOPES = { all: () => true, new: (j) => j.isNew, wanted: (j) => j.wanted, tracked: (j) => !!S.companies[j.companyKey]?.tracked, nojd: (j) => j.jd?.status !== 'ok' };
+const SCOPES = { all: () => true, new: (j) => j.isNew, wanted: (j) => j.wanted, kosovo: (j) => j.kosovo, tracked: (j) => !!S.companies[j.companyKey]?.tracked, nojd: (j) => j.jd?.status !== 'ok' };
 const isOpen = (a) => !['rejected', 'withdrawn', 'offer'].includes(a.status);
 const skillName = (id) => nm(S.skills.find((s) => s.id === id)?.name ?? id);
 // Skills with nothing to drill yet: committed on an open application without a pack, or a skeleton waiting for one.
@@ -408,7 +408,7 @@ function viewJobs() {
   <header class="head"><div><h1>Jobs</h1><p class="lede">${plural(S.jobs.length, 'posting')} from the last scan. Star the ones you want; start an application when you are ready.</p></div><button class="btn" data-act="add-posting">${I('plus')}Add posting</button></header>
   <div class="toolbar">
     <label class="search">${I('search')}<input type="search" id="f-q" placeholder="Search title, company, place" value="${esc(filters.q)}" aria-label="Search postings"><kbd>/</kbd></label>
-    <div class="seg" role="group" aria-label="Show">${seg('all', 'All')}${seg('new', 'New')}${seg('wanted', 'Wanted')}${base.some(SCOPES.tracked) || filters.scope === 'tracked' ? seg('tracked', 'Tracked') : ''}${seg('nojd', 'No description')}</div>
+    <div class="seg" role="group" aria-label="Show">${seg('all', 'All')}${seg('new', 'New')}${seg('wanted', 'Wanted')}${base.some(SCOPES.kosovo) || filters.scope === 'kosovo' ? seg('kosovo', 'Kosovo') : ''}${base.some(SCOPES.tracked) || filters.scope === 'tracked' ? seg('tracked', 'Tracked') : ''}${seg('nojd', 'No description')}</div>
     <div class="filters">
     <select id="f-source" aria-label="Source">${opt('', 'All sources', filters.source)}${sources.map((s) => opt(s, s, filters.source)).join('')}</select>
     <select id="f-cov" aria-label="Minimum match">${[[0, 'Any match'], [50, '50% and up'], [75, '75% and up'], [90, '90% and up']].map(([v, l]) => opt(v, l, filters.minCov)).join('')}</select>
@@ -418,12 +418,12 @@ function viewJobs() {
   </div>
   <div class="list">
     <div class="list-head"><span></span><span>Role</span><span class="h-posted">Posted</span><span>Match</span><span class="h-gaps">To learn</span><span></span></div>
-    ${rows.map(rowJob).join('') || `<div class="empty" style="padding:28px 20px">${filters.scope === 'wanted' && !filters.q && !filters.source && !filters.minCov ? 'Nothing starred yet. Star a posting to keep it here. <button class="btn small" data-act="clear-filters">Show all</button>' : `Nothing matches. ${narrowed ? '<button class="btn small" data-act="clear-filters">Clear filters</button>' : ''}`}</div>`}
+    ${rows.map((j) => rowJob(j)).join('') || `<div class="empty" style="padding:28px 20px">${filters.scope === 'wanted' && !filters.q && !filters.source && !filters.minCov ? 'Nothing starred yet. Star a posting to keep it here. <button class="btn small" data-act="clear-filters">Show all</button>' : `Nothing matches. ${narrowed ? '<button class="btn small" data-act="clear-filters">Clear filters</button>' : ''}`}</div>`}
   </div>
   <p class="small faint num" style="margin-top:10px">${rows.length} of ${base.length} shown</p>`;
 }
 
-const badges = (j) => `${j.isNew ? '<span class="chip new" title="First seen in the last scan">new</span>' : ''}${j.source === 'manual' ? '<span class="chip" title="Added by hand, not found by the scan">added</span>' : ''}${j.gone ? `<span class="chip gone" title="No longer listed by its board${typeof j.gone === 'string' ? `; last seen ${esc(j.gone)}` : ''}">gone</span>` : ''}${j.application ? statusPill(j.application.status) : ''}`;
+const badges = (j) => `${j.isNew ? '<span class="chip new" title="First seen in the last scan">new</span>' : ''}${j.kosovo ? '<span class="chip kosovo" title="This job is in Kosovo">Kosovo</span>' : ''}${j.source === 'manual' ? '<span class="chip" title="Added by hand, not found by the scan">added</span>' : ''}${j.gone ? `<span class="chip gone" title="No longer listed by its board${typeof j.gone === 'string' ? `; last seen ${esc(j.gone)}` : ''}">gone</span>` : ''}${j.application ? statusPill(j.application.status) : ''}`;
 
 function rowJob(j, inCompany) {   // inCompany: on a company's own page, where its name need not repeat on every row
   const gaps = [...(j.skills?.['not-yet'] || []).map((s) => chip(s, 'not-yet')), ...(j.skills?.learning || []).map((s) => chip(s, 'learning'))];
@@ -455,7 +455,7 @@ function inspector(j) {
   <div class="insp-body">
     <h2 class="insp-title">${breakable(j.title)}</h2>
     <p class="insp-co">${j.companyKey ? `<a href="#companies/${esc(j.companyKey)}" title="Everything about ${esc(j.company)}"><b>${esc(j.company)}</b></a>` : `<b>${esc(j.company)}</b>`}${j.location ? `<span>${esc(j.location)}</span>` : ''}</p>
-    ${j.isNew || j.gone || app || j.source === 'manual' ? `<div class="insp-tags">${badges(j)}</div>` : ''}
+    ${j.isNew || j.kosovo || j.gone || app || j.source === 'manual' ? `<div class="insp-tags">${badges(j)}</div>` : ''}
     <div class="insp-actions">
       ${app ? `${app.cv ? `<a class="btn primary" href="#cvs/${esc(app.cv)}">Open CV</a>` : ''}<button class="btn${app.cv ? '' : ' primary'}" data-act="tailor" data-key="${j.key}" data-force="1">${app.cv === app.slug ? 'Regenerate CV' : app.cv ? 'Write its own CV' : 'Write a CV'}</button>` : `<button class="btn primary" data-act="tailor" data-key="${j.key}">Start application</button>`}
       <button class="btn${j.wanted ? ' on' : ''}" data-act="want" data-key="${j.key}" aria-pressed="${j.wanted}">${I('star', j.wanted ? 'solid' : '')}${j.wanted ? 'Wanted' : 'Want this'}</button>

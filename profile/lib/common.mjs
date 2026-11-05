@@ -157,6 +157,17 @@ export function companyKey(name) {
   return parts.join('-').slice(0, 48).replace(/-+$/, '');
 }
 
+/**
+ * Whether a posting's place is in Kosovo: the country by name or code, or the capital however a board spells it.
+ * A board that gives the town alone (Telegrafi Jobs) has the country added by its provider, so other towns need no list here.
+ * A place given as one of two ("Kosovo or Albania", all Talenta knows about most of its rows) is not marked: it may be the other.
+ */
+export function inKosovo(location) {
+  const place = String(location ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  if (/\bor\b/i.test(place)) return false;
+  return /kosov|prishtin|pristina/i.test(place) || /(^|[^A-Za-z])XK([^A-Za-z]|$)/.test(place);
+}
+
 export const todayStr = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export function hasEvidence(skill) {

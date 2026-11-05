@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { compare, allowed, hashes, subset, deletable, unbundle } from './lib/state.mjs';
 import { wantedIds, attachCv, cvOf } from './lib/applications.mjs';
-import { loadSkills, loadProfile, loadPipeline, buildMatchers, detectSkills, hasEvidence, repoPath, tex, urlKey, slugify, companyKey, skillRows, bulletTags, inSharedRow, inRowWhenWanted, CV_ROW_MAX, CV_ROW_OF } from './lib/common.mjs';
+import { loadSkills, loadProfile, loadPipeline, buildMatchers, detectSkills, hasEvidence, repoPath, tex, urlKey, slugify, companyKey, inKosovo, skillRows, bulletTags, inSharedRow, inRowWhenWanted, CV_ROW_MAX, CV_ROW_OF } from './lib/common.mjs';
 
 let pass = 0; const fail = [];
 const test = (name, fn) => { try { fn(); pass++; console.log(`  ✓ ${name}`); } catch (e) { fail.push(name); console.log(`  ✖ ${name}\n      ${e.message}`); } };
@@ -174,6 +174,11 @@ test('companies: one key per employer, however a board spells it', () => {
   assert.equal(companyKey('Lemon.io'), 'lemon-io');
   assert.equal(companyKey('AG'), 'ag', 'a name that is only a legal form stays a name');
   assert.equal(companyKey(''), '');
+});
+
+test('the Kosovo mark: the country by name or code, the capital in any spelling; not a place that may be elsewhere', () => {
+  for (const place of ['Prishtina, Kosovo', 'Kosovo', 'Pejë, Kosovo', 'Prishtinë', 'Prishtine', 'Pristina', 'Priština', 'Remote (Kosova)', 'Pristina, XK', 'XK']) assert.ok(inKosovo(place), place);
+  for (const place of ['Kosovo or Albania', 'Remote', 'Europe', 'Tirana, Albania', 'Skopje, North Macedonia', 'Boston, MA', 'Luxkit, Poland', '', null, undefined]) assert.ok(!inKosovo(place), String(place));
 });
 
 test('a shared CV: the commitment is what that CV lists, the rest is unlisted', () => {

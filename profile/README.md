@@ -69,9 +69,10 @@ npm run web          # http://127.0.0.1:4100
 
 Seven tabs over the same files these scripts read and write: **Overview** (the
 pipeline from scanned to interviews, commitments, market backlog, source
-health), **Jobs** (every posting with coverage and gaps; star, hide, note,
-fetch the description, start an application with a new CV or one you already
-have; "Add posting" takes one the scan does not cover), **Companies** (every
+health), **Jobs** (every posting with coverage and gaps; the ones in Kosovo
+carry a "Kosovo" mark and have their own filter; star, hide, note, fetch the
+description, start an application with a new CV or one you already have;
+"Add posting" takes one the scan does not cover), **Companies** (every
 employer behind a posting or an application, plus the ones you add: its
 postings, its applications, your notes, its website and careers page; track
 the ones to watch, mute the ones whose postings you never want in Jobs),
