@@ -1,18 +1,71 @@
-/* Job desk — plain JS, one state object, hash routes. Posting text is untrusted: everything is escaped. */
+/* Job desk — plain JS, one state object, hash routes. Posting text is untrusted: everything is escaped.
+   Views are strings; one click, one change and one input listener on the document do the work, so a view
+   can be redrawn whenever the state changes. What the user is typing survives a redraw (keepFocus, docs). */
 (() => {
 'use strict';
 
 const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fmtDate = (iso) => iso ? String(iso).slice(0, 10) : '';
+const href = (u) => (/^https?:\/\//i.test(String(u ?? '')) ? esc(u) : '#');   // a posting's link is posting text too
+const nm = (s) => String(s ?? '').replace(/\\([#&%_$])/g, '$1');               // skills.yml names are LaTeX-escaped (C\#)
+const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const ago = (iso) => { if (!iso) return 'never'; const h = Math.round((Date.now() - new Date(iso).getTime()) / 3.6e6); if (h < 1) return 'just now'; if (h < 48) return `${h} h ago`; return `${Math.round(h / 24)} d ago`; };
 const slugify = (s) => String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'posting';
 
+// Calendar dates (YYYY-MM-DD) are read as local days, so "today" means today here.
+const isDay = (iso) => /^\d{4}-\d{2}-\d{2}/.test(String(iso ?? ''));
+const day = (iso) => { const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d); };
+const daysTo = (iso) => { const n = new Date(); return Math.round((day(iso) - new Date(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5); };
+const shortDate = (iso) => (isDay(iso) ? day(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(day(iso).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }) : esc(iso ?? ''));
+const until = (iso) => { const n = daysTo(iso); return n === 0 ? 'today' : n === 1 ? 'tomorrow' : n > 1 ? `in ${n} days` : n === -1 ? 'yesterday' : `${-n} days ago`; };
+const posted = (iso) => { if (!isDay(iso)) return ''; const n = -daysTo(iso); return n <= 0 ? 'Today' : n === 1 ? 'Yesterday' : n < 14 ? `${n} d ago` : shortDate(iso); };
+
+const ICONS = {
+  grid: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
+  briefcase: '<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect x="2" y="6" width="20" height="14" rx="2"/>',
+  send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  cap: '<path d="M21.42 10.92a1 1 0 0 0-.02-1.84L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.83l8.57 3.91a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/>',
+  layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/>',
+  search: '<circle cx="11" cy="11" r="7.5"/><path d="m21 21-4.6-4.6"/>',
+  star: '<path d="M12 2.6l2.9 5.9 6.5.95-4.7 4.6 1.1 6.45L12 17.45 6.2 20.5l1.1-6.45-4.7-4.6 6.5-.95z"/>',
+  external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  up: '<path d="m18 15-6-6-6 6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  eyeoff: '<path d="M10.73 5.08a10.74 10.74 0 0 1 11.2 6.57 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-1.44 2.49"/><path d="M14.08 14.16a3 3 0 0 1-4.24-4.24"/><path d="M17.48 17.5a10.75 10.75 0 0 1-15.42-5.15 1 1 0 0 1 0-.7 10.75 10.75 0 0 1 4.45-5.14"/><path d="m2 2 20 20"/>',
+  calendar: '<path d="M8 2v4"/><path d="M16 2v4"/><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  pencil: '<path d="M21.17 6.81a1 1 0 0 0-3.98-3.98L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/>',
+  alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  book: '<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',
+  copy: '<rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+};
+const I = (name, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+const CHEV = '<svg class="chev" viewBox="0 0 13 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0.5 0 12.5 50 0.5 100" vector-effect="non-scaling-stroke"/></svg>';
+const TABS = [['overview', 'Overview', 'grid'], ['jobs', 'Jobs', 'briefcase'], ['applications', 'Applications', 'send'], ['cvs', 'CVs', 'file'], ['learning', 'Learning', 'cap'], ['skills', 'Skills', 'layers']];
+
 let S = null;                 // server state
-let openRow = null;           // expanded job key
-let filters = { q: '', source: '', minCov: 0, onlyWanted: false, onlyNew: false, showHidden: false, needJd: false, sort: 'cov' };
-let cvSel = null;
-let logFrom = 0; let logTimer = null;
+let sel = null;               // the posting open in the inspector (job key)
+let visible = [];             // job keys in the order the list shows them
+let filters = { q: '', scope: 'all', source: '', minCov: 0, showHidden: false, sort: 'cov' };
+let skillQ = '';
+let cvSel = null; let cvPane = 'editor';
+const docs = new Map();       // slug → { text: as saved, draft: as typed, mtime: the file's when it was read, saved }
+const jds = new Map();        // job key → { at: fetchedAt, text }
+let busy = false; let logFrom = 0; let logTimer = null; let hideTimer = null;
+let lastTab = null; let inspKey = null; let dateTimer = null;
+
+const SCOPES = { all: () => true, new: (j) => j.isNew, wanted: (j) => j.wanted, nojd: (j) => j.jd?.status !== 'ok' };
+const isOpen = (a) => !['rejected', 'withdrawn', 'offer'].includes(a.status);
+const skillName = (id) => nm(S.skills.find((s) => s.id === id)?.name ?? id);
+// Skills with nothing to drill yet: committed on an open application without a pack, or a skeleton waiting for one.
+const lessonsToWrite = () => [...new Set([...S.applications.filter(isOpen).flatMap((a) => a.committedSkills.filter((s) => !s.hasPack).map((s) => s.id)), ...S.pendingPacks])];
 
 // ───────────────────────────── data ─────────────────────────────
 async function api(path, opts) {
@@ -23,97 +76,229 @@ async function api(path, opts) {
   return body;
 }
 async function load() { S = await api('/api/state'); render(); }
+const RUNS = ['scan', 'fetch', 'gaps', 'add', 'tailor', 'build', 'learn', 'register'];   // these start a command; the desk runs one at a time
 async function act(body) {
+  if (busy && RUNS.includes(body.type)) return toast('Wait for the running command to finish');
   try {
     const r = await api('/api/action', { method: 'POST', body: JSON.stringify(body) });
     if (r.state) { S = r.state; render(); }
     if (r.started) watchRun();
     return r;
-  } catch (e) { toast(e.message); render(); }
+  } catch (e) { toast(e.message, { error: true }); load().catch(() => render()); }   // drop whatever was shown ahead of the server
 }
 
+let loginP = null;
 function login() {
-  return new Promise((resolve) => {
-    modal(`<h2>Passphrase</h2><p class="muted small" style="margin:6px 0 10px">This desk is exposed beyond localhost, so it asks once per browser.</p><input type="text" id="pp" style="width:100%" autocomplete="off"><div class="row"><button class="btn primary" id="pp-ok">Unlock</button></div>`, (box) => {
-      const go = async () => { const r = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ passphrase: $('#pp', box).value }) }); if (r.ok) { closeModal(); resolve(); } else toast('Wrong passphrase'); };
-      $('#pp-ok', box).onclick = go; $('#pp', box).onkeydown = (e) => { if (e.key === 'Enter') go(); }; $('#pp', box).focus();
-    });
-  });
+  return loginP ||= new Promise((resolve) => {
+    modal(`<form id="pp-form"><h2>Unlock the desk</h2><p class="sheet-note">This desk is reachable beyond localhost, so it asks once per browser.</p>
+      <div class="field"><label for="pp">Passphrase</label><input type="password" id="pp" autocomplete="current-password" required></div>
+      ${SHEET_ERR}<div class="sheet-foot"><button class="btn primary" type="submit">Unlock</button></div></form>`, (box) => {
+      $('#pp-form', box).onsubmit = async (e) => {
+        e.preventDefault();
+        const r = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ passphrase: $('#pp', box).value }) });
+        if (r.ok) { closeModal(); resolve(); } else { sheetError(box, 'Wrong passphrase.', '#pp'); $('#pp', box).select(); }
+      };
+      $('#pp', box).focus();
+    }, false);
+  }).finally(() => { loginP = null; });
 }
 
 // ───────────────────────────── run log ─────────────────────────────
 function watchRun() {
-  const bar = $('#runbar'); bar.hidden = false; bar.className = 'runbar'; $('#runlog').textContent = ''; logFrom = 0; $('#run-close').hidden = true;
-  clearInterval(logTimer);
+  const bar = $('#runbar'); const log = $('#runlog'); const t0 = Date.now();
+  bar.hidden = false; bar.className = 'activity'; log.textContent = ''; log.hidden = true; logFrom = 0;
+  $('#run-toggle').textContent = 'Show log'; $('#run-close').hidden = true; $('#run-state').textContent = 'Starting';
+  busy = true; clearTimeout(hideTimer); clearInterval(logTimer); paintScan();
   const tick = async () => {
-    const r = await api(`/api/log?from=${logFrom}`);
-    if (!r.running) { clearInterval(logTimer); return; }
-    $('#run-label').textContent = r.running.label + (r.running.done ? (r.running.ok ? ' — done' : ' — failed') : '…');
-    if (r.lines.length) { $('#runlog').textContent += (logFrom ? '\n' : '') + r.lines.join('\n'); $('#runlog').scrollTop = 1e9; logFrom = r.next; }
-    if (r.running.done) { clearInterval(logTimer); bar.classList.add(r.running.ok ? 'done' : 'failed'); $('#run-close').hidden = false; if (!r.running.ok) { $('#runlog').hidden = false; $('#run-toggle').textContent = 'Hide log'; } await load(); }
+    let r; try { r = await api(`/api/log?from=${logFrom}`); } catch { return; }
+    if (!r.running) { clearInterval(logTimer); busy = false; paintScan(); return; }
+    const run = r.running; const secs = Math.max(0, Math.round((Date.now() - (run.startedAt || t0)) / 1000));
+    $('#run-label').textContent = run.label;
+    $('#run-state').textContent = run.done ? (run.ok ? 'Done' : 'Failed. The log says where.') : `Running, ${secs < 90 ? `${secs} s` : `${Math.round(secs / 60)} min`}`;
+    if (r.lines.length) { log.textContent += (logFrom ? '\n' : '') + r.lines.join('\n'); log.scrollTop = 1e9; logFrom = r.next; }
+    if (run.done) {
+      clearInterval(logTimer); busy = false; bar.classList.add(run.ok ? 'done' : 'failed'); $('#run-close').hidden = false;
+      if (!run.ok) { log.hidden = false; $('#run-toggle').textContent = 'Hide log'; }
+      else hideTimer = setTimeout(() => { if (log.hidden) bar.hidden = true; }, 6000);   // a success leaves on its own; a failure waits to be read
+      await load();
+    }
   };
   tick(); logTimer = setInterval(tick, 900);
 }
-$('#run-toggle').onclick = () => { const l = $('#runlog'); l.hidden = !l.hidden; $('#run-toggle').textContent = l.hidden ? 'Show log' : 'Hide log'; };
-$('#run-close').onclick = () => { $('#runbar').hidden = true; };
 
 // ───────────────────────────── ui bits ─────────────────────────────
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(t._t); t._t = setTimeout(() => { t.hidden = true; }, Math.max(2600, 60 * String(msg).length)); }
-function modal(html, bind) { const m = $('#modal'); $('#modal-body').innerHTML = html; m.hidden = false; bind?.($('#modal-body')); m.onclick = (e) => { if (e.target === m) closeModal(); }; }
-function closeModal() { $('#modal').hidden = true; }
+function toast(msg, opt = {}) {
+  const t = $('#toast'); t.hidden = true; t.className = `toast${opt.error ? ' error' : ''}`; t.textContent = msg;
+  if (opt.action) { const b = document.createElement('button'); b.textContent = opt.action[0]; b.onclick = () => { t.hidden = true; opt.action[1](); }; t.append(b); }
+  void t.offsetWidth; t.hidden = false; clearTimeout(t._t);
+  t._t = setTimeout(() => { t.hidden = true; }, Math.max(opt.action ? 6000 : 2600, 60 * String(msg).length));
+}
+let modalFree = true;   // false: only its own buttons close it (the passphrase)
+let modalFrom = null;   // what had the keyboard before the sheet opened
+const BEHIND = ['.app', '#inspector', '#runbar'];
+const SHEET_ERR = '<p class="sheet-note warn" id="m-err" role="alert" hidden></p>';
+function sheetError(box, msg, field) { const p = $('#m-err', box); p.textContent = msg; p.hidden = false; if (field) $(field, box).focus(); }
+function modal(html, bind, free = true) {
+  modalFree = free; modalFrom = document.activeElement;
+  $('#modal-body').innerHTML = html; $('#modal').hidden = false; document.body.classList.add('has-modal');
+  BEHIND.forEach((q) => { $(q).inert = true; });
+  const h = $('#modal-body h2'); if (h) { h.id = 'sheet-title'; $('#modal .sheet').setAttribute('aria-labelledby', 'sheet-title'); }
+  bind?.($('#modal-body'));
+}
+function closeModal() {
+  $('#modal').hidden = true; $('#modal-body').innerHTML = ''; document.body.classList.remove('has-modal'); $('#toast').hidden = true;
+  BEHIND.forEach((q) => { $(q).inert = false; });
+  if (modalFrom?.isConnected) modalFrom.focus({ preventScroll: true }); modalFrom = null;
+}
+function confirmSheet({ title, note, ok, danger }) {
+  return new Promise((resolve) => {
+    modal(`<h2>${esc(title)}</h2><p class="sheet-note">${esc(note)}</p><div class="sheet-foot"><button class="btn" id="m-cancel">Cancel</button><button class="btn primary${danger ? ' danger' : ''}" id="m-ok">${esc(ok)}</button></div>`, (box) => {
+      $('#m-cancel', box).onclick = () => { closeModal(); resolve(false); };
+      $('#m-ok', box).onclick = () => { closeModal(); resolve(true); };
+      $(danger ? '#m-cancel' : '#m-ok', box).focus();   // Enter must not be the destructive answer
+    });
+  });
+}
+// Redraw `root` without taking the keyboard away: the focused field keeps its text, caret and scroll.
+function keepFocus(root, draw) {
+  const a = document.activeElement; let k = null;
+  if (a && root.contains(a) && a !== root) {
+    const d = a.dataset; const at = (x) => `[data-${x}="${CSS.escape(d[x])}"]`;
+    const q = a.id ? `#${CSS.escape(a.id)}` : d.act ? at('act') + ['key', 'scope', 'step', 'id', 'idx', 'pane', 'theme', 'go'].filter((x) => d[x] != null).map(at).join('') : d.row ? at('row') : null;
+    // The editor is refilled from its own file's copy (fillCv), never from what the last file's textarea held.
+    if (q) k = { q, doc: d.doc, text: a.id !== 'cv-tex' && /^(text|search|textarea)$/.test(a.type) ? a.value : null, s: a.selectionStart, e: a.selectionEnd, top: a.scrollTop };
+  }
+  draw();
+  const n = k && root.querySelector(k.q); if (!n) return;
+  if (k.text != null) n.value = k.text;
+  n.focus({ preventScroll: true });
+  if (n.dataset.doc !== k.doc) return;
+  try { n.setSelectionRange(k.s, k.e); } catch { /* not a text field */ }
+  n.scrollTop = k.top;
+}
+function copy(text) {
+  const byHand = () => toast(`Could not copy. The command is: ${text}`);   // no clipboard over plain http
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => toast(`Copied ${text}`), byHand);
+  else byHand();
+}
+function setTheme(t) {
+  if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  try { if (t === 'auto') localStorage.removeItem('desk-theme'); else localStorage.setItem('desk-theme', t); } catch { /* private window */ }
+  $$('meta[name=theme-color]').forEach((m) => { m.content = t === 'auto' ? (m.media.includes('dark') ? '#0d0e12' : '#f1f2f5') : t === 'dark' ? '#0d0e12' : '#f1f2f5'; });
+  paintAbout();
+}
+
 function cov(c) { if (c == null) return '<span class="faint">—</span>'; const cls = c >= 75 ? '' : c >= 50 ? 'mid' : 'low'; return `<span class="cov ${cls}"><span class="num">${c}%</span><span class="bar"><i style="width:${c}%"></i></span></span>`; }
-const chips = (arr, cls) => (arr || []).map((s) => `<span class="chip ${cls}" title="${esc((s.terms || []).join(', '))}">${esc(s.name)}</span>`).join('');
-const statusPill = (st) => `<span class="status ${esc(st)}">${esc(st)}</span>`;
+const chip = (s, cls) => `<span class="chip ${cls}" title="${esc((s.terms || []).join(', '))}">${esc(nm(s.name))}</span>`;
+const chips = (arr, cls) => (arr || []).map((s) => chip(s, cls)).join('');
+const LABELS = { 'not-yet': 'Not yet', ai: 'AI', devops: 'DevOps' };
+const label = (id) => LABELS[id] ?? cap(id);
+const statusPill = (st) => `<span class="status ${esc(st)}">${esc(label(st))}</span>`;
+const breakable = (s) => esc(s).replace(/\//g, '/<wbr>');   // a/long/slash/joined title breaks after a slash, not mid-word
+const packChip = (s) => `<span class="chip ${esc(s.state)}">${esc(nm(s.name))}<i>${s.hasPack ? 'lesson ready' : 'no lesson yet'}</i></span>`;
+// What stands between a skill and a lesson. Pack authoring happens on the PC, so a cloud desk only says so.
+function lesson(id, has, brief) {
+  const cloud = S.mode === 'cloud';
+  if (has) return `<span class="lesson ok">${I('check')}In brian-brennt</span>`;
+  if (S.pendingPacks.includes(id)) return `<span class="lesson todo">Pack to write</span>${brief || cloud ? '' : `<button class="btn small" data-act="register" data-id="${esc(id)}" title="Validates content/gap-${esc(id)}.json and adds it to the game">Register pack</button>`}`;
+  return cloud ? '<span class="lesson">No lesson yet</span>' : `<button class="btn small" data-act="learn" data-id="${esc(id)}">Start a lesson</button>`;
+}
 
 function askPosting() {
-  modal(`<h2>Add a posting</h2>
-    <p class="muted small" style="margin:6px 0 12px">For a listing the scan does not cover, such as one on a company's own site. Title and company are read from the page when it states them; fill them in when it does not, or when you paste the description.</p>
-    <label for="ap-url">Link to the posting</label><input type="text" id="ap-url" placeholder="https://…" style="width:100%;margin:4px 0 10px">
-    <label for="ap-title">Title</label><input type="text" id="ap-title" style="width:100%;margin:4px 0 10px">
-    <label for="ap-company">Company</label><input type="text" id="ap-company" style="width:100%;margin:4px 0 10px">
-    <label for="ap-location">Where <span class="faint">(optional)</span></label><input type="text" id="ap-location" style="width:100%;margin:4px 0 10px">
-    <label for="ap-text">Description <span class="faint">(optional: paste it when the page cannot be read)</span></label><textarea id="ap-text" style="min-height:120px;margin-top:4px"></textarea>
-    <div class="row"><button class="btn" id="m-cancel">Cancel</button><button class="btn primary" id="m-ok">Add</button></div>`, (box) => {
+  modal(`<form id="ap-form"><h2>Add a posting</h2>
+    <p class="sheet-note">For a listing the scan does not cover, such as one on a company's own site. Title and company are read from the page when it states them; fill them in when it does not, or when you paste the description.</p>
+    <div class="field"><label for="ap-url">Link to the posting</label><input type="text" id="ap-url" inputmode="url" placeholder="https://"></div>
+    <div class="field"><label for="ap-title">Title</label><input type="text" id="ap-title"></div>
+    <div class="field"><label for="ap-company">Company</label><input type="text" id="ap-company"></div>
+    <div class="field"><label for="ap-location">Where <span class="faint">(optional)</span></label><input type="text" id="ap-location"></div>
+    <div class="field"><label for="ap-text">Description <span class="faint">(optional: paste it when the page cannot be read)</span></label><textarea id="ap-text"></textarea></div>
+    ${SHEET_ERR}<div class="sheet-foot"><button class="btn" type="button" id="m-cancel">Cancel</button><button class="btn primary" type="submit">Add posting</button></div></form>`, (box) => {
     const v = (id) => $(id, box).value.trim();
     $('#m-cancel', box).onclick = closeModal;
-    $('#m-ok', box).onclick = () => {
-      if (!/^https?:\/\/\S+$/.test(v('#ap-url'))) return toast('Paste the link to the posting');
-      if (v('#ap-text') && !(v('#ap-title') && v('#ap-company'))) return toast('With a pasted description, give the title and the company too');
-      closeModal();
-      act({ type: 'add', url: v('#ap-url'), title: v('#ap-title'), company: v('#ap-company'), location: v('#ap-location'), text: v('#ap-text') });
+    $('#ap-form', box).onsubmit = (e) => {
+      e.preventDefault();
+      if (!/^https?:\/\/\S+$/.test(v('#ap-url'))) return sheetError(box, 'Paste the link to the posting, starting with https://', '#ap-url');
+      if (v('#ap-text') && !(v('#ap-title') && v('#ap-company'))) return sheetError(box, 'With a pasted description, give the title and the company too.', v('#ap-title') ? '#ap-company' : '#ap-title');
+      const body = { type: 'add', url: v('#ap-url'), title: v('#ap-title'), company: v('#ap-company'), location: v('#ap-location'), text: v('#ap-text') };
+      closeModal(); act(body);
     };
     $('#ap-url', box).focus();
   });
 }
 
 function askSlug(job, onOk) {
-  const def = slugify(job.company);
-  modal(`<h2>Generate a CV for ${esc(job.company)}</h2>
-    <p class="muted small" style="margin:6px 0 12px">${esc(job.title)}. Every skill the posting names goes on this CV; the ones you lack become lessons in brian-brennt.</p>
-    <label for="slug">File name (cv/applications/&lt;name&gt;.tex)</label><br><input type="text" id="slug" value="${esc(def)}" pattern="[a-z0-9-]+" style="width:100%;margin-top:4px">
-    ${job.jd?.status === 'ok' ? '' : '<p class="small" style="margin-top:10px;color:var(--gap)">No full description fetched for this posting yet; the CV will be judged on the title. Fetch it first for a better result.</p>'}
-    <div class="row"><button class="btn" id="m-cancel">Cancel</button><button class="btn primary" id="m-ok">Generate and build</button></div>`, (box) => {
+  modal(`<form id="sl-form"><h2>Generate a CV for ${esc(job.company)}</h2>
+    <p class="sheet-note">${esc(job.title)}. Every skill the posting names goes on this CV; the ones you lack become lessons in brian-brennt.</p>
+    <div class="field"><label for="slug">File name, saved as cv/applications/&lt;name&gt;.tex</label><input type="text" id="slug" value="${esc(slugify(job.company))}" autocapitalize="off" spellcheck="false"></div>
+    ${job.jd?.status === 'ok' ? '' : '<p class="sheet-note warn">No full description fetched for this posting yet; the CV will be judged on the title. Fetch it first for a better result.</p>'}
+    ${SHEET_ERR}<div class="sheet-foot"><button class="btn" type="button" id="m-cancel">Cancel</button><button class="btn primary" type="submit">Generate and build</button></div></form>`, (box) => {
     $('#m-cancel', box).onclick = closeModal;
-    $('#m-ok', box).onclick = () => { const slug = $('#slug', box).value.trim(); if (!/^[a-z0-9][a-z0-9-]{0,47}$/.test(slug)) return toast('Lowercase letters, digits and dashes only'); closeModal(); onOk(slug); };
-    $('#slug', box).focus();
+    $('#sl-form', box).onsubmit = (e) => { e.preventDefault(); const slug = $('#slug', box).value.trim(); if (!/^[a-z0-9][a-z0-9-]{0,47}$/.test(slug)) return sheetError(box, 'Lowercase letters, digits and dashes only.', '#slug'); closeModal(); onOk(slug); };
+    $('#slug', box).select();
   });
 }
 
-// ───────────────────────────── views ─────────────────────────────
+// ───────────────────────────── frame ─────────────────────────────
 function route() { return (location.hash || '#overview').slice(1).split('/'); }
 
 function render() {
   if (!S) return;
   const [tab, arg] = route();
-  document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === `#${tab}`));
-  const sm = S.scan.summary;
-  $('#scan-info').textContent = S.scan.scannedAt ? `Last scan ${ago(S.scan.scannedAt)}, ${S.scan.total} postings${sm ? `, ${sm.newToday} new` : ''}` : 'No scan yet';
-  $('#btn-scan').disabled = !!(S.running && !S.running.done);
-  $('#foot').textContent = S.version?.short ? `${S.mode === 'cloud' ? 'Cloud desk' : 'Local desk'} · commit ${S.version.short} · started ${ago(S.version.startedAt)}` : '';
-  const fn = { overview: viewOverview, jobs: viewJobs, applications: viewApplications, cvs: viewCvs, learning: viewLearning, skills: viewSkills }[tab] || viewOverview;
-  $('#view').innerHTML = fn(arg);
-  bind($('#view'));
-  if (tab === 'cvs') loadCv(arg);
+  const name = TABS.some(([id]) => id === tab) ? tab : 'overview';
+  const view = $('#view');
+  paintNav(name); paintScan(); paintAbout();
+  const fn = { overview: viewOverview, jobs: viewJobs, applications: viewApplications, cvs: viewCvs, learning: viewLearning, skills: viewSkills }[name];
+  keepFocus(view, () => { view.innerHTML = fn(arg); if (name === 'cvs') fillCv(); });
+  if (name === 'cvs') loadCv();
+  if (name !== lastTab) { lastTab = name; window.scrollTo(0, 0); view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter'); }
+  renderInspector();
+}
+function paintNav(tab) {
+  const counts = {
+    jobs: [S.jobs.filter((j) => j.isNew && !j.hidden).length, 'new in the last scan'],
+    applications: [S.applications.filter(isOpen).length, 'open applications'],
+    learning: [lessonsToWrite().length, 'lessons still to write'],
+  };
+  const html = TABS.map(([id, label, icon]) => `<a href="#${id}"${id === tab ? ' class="active" aria-current="page"' : ''}>${I(icon)}<span>${label}</span>${counts[id]?.[0] ? `<span class="nav-count num" title="${counts[id][0]} ${counts[id][1]}">${counts[id][0]}</span>` : ''}</a>`).join('');
+  if (html !== paintNav.last) { paintNav.last = html; $('#tabs').innerHTML = html; }
+}
+function paintScan() {
+  if (!S) return;
+  const sm = S.scan.summary; const working = busy || !!(S.running && !S.running.done);
+  $('#scan-info').innerHTML = S.scan.scannedAt ? `<b>Last scan ${ago(S.scan.scannedAt)}</b><span>${S.scan.total} postings${sm ? `, ${sm.newToday} new` : ''}</span>` : '<b>No scan yet</b><span>Scan the boards to fill the desk</span>';
+  $$('[data-scan]').forEach((b) => { b.disabled = working; b.innerHTML = working ? '<span class="spin"></span>Working' : 'Scan now'; });
+}
+function paintAbout() {
+  const t = document.documentElement.dataset.theme || 'auto';
+  const html = `<div class="seg" role="group" aria-label="Appearance">${['auto', 'light', 'dark'].map((x) => `<button class="${t === x ? 'active' : ''}" data-act="theme" data-theme="${x}" aria-pressed="${t === x}">${cap(x)}</button>`).join('')}</div>
+    ${S?.version?.short ? `<span>${S.mode === 'cloud' ? 'Cloud desk' : 'Local desk'}, commit <code>${esc(S.version.short)}</code>, started ${ago(S.version.startedAt)}</span>` : ''}`;
+  $$('[data-about]').forEach((el) => keepFocus(el, () => { el.innerHTML = html; }));
+}
+
+// ───────────────────────────── overview ─────────────────────────────
+// What is waiting on Alp, most pressing first. One row per kind of thing, each with the place to deal with it.
+function nextUp() {
+  const out = []; const jobs = S.jobs.filter((j) => !j.hidden); const apps = S.applications;
+  for (const a of apps.filter((x) => x.status === 'interview' && x.interview && daysTo(x.interview) >= 0).sort((x, y) => (x.interview < y.interview ? -1 : 1)).slice(0, 2)) {
+    const open = a.committedSkills.filter((s) => !s.hasPack).length;
+    out.push({ icon: 'calendar', tone: 'have', title: `Interview with ${a.company} ${until(a.interview)}`, sub: open ? `${plural(open, 'committed skill')} still without a lesson` : shortDate(a.interview), go: '#learning', cta: 'Prepare' });
+  }
+  if (!S.scan.scannedAt) out.push({ icon: 'refresh', tone: 'tint', title: 'No scan yet', sub: 'Scan the boards to fill the desk', act: 'scan', cta: 'Scan now' });
+  else if (Date.now() - new Date(S.scan.scannedAt).getTime() > 20 * 3.6e6) out.push({ icon: 'refresh', title: `The last scan was ${ago(S.scan.scannedAt)}`, sub: 'Boards change daily', act: 'scan', cta: 'Scan now' });
+  const fresh = jobs.filter((j) => j.isNew && !j.application);
+  if (fresh.length) out.push({ icon: 'inbox', tone: 'tint', title: `${plural(fresh.length, 'new posting')} to look through`, sub: 'First seen in the last scan', go: '#jobs', scope: 'new', cta: 'Review' });
+  const wanted = jobs.filter((j) => j.wanted && !j.application);
+  if (wanted.length) out.push({ icon: 'star', tone: 'learn', title: wanted.length === 1 ? `Generate a CV for ${wanted[0].company}` : `${wanted.length} wanted postings without a CV`, sub: wanted.map((j) => j.company).join(', '), go: '#jobs', scope: 'wanted', cta: 'Open' });
+  const drafts = apps.filter((a) => a.status === 'drafted');
+  if (drafts.length) out.push({ icon: 'pencil', title: drafts.length === 1 ? `Finish and send the ${drafts[0].company} CV` : `${drafts.length} drafted CVs not sent yet`, sub: drafts.map((a) => a.company).join(', '), go: drafts.length === 1 ? `#cvs/${drafts[0].slug}` : '#applications', cta: 'Open' });
+  if (S.pendingPacks.length) out.push({ icon: 'book', tone: 'learn', title: `${plural(S.pendingPacks.length, 'lesson pack')} to write`, sub: S.pendingPacks.map(skillName).join(', '), go: '#learning', cta: 'Open' });
+  const bare = lessonsToWrite().filter((id) => !S.pendingPacks.includes(id));
+  if (bare.length) out.push({ icon: 'cap', tone: 'learn', title: `${plural(bare.length, 'committed skill')} without a lesson`, sub: bare.map(skillName).join(', '), go: '#learning', cta: 'Open' });
+  const failed = S.scan.stats.filter((s) => s.status !== 'ok');
+  if (failed.length) out.push({ icon: 'alert', tone: 'gap', title: `${plural(failed.length, 'source')} failed in the last scan`, sub: failed.map((s) => s.name).join(', ') });
+  const unproven = S.skills.filter((s) => s.state === 'have' && !s.proven);
+  if (unproven.length) out.push({ icon: 'layers', title: `${plural(unproven.length, 'skill')} you have ${unproven.length === 1 ? 'lacks' : 'lack'} evidence`, sub: 'Kept off the shared CV until evidenced', go: '#skills', cta: 'Open' });
+  return out;
 }
 
 function viewOverview() {
@@ -123,192 +308,393 @@ function viewOverview() {
   const apps = S.applications;
   const n = (st) => apps.filter((a) => a.status === st).length;
   const interviews = apps.filter((a) => a.status === 'interview');
-  const next = interviews.filter((a) => a.interview).sort((a, b) => (a.interview < b.interview ? -1 : 1))[0];
-  const committed = apps.filter((a) => !['rejected', 'withdrawn', 'offer'].includes(a.status)).flatMap((a) => a.committedSkills.map((s) => ({ ...s, app: a })));
-  const stage = (n, k, d, s, href) => `<div class="stage${href ? ' is-link' : ''}" style="--s:${s}" ${href ? `data-go="${href}"` : ''}><span class="n num">${n}</span><span class="k">${k}</span><span class="d">${d}</span></div>`;
+  const next = interviews.filter((a) => isDay(a.interview) && daysTo(a.interview) >= 0).sort((a, b) => (a.interview < b.interview ? -1 : 1))[0];
+  const committed = apps.filter(isOpen).flatMap((a) => a.committedSkills.map((s) => ({ ...s, app: a })));
+  const okSources = S.scan.stats.filter((s) => s.status === 'ok').length;
+  const todo = nextUp();
+  const top = S.backlog.slice(0, 8); const most = Math.max(1, ...top.map((b) => b.postings));
+  const stage = (num, k, d, go, scope) => `<button class="stage${num ? '' : ' zero'}" data-act="go" data-go="${go}"${scope ? ` data-scope="${scope}"` : ''}>${CHEV}<span class="n num">${num}</span><span class="k">${k}</span><span class="d">${d}</span></button>`;
   return `
-  <div class="head"><div><h1>Your pipeline</h1><p class="muted">From the last scan to the next interview. Click a stage to go there.</p></div></div>
-  <div class="pipe">
-    ${stage(jobs.length, 'Scanned', S.scan.scannedAt ? `${ago(S.scan.scannedAt)} from ${S.scan.stats.filter((s) => s.status === 'ok').length} sources` : 'Run a scan', 'var(--rule)', '#jobs')}
-    ${stage(withJd, 'Described', 'full text fetched', 'var(--act-soft)', '#jobs')}
-    ${stage(wanted, 'Wanted', 'starred for a CV', 'var(--learn)', '#jobs')}
-    ${stage(n('drafted'), 'Drafted', 'CV written, not sent', 'var(--act)', '#applications')}
-    ${stage(n('sent'), 'Sent', 'waiting to hear back', 'var(--act)', '#applications')}
-    ${stage(interviews.length, 'Interviews', next ? `next: ${esc(next.company)} on ${esc(next.interview)}` : n('offer') ? `${n('offer')} offer` : 'none scheduled', 'var(--have)', '#applications')}
+  <header class="head"><div><h1>Overview</h1><p class="lede">${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}. ${S.scan.scannedAt ? `Last scan ${ago(S.scan.scannedAt)} across ${plural(okSources, 'source')}.` : 'No scan yet.'}</p></div></header>
+  <div class="pipe" role="group" aria-label="Pipeline, from scanned to interviews">
+    ${stage(jobs.length, 'Scanned', S.scan.scannedAt ? 'postings on the desk' : 'run a scan', '#jobs', 'all')}
+    ${stage(withJd, 'Described', 'full text fetched', '#jobs', 'all')}
+    ${stage(wanted, 'Wanted', 'starred for a CV', '#jobs', wanted ? 'wanted' : 'all')}
+    ${stage(n('drafted'), 'Drafted', 'CV written, not sent', '#applications')}
+    ${stage(n('sent'), 'Sent', 'waiting to hear back', '#applications')}
+    ${stage(interviews.length, 'Interviews', next ? `next: ${esc(next.company)} ${until(next.interview)}` : n('offer') ? plural(n('offer'), 'offer') : 'none scheduled', '#applications')}
   </div>
-  <div class="grid-2">
-    <section class="block">
-      <div class="block-head"><h2>Before the interview</h2><span class="small muted">${committed.length} skills committed on CVs</span></div>
-      ${committed.length ? `<table><thead><tr><th>Skill</th><th>For</th><th>Lesson</th></tr></thead><tbody>${committed.map((s) => `<tr><td><span class="chip ${esc(s.state)}">${esc(s.name)}</span></td><td>${esc(s.app.company)}${s.app.interview ? `<span class="sub"> · interview ${esc(s.app.interview)}</span>` : ''}</td><td>${s.hasPack ? '<span class="have">in brian-brennt</span>' : s.pending ? `<span style="color:var(--learn)">skeleton written, pack to write</span>` : `<button class="btn small" data-learn="${esc(s.id)}">Start a lesson</button>`}</td></tr>`).join('')}</tbody></table>`
+  <div class="cols">
+    <section class="card">
+      <div class="card-head"><h2>Next up</h2>${todo.length ? `<span class="aside num">${todo.length}</span>` : ''}</div>
+      ${todo.length ? `<ul class="rows">${todo.map((t) => `<li class="todo"><span class="todo-ic ${t.tone || ''}">${I(t.icon)}</span><div class="grow"><div class="todo-title">${esc(t.title)}</div>${t.sub ? `<div class="sub" title="${esc(t.sub)}">${esc(t.sub)}</div>` : ''}</div>${t.cta ? `<button class="btn small" data-act="${t.act || 'go'}"${t.go ? ` data-go="${esc(t.go)}"` : ''}${t.scope ? ` data-scope="${t.scope}"` : ''}>${t.cta}</button>` : ''}</li>`).join('')}</ul>`
+      : `<div class="clear">${I('check')}Nothing is waiting on you.</div>`}
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Before the interview</h2><span class="aside">${plural(committed.length, 'skill')} committed on CVs</span></div>
+      ${committed.length ? `<ul class="rows">${committed.map((s) => `<li><span class="chip ${esc(s.state)}">${esc(nm(s.name))}</span><span class="grow clip small muted">${esc(s.app.company)}${s.app.interview ? `, interview ${until(s.app.interview)}` : ''}</span>${lesson(s.id, s.hasPack, true)}</li>`).join('')}</ul>`
       : '<div class="empty">Nothing committed yet. Generate a CV for a posting you want; whatever it asks for that you lack lands here.</div>'}
     </section>
-    <section class="block">
-      <div class="block-head"><h2>What the market wants</h2><a class="small" href="#learning">all</a></div>
-      ${S.backlog.length ? `<table><thead><tr><th>Skill</th><th class="r">Postings</th><th>Lesson</th></tr></thead><tbody>${S.backlog.slice(0, 8).map((b) => `<tr><td><span class="chip ${esc(b.state)}">${esc(b.name)}</span></td><td class="r num">${b.postings}</td><td class="small">${b.tier ? 'in brian-brennt' : '<span class="faint">none yet</span>'}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Run a scan, then the gap analysis fills this in.</div>'}
-    </section>
   </div>
-  <section class="block">
-    <div class="block-head"><h2>Sources</h2><span class="small muted">last scan</span></div>
-    ${S.scan.stats.length ? `<div class="chips">${S.scan.stats.map((s) => `<span class="chip ${s.status === 'ok' ? 'have' : 'gap'}" title="${esc(s.error || '')}">${esc(s.name)} <span class="num">${s.count}</span></span>`).join('')}</div>` : '<p class="muted">No scan yet.</p>'}
-  </section>`;
+  <div class="cols">
+    <section class="card">
+      <div class="card-head"><h2>What the market wants</h2>${S.backlog.length ? `<a class="small" href="#learning">All ${S.backlog.length}</a>` : ''}</div>
+      ${top.length ? `<p class="card-note">Skills you do not have yet, by how many postings name them.</p><ul class="rows bars">${top.map((b) => `<li><span class="clip"><span class="chip ${esc(b.state)}">${esc(nm(b.name))}</span></span><span class="track ${esc(b.state)}"><i style="width:${Math.round((b.postings / most) * 100)}%"></i></span><span class="count num">${b.postings}</span><span class="lesson ok"${b.tier ? ' title="A lesson is in brian-brennt"' : ''}>${b.tier ? I('check') : ''}</span></li>`).join('')}</ul>` : '<div class="empty">Scan the boards; the gap analysis fills this in.</div>'}
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Sources</h2><span class="aside">postings kept, last scan</span></div>
+      ${S.scan.stats.length ? `<div class="sources">${S.scan.stats.map((s) => `<div class="src${s.status === 'ok' ? (s.count ? '' : ' none') : ' bad'}" title="${esc(s.error || '')}"><span class="clip">${esc(s.name)}</span><b class="num">${s.status === 'ok' ? s.count : 'failed'}</b></div>`).join('')}</div>` : '<div class="empty">No scan yet.</div>'}
+    </section>
+  </div>`;
+}
+
+// ───────────────────────────── jobs ─────────────────────────────
+function jobRows() {
+  const words = filters.q.toLowerCase().split(/\s+/).filter(Boolean);   // every word, anywhere in title, company or place
+  const rows = S.jobs.filter((j) => { const hay = `${j.title} ${j.company} ${j.location}`.toLowerCase(); return (filters.showHidden || !j.hidden) && SCOPES[filters.scope](j) && (!filters.source || j.source === filters.source) && (j.coverage ?? 0) >= filters.minCov && words.every((w) => hay.includes(w)); });
+  if (filters.sort === 'cov') rows.sort((a, b) => (b.coverage ?? -1) - (a.coverage ?? -1) || (b.requirements ?? 0) - (a.requirements ?? 0));
+  if (filters.sort === 'new') rows.sort((a, b) => ((b.postedAt || b.firstSeen || '') < (a.postedAt || a.firstSeen || '') ? -1 : 1));
+  if (filters.sort === 'idx') rows.sort((a, b) => a.idx - b.idx);
+  return rows;
 }
 
 function viewJobs() {
+  const base = S.jobs.filter((j) => filters.showHidden || !j.hidden);
+  const hiddenN = S.jobs.filter((j) => j.hidden).length;
   const sources = [...new Set(S.jobs.map((j) => j.source))].sort();
-  let rows = S.jobs.filter((j) => (filters.showHidden || !j.hidden) && (!filters.onlyWanted || j.wanted) && (!filters.needJd || j.jd?.status !== 'ok') && (!filters.source || j.source === filters.source) && (j.coverage ?? 0) >= filters.minCov && (!filters.q || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(filters.q.toLowerCase())));
-  if (filters.sort === 'cov') rows.sort((a, b) => (b.coverage ?? -1) - (a.coverage ?? -1) || (b.requirements ?? 0) - (a.requirements ?? 0));
-  if (filters.sort === 'new') rows.sort((a, b) => ((b.postedAt || b.firstSeen || '') < (a.postedAt || a.firstSeen || '') ? -1 : 1));
-  if (filters.onlyNew) rows = rows.filter((j) => j.isNew);
-  if (filters.sort === 'idx') rows.sort((a, b) => a.idx - b.idx);
+  const rows = jobRows(); visible = rows.map((j) => j.key);
+  const narrowed = filters.q || filters.source || filters.minCov || filters.scope !== 'all';
+  const seg = (id, label) => `<button class="${filters.scope === id ? 'active' : ''}" data-act="scope" data-scope="${id}" aria-pressed="${filters.scope === id}">${label}${id === 'all' ? '' : `<span class="n num">${base.filter(SCOPES[id]).length}</span>`}</button>`;
+  const opt = (v, label, cur) => `<option value="${esc(v)}"${String(cur) === String(v) ? ' selected' : ''}>${esc(label)}</option>`;
   return `
-  <div class="head"><div><h1>Jobs</h1><p class="muted">${S.jobs.length} postings from the last scan. Star what you want, generate a CV when you are ready.</p></div><button class="btn" id="add-posting">Add posting</button></div>
+  <header class="head"><div><h1>Jobs</h1><p class="lede">${plural(S.jobs.length, 'posting')} from the last scan. Star the ones you want; generate a CV when you are ready.</p></div><button class="btn" data-act="add-posting">${I('plus')}Add posting</button></header>
   <div class="toolbar">
-    <input type="search" id="f-q" placeholder="Search title, company, place" value="${esc(filters.q)}" style="min-width:240px">
-    <select id="f-source"><option value="">All sources</option>${sources.map((s) => `<option ${filters.source === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
-    <label>Min coverage <input type="number" id="f-cov" min="0" max="100" step="5" value="${filters.minCov}" style="width:72px"></label>
-    <select id="f-sort"><option value="cov" ${filters.sort === 'cov' ? 'selected' : ''}>Best coverage first</option><option value="new" ${filters.sort === 'new' ? 'selected' : ''}>Newest first</option><option value="idx" ${filters.sort === 'idx' ? 'selected' : ''}>Scan order</option></select>
-    <button class="btn small ${filters.onlyNew ? 'on' : ''}" id="f-new">New today</button>
-    <button class="btn small ${filters.onlyWanted ? 'on' : ''}" id="f-wanted">Wanted only</button>
-    <button class="btn small ${filters.needJd ? 'on' : ''}" id="f-needjd">Missing description</button>
-    <button class="btn small ${filters.showHidden ? 'on' : ''}" id="f-hidden">Show hidden</button>
-    <span class="spacer"></span><span class="small muted num">${rows.length} shown</span>
+    <label class="search">${I('search')}<input type="search" id="f-q" placeholder="Search title, company, place" value="${esc(filters.q)}" aria-label="Search postings"><kbd>/</kbd></label>
+    <div class="seg" role="group" aria-label="Show">${seg('all', 'All')}${seg('new', 'New')}${seg('wanted', 'Wanted')}${seg('nojd', 'No description')}</div>
+    <div class="filters">
+    <select id="f-source" aria-label="Source">${opt('', 'All sources', filters.source)}${sources.map((s) => opt(s, s, filters.source)).join('')}</select>
+    <select id="f-cov" aria-label="Minimum match">${[[0, 'Any match'], [50, '50% and up'], [75, '75% and up'], [90, '90% and up']].map(([v, l]) => opt(v, l, filters.minCov)).join('')}</select>
+    <select id="f-sort" aria-label="Sort">${[['cov', 'Best match first'], ['new', 'Newest first'], ['idx', 'Scan order']].map(([v, l]) => opt(v, l, filters.sort)).join('')}</select>
+    ${hiddenN ? `<button class="btn${filters.showHidden ? ' on' : ''}" data-act="toggle-hidden" aria-pressed="${filters.showHidden}" title="Show the postings you hid">${I('eyeoff')}Hidden <span class="num">${hiddenN}</span></button>` : ''}
+    </div>
   </div>
-  <table>
-    <thead><tr><th class="r">#</th><th>Role</th><th>Company</th><th>Where</th><th>Posted</th><th>Coverage</th><th>Not yet</th><th></th></tr></thead>
-    <tbody>${rows.map((j) => rowJob(j)).join('') || `<tr><td colspan="8"><div class="empty">Nothing matches these filters.</div></td></tr>`}</tbody>
-  </table>`;
+  <div class="list">
+    <div class="list-head"><span></span><span>Role</span><span class="h-posted">Posted</span><span>Match</span><span class="h-gaps">To learn</span><span></span></div>
+    ${rows.map(rowJob).join('') || `<div class="empty" style="padding:28px 20px">${filters.scope === 'wanted' && !filters.q && !filters.source && !filters.minCov ? 'Nothing starred yet. Star a posting to keep it here. <button class="btn small" data-act="clear-filters">Show all</button>' : `Nothing matches. ${narrowed ? '<button class="btn small" data-act="clear-filters">Clear filters</button>' : ''}`}</div>`}
+  </div>
+  <p class="small faint num" style="margin-top:10px">${rows.length} of ${base.length} shown</p>`;
 }
+
+const badges = (j) => `${j.isNew ? '<span class="chip new" title="First seen in the last scan">new</span>' : ''}${j.source === 'manual' ? '<span class="chip" title="Added by hand, not found by the scan">added</span>' : ''}${j.gone ? `<span class="chip gone" title="No longer listed by its board${typeof j.gone === 'string' ? `; last seen ${esc(j.gone)}` : ''}">gone</span>` : ''}${j.application ? statusPill(j.application.status) : ''}`;
 
 function rowJob(j) {
-  const open = openRow === j.key;
-  const app = j.application;
-  const main = `<tr class="row ${open ? 'open' : ''} ${j.hidden ? 'dim' : ''}" data-row="${j.key}">
-    <td class="r num faint">${j.idx}</td>
-    <td><span class="title">${j.wanted ? '<span class="star">★</span> ' : ''}${esc(j.title)}</span>${j.isNew ? ' <span class="chip learning" title="first seen in the last scan">new</span>' : ''}${j.source === 'manual' ? ' <span class="chip" title="added by hand, not found by the scan">added</span>' : ''}${j.gone ? ` <span class="chip gap" title="no longer listed by its board${typeof j.gone === 'string' ? `; last seen ${esc(j.gone)}` : ''}">gone</span>` : ''}${app ? `<div class="sub">${statusPill(app.status)} ${esc(app.slug)}</div>` : ''}</td>
-    <td>${esc(j.company)}</td>
-    <td class="small">${esc(j.location)}</td>
-    <td class="small nowrap">${esc(j.postedAt || '')}</td>
-    <td>${cov(j.coverage)}${j.jd?.status === 'ok' ? '' : `<div class="sub">${j.jd ? esc(j.jd.status) : 'title only'}</div>`}</td>
-    <td><div class="chips">${chips(j.skills?.['not-yet'], 'not-yet')}${j.skills?.learning?.length ? chips(j.skills.learning, 'learning') : ''}</div></td>
-    <td class="nowrap"><a href="${esc(j.url)}" target="_blank" rel="noopener noreferrer" class="small">open</a></td>
-  </tr>`;
-  if (!open) return main;
-  return main + `<tr class="detail"><td colspan="8">
-    <div class="toolbar">
-      <button class="btn small ${j.wanted ? 'on' : ''}" data-want="${j.key}" data-val="${j.wanted ? 0 : 1}">${j.wanted ? '★ Wanted' : '☆ Want this'}</button>
-      <button class="btn small" data-fetch="${j.idx}">${j.jd?.status === 'ok' ? 'Refetch description' : 'Fetch description'}</button>
-      ${app ? `<a class="btn small" href="#cvs/${esc(app.slug)}">Open CV</a><button class="btn small" data-tailor="${j.key}" data-force="1">Regenerate CV</button>` : `<button class="btn small primary" data-tailor="${j.key}">Generate CV</button>`}
-      <button class="btn small ${j.hidden ? 'on' : ''}" data-hide="${j.key}" data-val="${j.hidden ? 0 : 1}">${j.hidden ? 'Unhide' : 'Hide'}</button>
-      <span class="spacer"></span><span class="small faint">${esc(j.source)}${j.alsoAt?.length ? ` (also on ${j.alsoAt.map((a) => esc(a.source)).join(', ')})` : ''}${j.firstSeen ? ` · first seen ${esc(j.firstSeen)}` : ''} · ${j.requirements ?? 0} skills named</span>
-    </div>
-    ${j.skills ? `<div class="grid-3" style="margin-bottom:12px">
-      <div><div class="small muted" style="margin-bottom:4px">You have</div><div class="chips">${chips(j.skills.have, 'have') || '<span class="faint small">none detected</span>'}</div></div>
-      <div><div class="small muted" style="margin-bottom:4px">Learning</div><div class="chips">${chips(j.skills.learning, 'learning') || '<span class="faint small">—</span>'}</div></div>
-      <div><div class="small muted" style="margin-bottom:4px">Not yet</div><div class="chips">${chips(j.skills['not-yet'], 'not-yet') || '<span class="faint small">—</span>'}</div></div>
-    </div>` : ''}
-    <label for="note-${j.key}">Note</label><input type="text" id="note-${j.key}" data-note="${j.key}" value="${esc(j.note)}" placeholder="Why this one, who to contact, salary hint…" style="width:100%;margin:4px 0 12px">
-    <div class="jd" id="jd-${j.key}">${j.jd?.status === 'ok' ? 'Loading description…' : '<span class="muted">No description fetched. Postings are text written by strangers; this desk shows it, nothing here acts on it.</span>'}</div>
-  </td></tr>`;
+  const gaps = [...(j.skills?.['not-yet'] || []).map((s) => chip(s, 'not-yet')), ...(j.skills?.learning || []).map((s) => chip(s, 'learning'))];
+  return `<div class="job${sel === j.key ? ' sel' : ''}${j.hidden ? ' dim' : ''}${j.gone ? ' gone' : ''}" data-row="${j.key}" tabindex="0">
+    <button class="star${j.wanted ? ' on' : ''}" data-act="want" data-key="${j.key}" aria-pressed="${j.wanted}" aria-label="Want this" title="${j.wanted ? 'Wanted' : 'Want this'}">${I('star')}</button>
+    <div class="job-main"><div class="job-title">${breakable(j.title)} ${badges(j)}</div>
+      <div class="job-sub"><span>${esc(j.company)}</span>${j.location ? `<span class="loc">${esc(j.location)}</span>` : ''}${j.postedAt ? `<span class="when">${posted(j.postedAt)}</span>` : ''}<span class="idx num">#${j.idx}</span></div></div>
+    <div class="job-posted" title="${esc(j.postedAt || '')}">${posted(j.postedAt)}</div>
+    <div class="job-match">${cov(j.coverage)}${j.jd?.status === 'ok' ? '' : `<span class="sub">${j.jd ? esc(j.jd.status === 'thin' ? 'no readable text' : j.jd.status) : 'title only'}</span>`}</div>
+    <div class="job-gaps chips">${gaps.slice(0, 3).join('')}${gaps.length > 3 ? `<span class="chip more">+${gaps.length - 3}</span>` : ''}</div>
+    <a class="job-open" href="${href(j.url)}" target="_blank" rel="noopener noreferrer" aria-label="Open the posting" title="Open the posting">${I('external')}</a>
+  </div>`;
 }
 
+function inspector(j) {
+  const app = j.application; const i = visible.indexOf(j.key); const ok = j.jd?.status === 'ok'; const c = jds.get(j.key);
+  const tone = j.coverage >= 75 ? 'ok' : j.coverage >= 50 ? 'mid' : 'low';
+  const also = [...new Set((j.alsoAt || []).map((a) => a.source))].filter((s) => s !== j.source);
+  const why = !j.jd ? 'No description fetched yet, so the match is judged on the title.' : `No description here: ${j.jd.status === 'thin' ? 'the page had no readable text' : /^HTTP/.test(j.jd.status) ? `the board refused the request (${esc(j.jd.status)})` : esc(j.jd.status)}. Open the posting to read it, or fetch again.`;
+  const grp = (label, arr, cls) => `<dt>${label}</dt><dd><div class="chips">${chips(arr, cls) || '<span class="faint small">None</span>'}</div></dd>`;
+  return `
+  <header class="insp-head">
+    <button class="btn icon small" data-act="step" data-step="-1" aria-label="Previous posting" title="Previous posting"${i <= 0 ? ' disabled' : ''}>${I('up')}</button>
+    <button class="btn icon small" data-act="step" data-step="1" aria-label="Next posting" title="Next posting"${i < 0 || i >= visible.length - 1 ? ' disabled' : ''}>${I('down')}</button>
+    <span class="pos num">${i >= 0 ? `${i + 1} of ${visible.length}` : ''}</span><span class="spacer"></span>
+    <a class="btn small" href="${href(j.url)}" target="_blank" rel="noopener noreferrer">${I('external')}Open posting</a>
+    <button class="btn icon small" data-act="close-insp" aria-label="Close" title="Close">${I('x')}</button>
+  </header>
+  <div class="insp-body">
+    <h2 class="insp-title">${breakable(j.title)}</h2>
+    <p class="insp-co"><b>${esc(j.company)}</b>${j.location ? `<span>${esc(j.location)}</span>` : ''}</p>
+    ${j.isNew || j.gone || app || j.source === 'manual' ? `<div class="insp-tags">${badges(j)}</div>` : ''}
+    <div class="insp-actions">
+      ${app ? `<a class="btn primary" href="#cvs/${esc(app.slug)}">Open CV</a><button class="btn" data-act="tailor" data-key="${j.key}" data-force="1">Regenerate CV</button>` : `<button class="btn primary" data-act="tailor" data-key="${j.key}">Generate CV</button>`}
+      <button class="btn${j.wanted ? ' on' : ''}" data-act="want" data-key="${j.key}" aria-pressed="${j.wanted}">${I('star', j.wanted ? 'solid' : '')}${j.wanted ? 'Wanted' : 'Want this'}</button>
+      <button class="btn" data-act="hide" data-key="${j.key}" data-val="${j.hidden ? 0 : 1}">${I('eyeoff')}${j.hidden ? 'Unhide' : 'Hide'}</button>
+    </div>
+    <section class="insp-sec"><h3>Match</h3>
+      ${j.coverage == null ? '<p class="muted small">Not analysed yet. Fetch the description, or scan again.</p>' : `<div class="match ${tone}"><b class="num">${j.coverage}%</b><span class="muted small">across ${plural(j.requirements ?? 0, 'skill')} the posting names${ok ? '' : ', judged on the title'}</span></div>`}
+      ${j.skills ? `<dl class="groups">${grp('You have', j.skills.have, 'have')}${grp('Learning', j.skills.learning, 'learning')}${grp('Not yet', j.skills['not-yet'], 'not-yet')}</dl>` : ''}
+    </section>
+    <section class="insp-sec"><h3><label for="note-${j.key}">Note</label></h3>
+      <input type="text" id="note-${j.key}" data-note="${j.key}" value="${esc(j.note)}" placeholder="Why this one, who to contact, salary hint" style="width:100%">
+    </section>
+    <section class="insp-sec"><h3>Description<button class="btn small" data-act="fetch" data-idx="${j.idx}">${I('refresh')}${ok ? 'Refetch' : 'Fetch description'}</button></h3>
+      <div class="jd${ok ? '' : ' none'}" id="jd">${ok ? (c ? esc(c.text || '(empty)') : 'Loading the description') : why}</div>
+      ${ok ? '<p class="sub" style="margin-top:6px">Postings are text written by strangers. The desk shows it; nothing here acts on it.</p>' : ''}
+    </section>
+    <section class="insp-sec"><dl class="meta">
+      <dt>Source</dt><dd>${esc(j.source)}${also.length ? `, also on ${also.map(esc).join(', ')}` : ''}</dd>
+      ${j.postedAt ? `<dt>Posted</dt><dd>${shortDate(j.postedAt)}</dd>` : ''}
+      ${j.firstSeen ? `<dt>First seen</dt><dd>${shortDate(j.firstSeen)}</dd>` : ''}
+      ${j.gone ? `<dt>Listing</dt><dd>No longer on its board${typeof j.gone === 'string' ? `, last seen ${shortDate(j.gone)}` : ''}</dd>` : ''}
+      <dt>Row</dt><dd class="num">#${j.idx}</dd>
+    </dl></section>
+  </div>
+  <footer class="keys"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>S</kbd> want</span><span><kbd>/</kbd> search</span><span><kbd>Esc</kbd> close</span></footer>`;
+}
+
+function renderInspector() {
+  const el = $('#inspector'); const j = route()[0] === 'jobs' && sel ? S.jobs.find((x) => x.key === sel) : null;
+  document.body.classList.toggle('has-inspector', !!j); el.hidden = !j; $('#scrim').hidden = !j;
+  if (!j) { inspKey = null; return; }
+  const top = inspKey === j.key ? $('.insp-body', el)?.scrollTop || 0 : 0;
+  keepFocus(el, () => { el.innerHTML = inspector(j); });
+  $('.insp-body', el).scrollTop = top; inspKey = j.key;
+  if (j.jd?.status === 'ok') loadJd(j);
+}
+async function loadJd(j) {
+  if (jds.get(j.key)?.at === j.jd.fetchedAt) return;
+  let text; try { text = (await api(`/api/jd?key=${j.key}`)).text || ''; } catch (e) { text = e.message; }
+  jds.set(j.key, { at: j.jd.fetchedAt, text });
+  if (sel === j.key && $('#jd')) $('#jd').textContent = text || '(empty)';
+}
+function select(key, reveal, focus) {
+  const was = sel; const inside = $('#inspector').contains(document.activeElement);
+  sel = key;
+  $$('.job.sel').forEach((r) => r.classList.remove('sel'));
+  const row = key && $(`.job[data-row="${key}"]`);
+  if (row) { row.classList.add('sel'); if (reveal) row.scrollIntoView({ block: 'nearest' }); }
+  renderInspector();
+  if (key && focus) $('#inspector').focus({ preventScroll: true });                                  // opened from the keyboard: Tab continues inside it
+  else if (!key && inside) $(`.job[data-row="${was}"]`)?.focus({ preventScroll: true });           // closed from inside: back to its row
+}
+function step(d) {
+  if (!visible.length) return;
+  const i = visible.indexOf(sel);
+  select(visible[i < 0 ? 0 : Math.min(visible.length - 1, Math.max(0, i + d))], true);
+}
+function toggleWant(key) {
+  const j = S.jobs.find((x) => x.key === key); if (!j) return;
+  j.wanted = !j.wanted; render();
+  act({ type: 'shortlist', key, wanted: j.wanted });
+}
+// Hiding is how the list gets triaged, so the inspector moves on to the next posting instead of closing.
+function setHidden(key, hidden) {
+  const j = S.jobs.find((x) => x.key === key); if (!j) return;
+  const i = visible.indexOf(key);
+  j.hidden = hidden;
+  if (hidden && !filters.showHidden && sel === key) sel = visible[i + 1] ?? visible[i - 1] ?? null;
+  render();
+  act({ type: 'shortlist', key, hidden });
+  if (hidden) toast(`Hid the ${j.company} posting`, { action: ['Undo', () => setHidden(key, false)] });
+}
+async function tailor(key, force) {
+  const j = S.jobs.find((x) => x.key === key); if (!j) return;
+  if (!force) return askSlug(j, (slug) => act({ type: 'tailor', idx: j.idx, slug }));
+  const slug = j.application.slug;
+  if (await confirmSheet({ title: `Regenerate the CV for ${j.company}?`, note: `This writes cv/applications/${slug}.tex again from the posting. Anything you edited in that file is replaced.`, ok: 'Regenerate', danger: true })) act({ type: 'tailor', idx: j.idx, slug, force: true });
+}
+
+// ───────────────────────────── applications ─────────────────────────────
 function viewApplications() {
   const apps = S.applications;
   return `
-  <div class="head"><div><h1>Applications</h1><p class="muted">Every CV you generated, and where it stands. Set the interview date here and brian-brennt starts counting down.</p></div></div>
-  ${apps.length ? `<table><thead><tr><th>Company</th><th>Role</th><th>Status</th><th>Interview</th><th>Coverage</th><th>Committed to learn</th><th>CV</th></tr></thead><tbody>
-  ${apps.map((a) => `<tr>
-    <td><span class="title">${esc(a.company)}</span><div class="sub">created ${esc(a.created)}</div></td>
-    <td class="small"><a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a></td>
-    <td><select data-status="${esc(a.slug)}">${S.statuses.map((s) => `<option ${a.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></td>
-    <td><input type="date" data-interview="${esc(a.slug)}" value="${esc(a.interview || '')}"></td>
-    <td>${cov(a.coverage)}</td>
-    <td><div class="chips">${a.committedSkills.map((s) => `<span class="chip ${esc(s.state)} ${s.hasPack ? 'pack' : 'nopack'}">${esc(s.name)}</span>`).join('') || '<span class="faint small">none</span>'}</div></td>
-    <td class="nowrap">${a.file?.hasPdf ? `<a class="btn small" href="/pdf/${esc(a.slug)}.pdf" target="_blank">PDF</a> ` : ''}${a.pdf ? `<a class="btn small" href="/pdf/${esc(a.pdf)}" target="_blank" title="the PDF as it was sent${a.sent ? ` on ${esc(a.sent)}` : ''}">Sent PDF</a> ` : ''}<a class="btn small" href="#cvs/${esc(a.slug)}">Edit</a></td>
-  </tr>`).join('')}</tbody></table>` : '<div class="empty">No applications yet. Go to Jobs, open a posting, and generate a CV.</div>'}`;
+  <header class="head"><div><h1>Applications</h1><p class="lede">Every CV you generated, and where it stands. Set an interview date and brian-brennt starts counting down to it.</p></div></header>
+  ${apps.length ? `<div class="list apps">
+    <div class="list-head apps-head"><span>Company</span><span>Status</span><span>Interview</span><span>Match</span><span>Committed to learn</span><span></span></div>
+    ${apps.map((a) => `<div class="app-row">
+      <div class="app-who"><div class="title">${esc(a.company)}</div><a href="${href(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a><div class="sub">Created ${shortDate(a.created)}${a.sent ? `, sent ${shortDate(a.sent)}` : ''}</div></div>
+      <div><div class="cell-label">Status</div><select class="st st-${esc(a.status)}" id="st-${esc(a.slug)}" data-status="${esc(a.slug)}" aria-label="Status of the ${esc(a.company)} application">${S.statuses.map((s) => `<option value="${esc(s)}"${a.status === s ? ' selected' : ''}>${esc(cap(s))}</option>`).join('')}</select></div>
+      <div class="app-int"><div class="cell-label">Interview</div><input type="date" id="iv-${esc(a.slug)}" data-interview="${esc(a.slug)}" value="${esc(a.interview || '')}" aria-label="Interview date with ${esc(a.company)}">${isDay(a.interview) ? `<span class="sub">${cap(until(a.interview))}</span>` : ''}</div>
+      <div class="app-match"><div class="cell-label">Match</div>${cov(a.coverage)}</div>
+      <div class="app-skills"><div class="cell-label">Committed to learn</div><div class="chips">${a.committedSkills.map(packChip).join('') || '<span class="faint small">Nothing: you have it all</span>'}</div></div>
+      <div class="app-actions">${a.file?.hasPdf ? `<a class="btn small" href="/pdf/${esc(a.slug)}.pdf" target="_blank">PDF</a>` : ''}${a.pdf ? `<a class="btn small" href="/pdf/${esc(a.pdf)}" target="_blank" title="The PDF as it was sent${a.sent ? ` on ${esc(a.sent)}` : ''}">Sent PDF</a>` : ''}<a class="btn small" href="#cvs/${esc(a.slug)}">${I('pencil')}Edit CV</a></div>
+    </div>`).join('')}
+  </div>` : '<div class="card"><div class="empty">No applications yet. Open a posting in Jobs and generate a CV for it.</div></div>'}`;
 }
 
+// ───────────────────────────── CVs ─────────────────────────────
+const cvDirty = (slug) => { const d = docs.get(slug); return !!d && d.draft !== d.text; };
 function viewCvs(arg) {
-  const files = S.files;
-  cvSel = arg && files.some((f) => f.slug === arg) ? arg : (files[0]?.slug || null);
+  const files = S.files; const has = (s) => files.some((f) => f.slug === s);
+  cvSel = has(arg) ? arg : has(cvSel) ? cvSel : (files[0]?.slug || null);
   const f = files.find((x) => x.slug === cvSel);
   return `
-  <div class="head"><div><h1>CVs</h1><p class="muted">One LaTeX file per application. Edit the summary, cut blocks, build, read the PDF.</p></div></div>
-  <div class="cv-layout">
-    <nav class="cv-list">${files.map((x) => `<a href="#cvs/${esc(x.slug)}" class="${x.slug === cvSel ? 'active' : ''}">${esc(x.slug)}<div class="sub">${x.hasPdf ? 'PDF ' + ago(x.pdfUpdated) : 'no PDF yet'}</div></a>`).join('') || '<div class="empty">No application files yet.</div>'}</nav>
-    <div>${f ? `
-      <div class="toolbar"><h2>${esc(f.slug)}.tex</h2><span class="small faint">edited ${ago(f.updated)}</span><span class="spacer"></span>
-        <button class="btn" id="cv-save">Save</button><button class="btn primary" id="cv-build">Save and build</button>${f.hasPdf ? `<a class="btn" href="/pdf/${esc(f.slug)}.pdf" target="_blank">Open PDF</a>` : ''}</div>
-      <div class="grid-2" style="grid-template-columns: 1fr 1fr">
-        <textarea id="cv-tex" spellcheck="false">Loading…</textarea>
-        ${f.hasPdf ? `<iframe class="pdf" id="cv-pdf" src="/pdf/${esc(f.slug)}.pdf#toolbar=0&view=FitH" title="PDF"></iframe>` : '<div class="empty">No PDF yet. Save and build.</div>'}
-      </div>` : ''}</div>
+  <header class="head"><div><h1>CVs</h1><p class="lede">One LaTeX file per application. Edit the summary, cut blocks, build, read the PDF.</p></div></header>
+  ${files.length ? `<nav class="doc-tabs" aria-label="Application files">${files.map((x) => `<a href="#cvs/${esc(x.slug)}" class="doc-tab${x.slug === cvSel ? ' active' : ''}" data-doc="${esc(x.slug)}" title="${x.hasPdf ? `PDF built ${ago(x.pdfUpdated)}` : 'No PDF yet'}"><span class="dot${cvDirty(x.slug) ? ' dirty' : x.hasPdf ? ' pdf' : ''}"></span>${esc(x.slug)}</a>`).join('')}</nav>` : '<div class="card"><div class="empty">No application files yet. Generate a CV from a posting in Jobs.</div></div>'}
+  ${f ? `<section class="cv">
+    <div class="cv-bar">
+      <div class="cv-id"><span class="cv-name">${esc(f.slug)}.tex</span><span class="cv-state" id="cv-state"></span></div>
+      <div class="seg cv-panes" role="group" aria-label="Pane">${[['editor', 'Editor'], ['pdf', 'PDF']].map(([p, l]) => `<button class="${cvPane === p ? 'active' : ''}" data-act="cv-pane" data-pane="${p}">${l}</button>`).join('')}</div>
+      <button class="btn" id="cv-save" data-act="cv-save" title="Ctrl or ⌘ S">Save</button>
+      <button class="btn primary" data-act="cv-build" title="Ctrl or ⌘ Enter">Save and build</button>
+      ${f.hasPdf ? `<a class="btn icon" href="/pdf/${esc(f.slug)}.pdf" target="_blank" aria-label="Open the PDF in a new tab" title="Open the PDF in a new tab">${I('external')}</a>` : ''}
+    </div>
+    <div class="cv-split" data-pane="${cvPane}">
+      <textarea id="cv-tex" data-doc="${esc(f.slug)}" spellcheck="false" autocapitalize="off" aria-label="LaTeX source of ${esc(f.slug)}" disabled></textarea>
+      <div class="cv-out">${f.hasPdf ? `<iframe src="/pdf/${esc(f.slug)}.pdf?v=${encodeURIComponent(f.pdfUpdated || '')}#toolbar=0&view=FitH" title="PDF of ${esc(f.slug)}"></iframe>` : '<div class="empty">No PDF yet. Save and build to make one.</div>'}</div>
+    </div>
+  </section>` : ''}`;
+}
+// The textarea is filled from the session's copy, not from markup: what was typed outlives a redraw.
+function fillCv() {
+  const ta = $('#cv-tex'); const d = docs.get(cvSel); if (!ta) return;
+  if (d) { ta.value = d.draft; ta.disabled = false; } else ta.placeholder = 'Loading';
+  cvMark();
+  const strip = $('.doc-tabs'); const on = $('.doc-tab.active');   // a redraw scrolls the strip back; bring the open file into view
+  if (strip && on) strip.scrollLeft += on.getBoundingClientRect().left - strip.getBoundingClientRect().left - (strip.clientWidth - on.offsetWidth) / 2;
+}
+function cvMark() {
+  const f = S.files.find((x) => x.slug === cvSel); const d = docs.get(cvSel); const st = $('#cv-state'); if (!f || !st) return;
+  const dirty = cvDirty(cvSel);
+  st.textContent = dirty ? 'Unsaved changes' : d?.saved ? `Saved ${ago(d.saved)}` : `Edited ${ago(f.updated)}`;
+  st.classList.toggle('dirty', dirty);
+  $('#cv-save').disabled = !dirty;
+  const dot = $(`.doc-tab[data-doc="${cvSel}"] .dot`); if (dot) dot.className = `dot${dirty ? ' dirty' : f.hasPdf ? ' pdf' : ''}`;
+}
+async function loadCv() {
+  const slug = cvSel; const f = S.files.find((x) => x.slug === slug); const d = docs.get(slug);
+  if (!f || (d && (d.mtime === f.updated || d.draft !== d.text))) return;   // read already, or being edited: the typed text wins until it is saved
+  try {
+    const r = await api(`/api/tex?slug=${encodeURIComponent(slug)}`);
+    docs.set(slug, { text: r.text, draft: r.text, mtime: f.updated, saved: d?.saved });
+    const ta = $('#cv-tex');
+    if (ta && cvSel === slug) { if (!d || ta.value !== r.text) ta.value = r.text; ta.disabled = false; cvMark(); }
+  } catch (e) { toast(e.message, { error: true }); const ta = $('#cv-tex'); if (ta && cvSel === slug) ta.placeholder = 'Could not read this file. Select it again to retry.'; }
+}
+async function cvSave() {
+  const slug = cvSel; const d = docs.get(slug); if (!d) return false;
+  const body = d.draft;
+  await api(`/api/tex?slug=${encodeURIComponent(slug)}`, { method: 'PUT', headers: { 'content-type': 'text/plain' }, body });
+  d.text = body; d.saved = new Date().toISOString(); cvMark();
+  return true;
+}
+async function cvBuild() { try { if (!docs.get(cvSel)) return toast('This file has not loaded yet'); if (!cvDirty(cvSel) || await cvSave()) await act({ type: 'build', slug: cvSel }); } catch (e) { toast(e.message, { error: true }); } }
+
+// ───────────────────────────── learning ─────────────────────────────
+function viewLearning() {
+  const open = S.applications.filter((a) => isOpen(a) && a.committedSkills.length);
+  const cloud = S.mode === 'cloud';
+  const most = Math.max(1, ...S.backlog.map((b) => b.postings));
+  return `
+  <header class="head"><div><h1>Learning</h1><p class="lede">Commitments first, the market second. Each row is a brian-brennt tier, or one waiting to be written.</p></div></header>
+  ${cloud ? `<div class="note-bar">${I('book')}<span>Packs are written on the PC with <code>/learn &lt;id&gt;</code>, committed and pushed; the game redeploys with them.</span></div>` : ''}
+  <div class="stack">
+  <section class="card"><div class="card-head"><h2>Committed on CVs</h2>${open.length ? `<span class="aside">${plural(open.reduce((n, a) => n + a.committedSkills.length, 0), 'skill')}</span>` : ''}</div>
+    ${open.map((a) => `<div class="group"><div class="group-head"><span class="title">${esc(a.company)}</span><span class="sub">${esc(a.title)}</span><span class="sub when">${a.interview ? `Interview ${until(a.interview)}` : 'No interview date'}</span></div>
+      <ul class="rows">${a.committedSkills.map((s) => `<li><span class="chip ${esc(s.state)}">${esc(nm(s.name))}</span><span class="spacer"></span>${lesson(s.id, s.hasPack)}</li>`).join('')}</ul></div>`).join('') || '<div class="empty">No commitments yet. They appear when a CV lists a skill you do not have.</div>'}
+  </section>
+  ${S.pendingPacks.length ? `<section class="card"><div class="card-head"><h2>Packs waiting to be written</h2><span class="aside">in Int-Prep/brian-brennt/content</span></div>
+    <ul class="rows">${S.pendingPacks.map((id) => `<li><span class="grow clip"><span class="title">${esc(skillName(id))}</span> <code class="faint">gap-${esc(id)}.json</code></span><button class="cmd" data-act="copy" data-copy="/learn ${esc(id)}" title="Copy the command"><code>/learn ${esc(id)}</code>${I('copy')}</button>${cloud ? '' : `<button class="btn small" data-act="register" data-id="${esc(id)}" title="Validates content/gap-${esc(id)}.json and adds it to the game">Register</button>`}</li>`).join('')}</ul></section>` : ''}
+  <section class="card"><div class="card-head"><h2>What the market wants</h2><span class="aside">${S.gapsGeneratedAt ? `gap analysis ${ago(S.gapsGeneratedAt)}` : ''}</span></div>
+    ${S.backlog.length ? `<ul class="rows market">${S.backlog.map((b) => `<li><span class="clip"><span class="title">${esc(nm(b.name))}</span></span><span class="st">${statusPill(b.state)}</span><span class="track ${esc(b.state)}"><i style="width:${Math.round((b.postings / most) * 100)}%"></i></span><span class="count num" title="${plural(b.postings, 'posting')}">${b.postings}</span><span class="ex clip">${b.examples.map((e, i, all) => `<a href="${href(e.url)}" target="_blank" rel="noopener noreferrer" title="${esc(e.title)}, ${esc(e.company)}">${esc(all.some((o, n) => n !== i && o.company === e.company) ? e.title : e.company)}</a>`).join(', ')}</span><span class="act">${lesson(b.id, !!b.tier)}</span></li>`).join('')}</ul>` : '<div class="empty">Scan the boards first.</div>'}
+  </section>
   </div>`;
 }
-async function loadCv(arg) {
-  if (!cvSel) return;
-  try { const r = await api(`/api/tex?slug=${encodeURIComponent(cvSel)}`); const ta = $('#cv-tex'); if (ta) ta.value = r.text; } catch (e) { toast(e.message); }
-  const save = async () => { await api(`/api/tex?slug=${encodeURIComponent(cvSel)}`, { method: 'PUT', headers: { 'content-type': 'text/plain' }, body: $('#cv-tex').value }); toast('Saved'); };
-  $('#cv-save')?.addEventListener('click', () => save().catch((e) => toast(e.message)));
-  $('#cv-build')?.addEventListener('click', async () => { try { await save(); await act({ type: 'build', slug: cvSel }); } catch (e) { toast(e.message); } });
-}
 
-function viewLearning() {
-  const open = S.applications.filter((a) => !['rejected', 'withdrawn', 'offer'].includes(a.status));
-  return `
-  <div class="head"><div><h1>Learning</h1><p class="muted">Commitments first, the market second. Each row is a brian-brennt tier, or one waiting to be written.</p></div></div>
-  <section class="block"><div class="block-head"><h2>Committed on CVs</h2></div>
-    ${open.some((a) => a.committedSkills.length) ? `<table><thead><tr><th>Application</th><th>Interview</th><th>Skills</th></tr></thead><tbody>${open.filter((a) => a.committedSkills.length).map((a) => `<tr><td>${esc(a.company)}<div class="sub">${esc(a.title)}</div></td><td class="nowrap">${a.interview ? esc(a.interview) : '<span class="faint">no date</span>'}</td><td><div class="chips">${a.committedSkills.map((s) => `<span class="chip ${esc(s.state)} ${s.hasPack ? 'pack' : 'nopack'}">${esc(s.name)}</span>${!s.hasPack && !s.pending ? `<button class="btn small" data-learn="${esc(s.id)}">Start a lesson</button>` : ''}${s.pending ? `<button class="btn small" data-register="${esc(s.id)}" title="Validates content/gap-${esc(s.id)}.json and adds it to the game">Register pack</button>` : ''}`).join('')}</div></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No commitments yet.</div>'}
-  </section>
-  ${S.pendingPacks.length ? `<section class="block"><div class="block-head"><h2>Packs waiting to be written</h2><span class="small muted">in Int-Prep/brian-brennt/content</span></div><div class="chips">${S.pendingPacks.map((id) => `<span class="chip learning">gap-${esc(id)}.json</span> <span class="small muted">write it with <code>/learn ${esc(id)}</code>, then</span> <button class="btn small" data-register="${esc(id)}">Register</button>`).join('')}</div></section>` : ''}
-  <section class="block"><div class="block-head"><h2>What the market wants</h2><span class="small muted">${S.gapsGeneratedAt ? 'gap analysis ' + ago(S.gapsGeneratedAt) : ''}</span></div>
-    ${S.backlog.length ? `<table><thead><tr><th>Skill</th><th>State</th><th class="r">Postings</th><th>Example postings</th><th>Lesson</th></tr></thead><tbody>${S.backlog.map((b) => `<tr><td>${esc(b.name)}<div class="sub">${esc(b.id)}</div></td><td>${statusPill(b.state)}</td><td class="r num">${b.postings}</td><td class="small">${b.examples.map((e) => `<a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${esc(e.company)}</a>`).join(', ')}</td><td>${b.tier ? '<span class="small">in brian-brennt</span>' : S.pendingPacks.includes(b.id) ? `<button class="btn small" data-register="${esc(b.id)}">Register pack</button>` : `<button class="btn small" data-learn="${esc(b.id)}">Start a lesson</button>`}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Run a scan first.</div>'}
-  </section>`;
-}
-
+// ───────────────────────────── skills ─────────────────────────────
 function viewSkills() {
-  const by = (st) => S.skills.filter((s) => s.state === st);
-  const col = (title, arr, note) => `<section class="block"><div class="block-head"><h2>${title}</h2><span class="small muted num">${arr.length}</span></div><p class="small muted" style="margin-bottom:8px">${note}</p>
-    <table><tbody>${arr.map((s) => `<tr><td><span class="chip ${esc(s.state)}">${esc(s.name)}</span><div class="sub">${esc(s.category)}${s.tier ? ' · tier ' + esc(s.tier) : ''}</div></td><td class="small">${s.state === 'have' ? (s.proven ? esc(s.evidence.join(', ')) : `<span style="color:var(--gap)">no evidence — not on the shared CV block</span>${s.confirm ? `<div class="sub">${esc(s.confirm)}</div>` : ''}`) : s.hasPack ? 'in brian-brennt' : s.pending ? 'pack to write' : '<span class="faint">no lesson</span>'}</td></tr>`).join('')}</tbody></table></section>`;
+  const q = skillQ.trim().toLowerCase();
+  const hit = (s) => !q || `${nm(s.name)} ${s.id} ${s.category}`.toLowerCase().includes(q);
+  const proof = (e) => { const s = String(e); return /^https?:\/\//i.test(s) ? `<a href="${esc(s)}" target="_blank" rel="noopener noreferrer" title="${esc(s)}">${esc(s.replace(/\/+$/, '').split('/').pop())}</a>` : `<span title="${esc(s)}">${esc(s.split('/').pop().replace(/\.tex$/, ''))}</span>`; };
+  const right = (s) => (s.state === 'have'
+    ? (s.proven ? `<span class="proof">${s.evidence.map(proof).join(', ')}</span>` : `<span class="proof bad">No evidence, so not on the shared CV${s.confirm ? `<span class="sub">${esc(s.confirm)}</span>` : ''}</span>`)
+    : `<span class="proof plain">${s.hasPack ? 'In brian-brennt' : s.pending ? 'Pack to write' : '<span class="faint">No lesson</span>'}</span>`);
+  const col = (st, title, note) => {
+    const all = S.skills.filter((s) => s.state === st); const arr = all.filter(hit); const cats = [...new Set(arr.map((s) => s.category))];
+    return `<section class="card"><div class="card-head"><h2>${title}</h2><span class="aside num">${q ? `${arr.length} of ${all.length}` : all.length}</span></div><p class="card-note">${note}</p>
+      ${cats.map((c) => `<h3 class="cat">${esc(label(c))}</h3><ul class="rows">${arr.filter((s) => s.category === c).map((s) => `<li class="skill"><span><span class="skill-name">${esc(nm(s.name))}</span>${s.tier ? `<span class="sub">tier ${esc(s.tier)}</span>` : ''}</span>${right(s)}</li>`).join('')}</ul>`).join('') || '<p class="faint small">Nothing here matches.</p>'}</section>`;
+  };
   return `
-  <div class="head"><div><h1>Skills</h1><p class="muted">The states behind every CV. Change them in profile/skills.yml or through promote.mjs; this page shows, it does not edit.</p></div></div>
-  <div class="grid-3">
-    ${col('Have', by('have'), 'On the shared CV block when evidenced.')}
-    ${col('Learning', by('learning'), 'Committed on a CV or being drilled. Promote with evidence and a beaten hearing.')}
-    ${col('Not yet', by('not-yet'), 'Known to the matcher, so postings asking for these show up as gaps.')}
+  <header class="head"><div><h1>Skills</h1><p class="lede">The states behind every CV. They change in profile/skills.yml or through promote.mjs; this page shows, it does not edit.</p></div>
+    <label class="search">${I('search')}<input type="search" id="skill-q" placeholder="Filter skills" value="${esc(skillQ)}" aria-label="Filter skills"></label></header>
+  <div class="skill-cols">
+    ${col('have', 'Have', 'On the shared CV block when evidenced.')}
+    ${col('learning', 'Learning', 'Committed on a CV or being drilled. Promote with evidence and a beaten hearing.')}
+    ${col('not-yet', 'Not yet', 'Known to the matcher, so postings asking for these show up as gaps.')}
   </div>`;
 }
 
 // ───────────────────────────── events ─────────────────────────────
-function bind(root) {
-  root.querySelectorAll('[data-go]').forEach((el) => el.addEventListener('click', () => { location.hash = el.dataset.go; }));
-  root.querySelectorAll('tr.row').forEach((tr) => tr.addEventListener('click', (e) => { if (e.target.closest('a')) return; openRow = openRow === tr.dataset.row ? null : tr.dataset.row; render(); if (openRow) loadJd(openRow); }));
-  root.querySelectorAll('[data-want]').forEach((b) => b.addEventListener('click', () => act({ type: 'shortlist', key: b.dataset.want, wanted: b.dataset.val === '1' })));
-  root.querySelectorAll('[data-hide]').forEach((b) => b.addEventListener('click', () => act({ type: 'shortlist', key: b.dataset.hide, hidden: b.dataset.val === '1' })));
-  root.querySelectorAll('[data-note]').forEach((i) => i.addEventListener('change', () => act({ type: 'shortlist', key: i.dataset.note, note: i.value })));
-  root.querySelectorAll('[data-fetch]').forEach((b) => b.addEventListener('click', () => act({ type: 'fetch', idx: Number(b.dataset.fetch) })));
-  root.querySelectorAll('[data-tailor]').forEach((b) => b.addEventListener('click', () => { const j = S.jobs.find((x) => x.key === b.dataset.tailor); if (!j) return; if (b.dataset.force) return act({ type: 'tailor', idx: j.idx, slug: j.application.slug, force: true }); askSlug(j, (slug) => act({ type: 'tailor', idx: j.idx, slug })); }));
-  root.querySelectorAll('[data-learn]').forEach((b) => b.addEventListener('click', () => act({ type: 'learn', id: b.dataset.learn })));
-  root.querySelectorAll('[data-register]').forEach((b) => b.addEventListener('click', () => act({ type: 'register', id: b.dataset.register })));
-  root.querySelectorAll('[data-status]').forEach((s) => s.addEventListener('change', () => act({ type: 'track', slug: s.dataset.status, status: s.value })));
-  root.querySelectorAll('[data-interview]').forEach((i) => i.addEventListener('change', () => act({ type: 'track', slug: i.dataset.interview, interview: i.value || null })));
-  const f = (id, ev, fn) => { const el = root.querySelector(id); if (el) el.addEventListener(ev, fn); };
-  f('#add-posting', 'click', askPosting);
-  f('#f-q', 'input', (e) => { filters.q = e.target.value; renderKeepFocus('#f-q'); });
-  f('#f-source', 'change', (e) => { filters.source = e.target.value; render(); });
-  f('#f-new', 'click', () => { filters.onlyNew = !filters.onlyNew; render(); });
-  f('#f-cov', 'change', (e) => { filters.minCov = Number(e.target.value) || 0; render(); });
-  f('#f-sort', 'change', (e) => { filters.sort = e.target.value; render(); });
-  f('#f-wanted', 'click', () => { filters.onlyWanted = !filters.onlyWanted; render(); });
-  f('#f-needjd', 'click', () => { filters.needJd = !filters.needJd; render(); });
-  f('#f-hidden', 'click', () => { filters.showHidden = !filters.showHidden; render(); });
+const ACTS = {
+  scan: () => act({ type: 'scan', since: 3 }),
+  go: (d) => { if (d.scope) filters = { ...filters, q: '', source: '', minCov: 0, scope: d.scope }; if (location.hash === d.go) render(); else location.hash = d.go; },
+  want: (d) => toggleWant(d.key),
+  hide: (d) => setHidden(d.key, d.val === '1'),
+  fetch: (d) => act({ type: 'fetch', idx: Number(d.idx) }),
+  tailor: (d) => tailor(d.key, !!d.force),
+  learn: (d) => act({ type: 'learn', id: d.id }),
+  register: (d) => act({ type: 'register', id: d.id }),
+  step: (d) => step(Number(d.step)),
+  'close-insp': () => select(null),
+  'add-posting': () => askPosting(),
+  scope: (d) => { filters.scope = d.scope; render(); },
+  'toggle-hidden': () => { filters.showHidden = !filters.showHidden; render(); },
+  'clear-filters': () => { filters = { ...filters, q: '', source: '', minCov: 0, scope: 'all' }; render(); },
+  theme: (d) => setTheme(d.theme),
+  copy: (d) => copy(d.copy),
+  'cv-save': () => cvDirty(cvSel) && cvSave().then((ok) => ok && toast('Saved')).catch((e) => toast(e.message, { error: true })),
+  'cv-build': () => cvBuild(),
+  'cv-pane': (d) => { cvPane = d.pane; $('.cv-split').dataset.pane = cvPane; $$('.cv-panes button').forEach((b) => b.classList.toggle('active', b.dataset.pane === cvPane)); },
+  'run-toggle': () => { const l = $('#runlog'); l.hidden = !l.hidden; $('#run-toggle').textContent = l.hidden ? 'Show log' : 'Hide log'; if (!l.hidden) l.scrollTop = 1e9; },
+  'run-close': () => { $('#runbar').hidden = true; },
+};
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-act]');
+  if (t) { if (!t.disabled) ACTS[t.dataset.act]?.(t.dataset); return; }
+  if (e.target === $('#modal')) { if (modalFree && downOnBackdrop) closeModal(); return; }   // a text selection dragged out of the sheet is not a dismissal
+  if (e.target.closest('a, button, input, select, textarea, label')) return;
+  const row = e.target.closest('.job'); if (row) select(sel === row.dataset.row ? null : row.dataset.row);
+});
+let downOnBackdrop = false;
+document.addEventListener('pointerdown', (e) => { downOnBackdrop = e.target === $('#modal'); });
+// A date field reports a change at every keystroke that leaves it valid (year 0002 on the way to 2026), so an
+// interview date is sent once the field has been quiet for a moment or is left, and only when the year is sane.
+function commitDate(t) {
+  clearTimeout(dateTimer);
+  const v = t.value; if (v === t.defaultValue) return;
+  if (v && !(v >= '2000-01-01' && v <= '2100-12-31')) { if (document.activeElement !== t) t.value = t.defaultValue; return; }
+  t.defaultValue = v; act({ type: 'track', slug: t.dataset.interview, interview: v || null });
 }
-function renderKeepFocus(sel) { const el = $(sel); const pos = el.selectionStart; render(); const n = $(sel); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }
-async function loadJd(key) {
-  const box = $(`#jd-${key}`); if (!box) return;
-  const j = S.jobs.find((x) => x.key === key); if (j?.jd?.status !== 'ok') return;
-  try { const r = await api(`/api/jd?key=${key}`); box.textContent = r.text || '(empty)'; } catch (e) { box.textContent = e.message; }
-}
-$('#btn-scan').addEventListener('click', () => act({ type: 'scan', since: 3 }));
+document.addEventListener('focusout', (e) => { if (e.target.dataset?.interview) commitDate(e.target); });
+document.addEventListener('change', (e) => {
+  const t = e.target; const d = t.dataset;
+  if (d.status) act({ type: 'track', slug: d.status, status: t.value });
+  else if (d.interview) { clearTimeout(dateTimer); dateTimer = setTimeout(() => commitDate(t), 900); }
+  else if (d.note) act({ type: 'shortlist', key: d.note, note: t.value });
+  else if (t.id === 'f-source') { filters.source = t.value; render(); }
+  else if (t.id === 'f-cov') { filters.minCov = Number(t.value) || 0; render(); }
+  else if (t.id === 'f-sort') { filters.sort = t.value; render(); }
+});
+document.addEventListener('search', (e) => { if (e.target.id === 'f-q' && filters.q !== e.target.value) { filters.q = e.target.value; render(); } }, true);
+document.addEventListener('input', (e) => {
+  const t = e.target;
+  if (t.id === 'f-q') { filters.q = t.value; render(); }
+  else if (t.id === 'skill-q') { skillQ = t.value; render(); }
+  else if (t.id === 'cv-tex') { const d = docs.get(cvSel); if (d) { d.draft = t.value; cvMark(); } }
+});
+document.addEventListener('keydown', (e) => {
+  const tab = route()[0]; const mod = e.metaKey || e.ctrlKey; const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+  if (e.key === 'Escape') {
+    if (!$('#modal').hidden) { if (modalFree) closeModal(); }
+    else if (/^(f-q|skill-q)$/.test(e.target.id) && e.target.value) { e.preventDefault(); if (e.target.id === 'f-q') filters.q = ''; else skillQ = ''; e.target.value = ''; render(); }   // first Esc clears, the next leaves the field
+    else if (typing) e.target.blur(); else if (sel && tab === 'jobs') select(null);
+    return;
+  }
+  if (e.key === 'Enter' && e.target.dataset?.interview) { commitDate(e.target); return; }
+  if (tab === 'cvs' && mod && e.key.toLowerCase() === 's') { e.preventDefault(); ACTS['cv-save'](); return; }
+  if (tab === 'cvs' && mod && e.key === 'Enter') { e.preventDefault(); cvBuild(); return; }
+  if (mod || e.altKey || typing || !$('#modal').hidden || tab !== 'jobs') return;
+  if (e.key === 'Enter' && e.target.classList.contains('job')) select(e.target.dataset.row, false, true);
+  else if (e.key === '/') { e.preventDefault(); if (sel && getComputedStyle($('#scrim')).display !== 'none') select(null); $('#f-q')?.focus(); }   // a posting over a scrim is closed first: the list behind it is about to change
+  else if (e.key === 'j' || (e.key === 'ArrowDown' && sel)) { e.preventDefault(); step(1); }
+  else if (e.key === 'k' || (e.key === 'ArrowUp' && sel)) { e.preventDefault(); step(-1); }
+  else if (e.key === 's' && sel) toggleWant(sel);
+});
 window.addEventListener('hashchange', render);
-load().then(() => { if (S.running && !S.running.done) watchRun(); }).catch((e) => { $('#view').innerHTML = `<div class="empty">Could not load: ${esc(e.message)}</div>`; });
+window.addEventListener('beforeunload', (e) => { if ([...docs.keys()].some(cvDirty)) e.preventDefault(); });
+$('#run-close').innerHTML = I('x');
+load().then(() => { if (S.running && !S.running.done) watchRun(); }).catch((e) => { $('#view').innerHTML = `<div class="card"><div class="empty">The desk could not load: ${esc(e.message)}</div></div>`; });
 })();

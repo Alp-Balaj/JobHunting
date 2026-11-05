@@ -57,7 +57,7 @@ Live today: desk at https://vesa.up.railway.app, game at https://brian-brennt.up
 
 `railway up -s desk` or `-s web` from the root deploys the working tree without a push.
 
-Which commit the desk runs: the footer of every page, `curl $DESK_URL/api/version`, or `node sync.mjs status`, which compares it with the checkout here.
+Which commit the desk runs: the bottom of the sidebar (on a phone, the foot of every page), `curl $DESK_URL/api/version`, or `node sync.mjs status`, which compares it with the checkout here.
 
 ## Keep it on the PC instead
 
