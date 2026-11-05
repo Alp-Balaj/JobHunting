@@ -282,5 +282,66 @@ await test('fetch-jd row selection matches jobs.md numbering (1-based) and --sin
   assert.equal(urlKey('https://x.y/z').length, 16);
 });
 
+console.log('\n▸ postings added by hand (lib/manual.mjs, lib/render.mjs)');
+const { mergeManual, upsertManual, removeManual, manualKey } = await import('./lib/manual.mjs');
+const { renderMarkdown } = await import('./lib/render.mjs');
+
+await test('manual: a hand-added posting is a row of its own; when a board lists the same opening it absorbs that row', () => {
+  const board = { title: 'Backend Developer (m/w/d)', company: 'Acme GmbH', location: 'Remote', url: 'https://boards.example/acme/1', source: 'remotive', postedAt: 5, salary: null, description: 'the body the feed shipped' };
+  const seen = new Map([['boards.example/acme/1', board]]);
+  const byTitle = new Map([[titleKey(board, 'Remotive'), 'boards.example/acme/1']]);
+  const r = mergeManual(seen, byTitle, [
+    { title: 'C# Developer', company: 'Vexcash AG', location: 'Remote', url: 'https://join.com/companies/vexcash/1?utm_source=x' },
+    { title: 'Backend Developer', company: 'Acme', url: 'https://acme.example/careers/backend' },
+    { title: 'Backend Developer', company: 'Acme', url: 'https://acme.example/careers/backend-again' },
+  ]);
+  assert.deepEqual(r, { kept: 2, merged: 1, absorbed: ['boards.example/acme/1'] });
+  assert.deepEqual([...seen.keys()].sort(), ['acme.example/careers/backend', 'join.com/companies/vexcash/1'], 'one row per opening, under the hand-added link');
+  const own = seen.get('join.com/companies/vexcash/1');
+  assert.equal(own.source, 'manual');
+  assert.equal(own.postedAt, null);
+  const merged = seen.get('acme.example/careers/backend');
+  assert.equal(merged.url, 'https://acme.example/careers/backend');
+  assert.deepEqual(merged.alsoAt, [{ url: 'https://boards.example/acme/1', source: 'remotive' }]);
+  assert.equal(merged.description, 'the body the feed shipped');
+  assert.equal(merged.postedAt, 5);
+});
+
+await test('manual: the same URL replaces its entry and keeps when it was added; remove takes it out', () => {
+  let list = upsertManual([], { title: 'A', company: 'X', url: 'https://x.example/job/1', addedAt: '2026-11-01T00:00:00.000Z' });
+  list = upsertManual(list, { title: 'A (m/f/d)', company: 'X', url: 'https://x.example/job/1/?ref=mail', addedAt: '2026-11-05T00:00:00.000Z' });
+  assert.equal(list.length, 1);
+  assert.equal(list[0].title, 'A (m/f/d)');
+  assert.equal(list[0].addedAt, '2026-11-01T00:00:00.000Z');
+  assert.equal(manualKey(list[0]), 'x.example/job/1');
+  assert.deepEqual(removeManual(list, 'https://x.example/job/1'), []);
+});
+
+await test('render: jobs.md comes out of the jobs.json document, numbered like its rows', () => {
+  const scannedAt = '2026-11-05T05:00:00.000Z'; const t = Date.parse(scannedAt);
+  const md = renderMarkdown({
+    scannedAt,
+    summary: { newToday: 1, carried: 1, retainDays: 7, raw: 9, dropped: 6, merged: 0, seededDescriptions: 1, sources: 2 },
+    stats: [{ name: 'Remotive', status: 'ok', count: 2, raw: 9, dropped: { title: 6 } }, { name: 'Added by hand', status: 'ok', count: 1, raw: 1, dropped: {} }],
+    jobs: [
+      { title: 'A | B', company: 'X', location: '', url: 'https://x/1', source: 'remotive', postedAt: t, firstSeen: t, lastSeen: t, seenToday: true },
+      { title: 'Old', company: 'Y', location: 'Remote', url: 'https://y/2', source: 'remotive', postedAt: null, firstSeen: t - 3 * 86400000, lastSeen: t - 86400000, seenToday: false },
+      { title: 'By hand', company: 'Z', location: 'Remote', url: 'https://z/3', source: 'manual', postedAt: null, firstSeen: t + 3600000, lastSeen: t + 3600000, seenToday: true },
+    ],
+  });
+  assert.match(md, /3 unique postings from 2\/2 sources: 1 new today, 1 carried/);
+  assert.match(md, /\| 1 \| \[A \\\| B\]\(https:\/\/x\/1\) \| X \| — \| 2026-11-05 \| \*\*new\*\* \|/);
+  assert.match(md, /\| 2 \| .* \| gone since 2026-11-04 \|/);
+  assert.match(md, /\| 3 \| \[By hand\]\(https:\/\/z\/3\) \| Z \| Remote \| — \| 2026-11-05 \| — \| manual \|/);
+  assert.match(md, /\| Remotive \| ok \| 2 \| 9 \| title 6 \|/);
+});
+
+await test('fetch-jd reports what a JobPosting states about itself, for add-job.mjs', () => {
+  const ld = JSON.stringify({ '@type': 'JobPosting', title: 'Developer C# / .NET', hiringOrganization: { name: 'Vexcash AG' }, jobLocation: { address: { addressLocality: 'Berlin' } }, description: '<p>' + 'You will maintain .NET services. '.repeat(12) + '</p>' });
+  const r = extractJobText(`<html><head><title>Job | JOIN</title><script type="application/ld+json">${ld}</script></head><body></body></html>`);
+  assert.deepEqual(r.posting, { title: 'Developer C# / .NET', company: 'Vexcash AG', location: 'Berlin' });
+  assert.equal(extractJobText('<html><body><main>' + 'plain page. '.repeat(60) + '</main></body></html>').posting, undefined);
+});
+
 console.log(`\n${fail.length ? '✖' : '▸'} ${pass} passed, ${fail.length} failed\n`);
 process.exit(fail.length ? 1 : 0);

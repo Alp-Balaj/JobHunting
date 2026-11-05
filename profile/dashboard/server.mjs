@@ -6,19 +6,19 @@
  *   PORT=4100 HOST=0.0.0.0 PASSPHRASE=... node dashboard/server.mjs   # when exposed beyond localhost
  *
  * Reads: jobscan/data (jobs.json, jd/), profile (skills, applications, out/gaps.json), cv (applications/, out/).
- * Runs, one at a time: scan, fetch-jd, gaps, tailor, track, learn, build.sh. Every parameter that reaches a
+ * Runs, one at a time: scan, fetch-jd, add-job, gaps, tailor, track, learn, build.sh. Every parameter that reaches a
  * command line is validated against a strict shape first; posting text is never passed to a shell.
  * No dependencies beyond js-yaml, which this repo already has.
  */
 import http from 'node:http';
 import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdirSync } from 'node:fs';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import * as yaml from 'js-yaml';
 import { ROOT, OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, urlKey, hasEvidence, slugify } from '../lib/common.mjs';
-import { loadApplications, saveApplications, pushTargets, STATUSES } from '../lib/applications.mjs';
+import { loadApplications, saveApplications, pushTargets, freezePdf, STATUSES } from '../lib/applications.mjs';
 import { hasPack, packPath, readManifest } from '../lib/packs.mjs';
 import { bundle, unbundle } from '../lib/state.mjs';
 
@@ -36,6 +36,13 @@ if (HOST !== '127.0.0.1' && HOST !== 'localhost' && !PASSPHRASE) {
   process.exit(1);
 }
 
+// Which commit is running: Railway sets RAILWAY_GIT_COMMIT_SHA in the container, a checkout on the PC asks git.
+const VERSION = (() => {
+  let commit = process.env.RAILWAY_GIT_COMMIT_SHA || '';
+  if (!commit) { try { commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { /* not a checkout */ } }
+  return { commit: commit || null, short: commit ? commit.slice(0, 7) : null, startedAt: new Date().toISOString(), mode: DESK_MODE };
+})();
+
 const pipeline = loadPipeline();
 const P = { jobscan: repoPath(pipeline, 'jobscan'), cv: repoPath(pipeline, 'cv'), intprep: repoPath(pipeline, 'intprep') };
 
@@ -47,7 +54,9 @@ const readJson = (f, fallback) => { try { return JSON.parse(readFileSync(f, 'utf
 const SLUG = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const SKILL_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const readBody = (req, max = 2e6) => new Promise((resolve, reject) => { let b = ''; req.on('data', (c) => { b += c; if (b.length > max) { reject(new Error('body too large')); req.destroy(); } }); req.on('end', () => resolve(b)); req.on('error', reject); });
+// Chunks are joined as bytes and decoded once: decoding each chunk on its own turns a multi-byte
+// character that straddles a chunk boundary into U+FFFD. `max` is bytes.
+const readBody = (req, max = 2e6) => new Promise((resolve, reject) => { const chunks = []; let n = 0; req.on('data', (c) => { n += c.length; if (n > max) { reject(new Error('body too large')); req.destroy(); return; } chunks.push(c); }); req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8'))); req.on('error', reject); });
 
 function shortlist() { return readJson(SHORTLIST_FILE, {}); }
 function saveShortlist(s) { writeFileSync(SHORTLIST_FILE, JSON.stringify(s, null, 2) + '\n'); }
@@ -63,6 +72,7 @@ function run(label, steps) {
       job.log.push(`$ ${s.show}`);
       const ok = await new Promise((resolve) => {
         const child = spawn(s.cmd, s.args, { cwd: s.cwd, shell: false, env: { ...process.env, FORCE_COLOR: '0' } });
+        if (s.stdin !== undefined) child.stdin.end(s.stdin);
         child.stdout.on('data', (d) => job.log.push(String(d).replace(/\s+$/, '')));
         child.stderr.on('data', (d) => job.log.push(String(d).replace(/\s+$/, '')));
         child.on('error', (e) => { job.log.push(`error: ${e.message}`); resolve(false); });
@@ -137,7 +147,7 @@ function state() {
     jobs, applications, files,
     backlog: gaps.backlog || [],
     skills: skills.map((s) => ({ id: s.id, name: s.name, category: s.category, state: s.state, evidence: s.evidence, tier: s.tier ?? null, confirm: s.confirm ?? null, proven: hasEvidence(s), hasPack: hasPack(pipeline, s), pending: pendingPacks.includes(s.id) })),
-    pendingPacks, statuses: STATUSES, mode: DESK_MODE,
+    pendingPacks, statuses: STATUSES, mode: DESK_MODE, version: VERSION,
     running: running ? { id: running.id, label: running.label, done: running.done, ok: running.ok } : null,
   };
 }
@@ -163,6 +173,17 @@ async function action(body) {
       return run(`Fetch description for #${idx}`, [{ ...node(P.jobscan, 'fetch-jd.mjs', '--ids', String(idx), '--force'), optional: true }, node(ROOT, 'gaps.mjs', '--push')]);
     }
     case 'gaps': return run('Redo gap analysis', [node(ROOT, 'gaps.mjs', '--push')]);
+    case 'add': {
+      // A posting the scan does not cover. The fields are argv entries of a spawn without a shell; a pasted
+      // description goes in on stdin. add-job.mjs fetches the page once, behind the same SSRF guard as fetch-jd.
+      let u; try { u = new URL(String(body.url || '').trim()); } catch { throw Object.assign(new Error('that is not a link'), { code: 400 }); }
+      if (!/^https?:$/.test(u.protocol) || u.href.length > 2000) throw Object.assign(new Error('the link must be http(s)'), { code: 400 });
+      const args = ['add-job.mjs', u.href];
+      for (const k of ['title', 'company', 'location']) { const v = String(body[k] ?? '').replace(/\s+/g, ' ').trim().slice(0, 200); if (v) args.push(`--${k}`, v); }
+      const pasted = String(body.text ?? '').trim().slice(0, 20000);
+      if (pasted) args.push('--stdin');
+      return run(`Add posting from ${u.hostname}`, [{ ...node(P.jobscan, ...args), stdin: pasted || undefined, show: `node add-job.mjs ${u.href}` }, node(ROOT, 'gaps.mjs', '--push')]);
+    }
     case 'tailor': {
       const idx = body.idx; if (!Number.isInteger(idx) || idx < 1) throw Object.assign(new Error('bad idx'), { code: 400 });
       const slug = String(body.slug || '').trim(); if (!SLUG.test(slug)) throw Object.assign(new Error('slug must be lowercase letters, digits and dashes'), { code: 400 });
@@ -185,7 +206,12 @@ async function action(body) {
     case 'track': {
       const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw Object.assign(new Error('bad slug'), { code: 400 });
       const apps = loadApplications(); const a = apps.find((x) => x.slug === slug); if (!a) throw Object.assign(new Error('no such application'), { code: 404 });
-      if (body.status !== undefined) { if (!STATUSES.includes(body.status)) throw Object.assign(new Error('bad status'), { code: 400 }); a.status = body.status; }
+      if (body.status !== undefined) {
+        if (!STATUSES.includes(body.status)) throw Object.assign(new Error('bad status'), { code: 400 });
+        // Marking it sent keeps the PDF that went out (cv/sent/); no PDF, or one with a placeholder, is not sent.
+        if (body.status === 'sent' && a.status !== 'sent') { try { freezePdf(pipeline, a); } catch (e) { throw Object.assign(e, { code: 409 }); } }
+        a.status = body.status;
+      }
       if (body.interview !== undefined) { if (body.interview !== null && !DATE.test(body.interview)) throw Object.assign(new Error('bad date'), { code: 400 }); a.interview = body.interview; if (body.interview && body.status === undefined) a.status = 'interview'; }
       if (body.note !== undefined) a.note = String(body.note).slice(0, 2000);
       saveApplications(apps); await pushTargets(pipeline);
@@ -226,6 +252,8 @@ const server = http.createServer(async (req, res) => {
       res.setHeader('set-cookie', `dash=${tok}; Path=/; HttpOnly; SameSite=Strict${url.protocol === 'https:' ? '; Secure' : ''}; Max-Age=2592000`);
       return json(res, 200, { ok: true });
     }
+    // No login: a commit hash is all it says, and `sync.mjs status` and a plain curl can ask after a deploy.
+    if (url.pathname === '/api/version') return json(res, 200, VERSION);
     if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/pdf/')) {
       if (!authed(req)) return json(res, 401, { error: 'login required', needsPassphrase: true });
     }
@@ -247,7 +275,7 @@ const server = http.createServer(async (req, res) => {
       try { const r = await action(body); return json(res, 200, r.sync ? r : { started: { id: r.id, label: r.label } }); }
       catch (e) { return json(res, e.code || 500, { error: e.message }); }
     }
-    // State exchange with a PC (profile/sync.mjs): the files in deploy/state-paths.txt, text only.
+    // State exchange with a PC (profile/sync.mjs): the files in deploy/state-paths.txt, text plus the frozen PDFs in cv/sent.
     if (url.pathname === '/api/sync') {
       if (req.method === 'GET') return json(res, 200, bundle());
       if (req.method === 'PUT') {
@@ -256,6 +284,11 @@ const server = http.createServer(async (req, res) => {
         try { const written = unbundle(b); return json(res, 200, { ok: true, written: written.length }); }
         catch (e) { return json(res, 400, { error: e.message }); }
       }
+    }
+    const frozen = /^\/pdf\/sent\/([a-z0-9][a-z0-9-]{0,47}-\d{4}-\d{2}-\d{2})\.pdf$/.exec(url.pathname);
+    if (frozen) {
+      const f = path.join(P.cv, 'sent', `${frozen[1]}.pdf`); if (!existsSync(f)) return text(res, 404, 'no such sent PDF here');
+      res.writeHead(200, { 'content-type': 'application/pdf', 'cache-control': 'no-store', 'content-disposition': `inline; filename="${frozen[1]}.pdf"` }); return res.end(readFileSync(f));
     }
     if (url.pathname.startsWith('/pdf/')) {
       const slug = url.pathname.slice(5).replace(/\.pdf$/, ''); if (!SLUG.test(slug)) return text(res, 400, 'bad slug');

@@ -1,9 +1,10 @@
 // applications.yml: one entry per application CV that tailor.mjs produced, with the skills it committed
 // to learning. targets.json is the same data in the shape brian-brennt shows ("Before the interview").
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, copyFileSync, mkdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import * as yaml from 'js-yaml';
-import { ROOT, loadSkills } from './common.mjs';
+import { ROOT, loadSkills, repoPath, todayStr } from './common.mjs';
 import { hasPack, tierIdFor } from './packs.mjs';
 import { publishFeed } from './brennt.mjs';
 
@@ -26,6 +27,30 @@ export function upsertApplication(entry) {
   apps.unshift(entry);
   saveApplications(apps);
   return apps;
+}
+
+/**
+ * Copy cv/out/<slug>.pdf to cv/sent/<slug>-<date>.pdf after checking it carries no placeholder, and
+ * record it on the application (`sent`, `pdf`). Throws when there is no PDF or a placeholder is in it:
+ * a CV with one of those was not sent, or should not have been.
+ */
+export function freezePdf(pipeline, a) {
+  const cv = repoPath(pipeline, 'cv');
+  const src = path.join(cv, 'out', `${a.slug}.pdf`);
+  if (!existsSync(src)) throw new Error(`no PDF at cv/out/${a.slug}.pdf — build it first (cd cv && ./build.sh ${a.slug})`);
+  let text = null;
+  try { text = execFileSync('pdftotext', [src, '-'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { /* no pdftotext here; skip the check */ }
+  if (text !== null) {
+    const found = [...new Set((text.match(/TODO|YOURHANDLE|YOURREPO|YOURAPP\.example/g) || []))];
+    if (found.length) throw new Error(`cv/out/${a.slug}.pdf still has placeholders (${found.join(', ')}). Fix the .tex, rebuild, then mark it sent.`);
+  } else {
+    console.error('warning: pdftotext not found; could not check the PDF for placeholders');
+  }
+  const rel = `sent/${a.slug}-${todayStr()}.pdf`;
+  mkdirSync(path.join(cv, 'sent'), { recursive: true });
+  copyFileSync(src, path.join(cv, rel));
+  a.sent = todayStr(); a.pdf = rel;
+  return rel;
 }
 
 /** The game's view: open applications with their committed skills and whether a pack exists yet. */

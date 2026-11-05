@@ -21,13 +21,20 @@ else
   done
 fi
 
+# No TeX Live on this machine? tectonic with the desk's latexmk stand-in builds the same PDFs.
+latexmk=(latexmk)
+if ! command -v latexmk >/dev/null; then
+  if command -v tectonic >/dev/null; then latexmk=(bash ../deploy/latexmk)
+  else echo "no latexmk and no tectonic on PATH: install one of them (see README.md, Requires)"; exit 1; fi
+fi
+
 have_pdftotext=0; command -v pdftotext >/dev/null && have_pdftotext=1
 have_pdfinfo=0;   command -v pdfinfo   >/dev/null && have_pdfinfo=1
 blocked=0
 
 for f in "${targets[@]}"; do
   name=$(basename "$f" .tex)
-  if ! latexmk -xelatex -interaction=nonstopmode -halt-on-error \
+  if ! "${latexmk[@]}" -xelatex -interaction=nonstopmode -halt-on-error \
           -jobname="$name" -outdir=out "$f" >"out/$name.build.log" 2>&1; then
     echo "FAILED $f — last lines of out/$name.build.log:"
     grep -n -A3 "^!" "out/$name.log" 2>/dev/null | head -20 || tail -20 "out/$name.build.log"

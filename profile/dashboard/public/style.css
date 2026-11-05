@@ -81,6 +81,7 @@ p { margin: 0; }
 
 /* layout */
 .view { max-width: 1320px; margin: 0 auto; padding: 22px 16px 60px; }
+.foot { max-width: 1320px; margin: 0 auto; padding: 0 16px 24px; }
 .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
 .block { background: var(--paper); border: 1px solid var(--rule-soft); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 16px; }
 .block-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }

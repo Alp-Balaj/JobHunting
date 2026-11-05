@@ -59,7 +59,8 @@ scan.jobs.forEach((job, i) => {
     buckets[skill.state].push({ id: skill.id, name: unproven ? `${skill.name}?` : skill.name, terms: [...terms], unproven });
   }
   const total = hits.size;
-  if (!flag('--all') && jobSel === undefined && total < knobs.min_requirements) return;
+  // A posting added by hand (jobscan/add-job.mjs) was chosen, not scanned: it is never dropped as too thin.
+  if (!flag('--all') && jobSel === undefined && job.source !== 'manual' && total < knobs.min_requirements) return;
   // A `have` without evidence is not on the CV, so the employer cannot see it: weight it like `learning`.
   const proven = buckets.have.filter((s) => !s.unproven).length;
   const coverage = total ? (proven + 0.5 * (buckets.have.length - proven) + 0.5 * buckets.learning.length) / total : 0;

@@ -1,8 +1,10 @@
 node_modules/
 .env
 *.pdf
+!cv/sent/*.pdf
 Job-Scan-App/jobscan/data/
 profile/out/
+profile/.sync-base.json
 cv/out/
 Int-Prep/data/
 Int-Prep/brian-brennt/content/today.json

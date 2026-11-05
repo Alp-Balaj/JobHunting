@@ -74,6 +74,21 @@ embed a JSON-LD `JobPosting`, which is what gets read; otherwise `<main>` or the
 body text. A 403 or a bot wall is recorded as such and never worked around.
 `../../profile/gaps.mjs` reads these files to compare postings with your skills.
 
+A posting that no board carries, such as one on a company's own careers page,
+is added by hand and from then on is a row like the others:
+
+```bash
+node add-job.mjs https://acme.example/careers/backend-developer
+node add-job.mjs <url> --title "Backend Developer" --company Acme   # when the page does not state them
+node add-job.mjs <url> --title … --company … --stdin < posting.txt  # when the page cannot be read: paste the text
+node add-job.mjs <url> --remove
+```
+
+It lives in `data/manual.json`, which every scan folds in after the boards
+without applying the profile filters, so it keeps its place and is never marked
+gone. If a board lists the same opening later, the two become one row under
+your link. A posting the scan already lists is not added again.
+
 ## Building your company list
 
 This is where the real leverage is, and it takes about twenty minutes once.
@@ -151,7 +166,7 @@ private IPs. That is deliberate — it is a tool for public boards.
 npm test          # smoke-test.mjs + recon-test.mjs
 ```
 
-33 checks covering provider loading, routing, fixture-based fetch and
+46 checks covering provider loading, routing, fixture-based fetch and
 normalization, the greenhouse SSRF allowlist, filters, dedup, and recon's link
 classification (including the kosovajob.com regression, where a hostname
 containing "job" made every asset on the site look like a listing). Runs offline,

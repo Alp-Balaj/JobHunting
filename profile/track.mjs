@@ -14,11 +14,8 @@
  * TeX engine is around by then. It refuses when there is no PDF or a placeholder (TODO, YOURHANDLE, YOURREPO, YOURAPP)
  * is still in it: a CV with one of those was not sent, or should not have been.
  */
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
-import path from 'node:path';
-import { loadPipeline, repoPath, todayStr } from './lib/common.mjs';
-import { loadApplications, saveApplications, pushTargets, STATUSES } from './lib/applications.mjs';
+import { loadPipeline } from './lib/common.mjs';
+import { loadApplications, saveApplications, pushTargets, freezePdf, STATUSES } from './lib/applications.mjs';
 
 const args = process.argv.slice(2);
 const slug = args.find((a) => !a.startsWith('--'));
@@ -41,32 +38,11 @@ if (interview && !/^\d{4}-\d{2}-\d{2}$/.test(interview)) { console.error('interv
 if (!status && !interview) { console.error('nothing to change. Pass --status and/or --interview.'); process.exit(1); }
 
 if (status === 'sent') {
-  const frozen = freezePdf(app);
-  app.sent = todayStr();
-  app.pdf = frozen;
+  try { freezePdf(pipeline, app); } catch (e) { console.error(e.message); process.exit(1); }
 }
 if (status) app.status = status;
 if (interview) { app.interview = interview; if (!status) app.status = 'interview'; }
 saveApplications(apps);
 const dst = (await pushTargets(pipeline)).join(', ');
 console.log(`${app.slug}: status ${app.status}${app.interview ? `, interview ${app.interview}` : ''}. targets pushed to ${dst}`);
-if (app.pdf && status === 'sent') console.log(`frozen: cv/${app.pdf} — commit it; that is the page they are holding.`);
-
-/** Copy cv/out/<slug>.pdf to cv/sent/<slug>-<date>.pdf after checking it carries no placeholder. Returns the relative path. */
-function freezePdf(a) {
-  const cv = repoPath(pipeline, 'cv');
-  const src = path.join(cv, 'out', `${a.slug}.pdf`);
-  if (!existsSync(src)) { console.error(`no PDF at cv/out/${a.slug}.pdf — build it first (cd cv && ./build.sh ${a.slug})`); process.exit(1); }
-  let text = null;
-  try { text = execFileSync('pdftotext', [src, '-'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { /* no pdftotext here; skip the check */ }
-  if (text !== null) {
-    const found = [...new Set((text.match(/TODO|YOURHANDLE|YOURREPO|YOURAPP\.example/g) || []))];
-    if (found.length) { console.error(`cv/out/${a.slug}.pdf still has placeholders (${found.join(', ')}). Fix the .tex, rebuild, then mark it sent.`); process.exit(1); }
-  } else {
-    console.error('warning: pdftotext not found; could not check the PDF for placeholders');
-  }
-  const rel = `sent/${a.slug}-${todayStr()}.pdf`;
-  mkdirSync(path.join(cv, 'sent'), { recursive: true });
-  copyFileSync(src, path.join(cv, rel));
-  return rel;
-}
+if (app.pdf && status === 'sent') console.log(`frozen: cv/${app.pdf} — commit it; that is the page they are holding. "node sync.mjs push" copies it to the desk.`);

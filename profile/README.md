@@ -51,7 +51,7 @@ interview.
 | `applications.yml` | every application CV made with tailor.mjs: status, interview date, skills committed for it |
 | `shortlist.json` | stars, hidden rows and notes from the Jobs tab, keyed by posting URL |
 | `dashboard/` | the web view: `server.mjs` plus a static page. The repo root's `DEPLOY.md` covers the container, Railway and tunnels. |
-| `sync.mjs` | `pull`/`push` the runtime state (scan data, reports, applications, skills.yml, application CVs) between this PC and a desk in the cloud |
+| `sync.mjs` | `status`/`pull`/`push` the runtime state (scan data, reports, applications, skills.yml, application CVs, sent PDFs) between this PC and a desk in the cloud. A file travels when one side changed it since the last sync; one that changed on both waits for `--force` |
 | `out/` | generated: `gaps.json`, `gaps.md`, `backlog.md`, `today.json` (gitignored) |
 
 ## The web view
@@ -63,8 +63,9 @@ npm run web          # http://127.0.0.1:4100
 Six tabs over the same files these scripts read and write: **Overview** (the
 pipeline from scanned to interviews, commitments, market backlog, source
 health), **Jobs** (every posting with coverage and gaps; star, hide, note,
-fetch the description, generate a CV), **Applications** (status, interview
-date, committed skills, PDF), **CVs** (edit the .tex, save and build, read the
+fetch the description, generate a CV; "Add posting" takes one the scan does not
+cover), **Applications** (status, interview date, committed skills, PDF;
+marking one sent freezes its PDF into `cv/sent/`), **CVs** (edit the .tex, save and build, read the
 PDF), **Learning** (commitments, packs waiting to be written, market backlog),
 **Skills** (the states behind every CV). "Scan now" runs the scanner, fetches
 new descriptions and redoes the gap analysis; the log streams into the page.

@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { compare, allowed, hashes, subset } from './lib/state.mjs';
 import { loadSkills, loadProfile, loadPipeline, buildMatchers, detectSkills, hasEvidence, repoPath, tex, urlKey, slugify, skillRows, bulletTags, inSharedRow, inRowWhenWanted, CV_ROW_MAX, CV_ROW_OF } from './lib/common.mjs';
 
 let pass = 0; const fail = [];
@@ -127,6 +128,29 @@ test('helpers: tex escaping, url key, slug', () => {
   assert.equal(tex('C\\#'), 'C\\#', 'already-escaped names pass through');
   assert.equal(urlKey('https://a.b/c').length, 16);
   assert.equal(slugify('Rockstardevelopers GmbH – Backend (m/w/d)'), 'rockstardevelopers-gmbh-backend-m-w-d');
+});
+
+test('sync: a file travels only when one side changed it since the two last agreed', () => {
+  const local = { same: 'a', mine: 'b2', theirs: 'c', both: 'd2', never: 'e2', new: 'f' };
+  const remote = { same: 'a', mine: 'b', theirs: 'c2', both: 'd3', never: 'e3', gone: 'g' };
+  const base = { same: 'a', mine: 'b', theirs: 'c', both: 'd' };
+  assert.deepEqual(compare(local, remote, base), {
+    same: 'same', mine: 'local-changed', theirs: 'remote-changed', both: 'conflict', never: 'conflict', new: 'only-local', gone: 'only-remote',
+  });
+  assert.equal(compare({ x: '1' }, { x: '2' }).x, 'conflict', 'no record of the last sync: nothing says which copy is newer');
+});
+
+test('sync: the state set admits text and frozen sent PDFs, nothing that escapes it', () => {
+  assert.ok(allowed('profile/skills.yml'));
+  assert.ok(allowed('cv/applications/acme.tex'));
+  assert.ok(allowed('cv/sent/acme-2026-11-05.pdf', 'binary'));
+  assert.ok(!allowed('cv/sent/acme-2026-11-05.pdf'), 'a PDF is not text');
+  assert.ok(!allowed('cv/out/acme.pdf', 'binary'), 'built PDFs are rebuilt, not copied');
+  assert.ok(!allowed('cv/sent/../../profile/profile.yml'));
+  assert.ok(!allowed('profile/profile.yml'), 'authored content moves with git');
+  const b = { generatedAt: 'x', files: { 'profile/skills.yml': 'é' }, binary: { 'cv/sent/a-2026-11-05.pdf': 'JVBERg==' } };
+  assert.deepEqual(Object.keys(hashes(b)).sort(), ['cv/sent/a-2026-11-05.pdf', 'profile/skills.yml']);
+  assert.deepEqual(subset(b, ['cv/sent/a-2026-11-05.pdf']), { generatedAt: 'x', files: {}, binary: { 'cv/sent/a-2026-11-05.pdf': 'JVBERg==' } });
 });
 
 console.log(`\n${fail.length ? '✖' : '▸'} ${pass} passed, ${fail.length} failed\n`);

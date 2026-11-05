@@ -10,7 +10,7 @@ Two services, one repository:
 Where each kind of state lives, and how it moves:
 
 - **Code and authored content** (scripts, experience blocks, `profile.yml`, content packs, `packs.json`): git. A push to `main` redeploys both services.
-- **Pipeline state** (scan data, gap reports, `applications.yml`, `shortlist.json`, `skills.yml`, application CVs, built PDFs): the desk's volume. The PC exchanges it with `cd profile && node sync.mjs pull|push`. `pull` overwrites and never deletes; commit afterwards.
+- **Pipeline state** (scan data, gap reports, `applications.yml`, `shortlist.json`, `skills.yml`, application CVs, built PDFs): the desk's volume. The PC exchanges it with `cd profile && node sync.mjs status|pull|push`. `status` lists what differs and writes nothing. `pull` and `push` move the files only one side changed since the last sync (`profile/.sync-base.json` remembers it); a file both sides changed stays put until `--force` says whose copy wins. Nothing is deleted. The PDFs frozen in `cv/sent/` travel too; commit them after a pull.
 - **Feeds for the game** (`today.json`, `targets.json`): computed by `gaps.mjs --push` and `tailor.mjs`, written to the local game folder and, when `BRENNT_URL` + `BRENNT_PASSPHRASE` are set, PUT to the running game, which serves them from its volume.
 - **Learning progress**: the game's volume, behind `APP_PASSPHRASE`.
 
@@ -53,9 +53,11 @@ One project, two services from the same GitHub repository.
 4. On the PC, copy `.env.example` to `.env` and fill in `DESK_URL`, `DESK_PASSPHRASE`, `BRENNT_URL`, `BRENNT_PASSPHRASE`. Then `cd profile && node sync.mjs push` once, so the desk starts from this PC's state instead of the image's.
 5. Scheduled scans: `.github/workflows/scan.yml` calls the desk every morning at 05:00 UTC and fails loudly if the scan does. It needs the repo secrets `DESK_URL` and `DESK_PASSPHRASE` (`gh secret set`). `gh workflow run scan.yml` runs it now; `gh run list --workflow scan.yml` shows the history.
 
-Live today: desk at https://desk-production-fcca.up.railway.app, game at https://brian-brennt.up.railway.app, both in the Railway project `brian-brennt`.
+Live today: desk at https://vesa.up.railway.app, game at https://brian-brennt.up.railway.app, both in the Railway project `brian-brennt`.
 
 `railway up -s desk` or `-s web` from the root deploys the working tree without a push.
+
+Which commit the desk runs: the footer of every page, `curl $DESK_URL/api/version`, or `node sync.mjs status`, which compares it with the checkout here.
 
 ## Keep it on the PC instead
 

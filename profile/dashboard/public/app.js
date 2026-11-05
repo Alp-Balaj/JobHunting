@@ -29,7 +29,7 @@ async function act(body) {
     if (r.state) { S = r.state; render(); }
     if (r.started) watchRun();
     return r;
-  } catch (e) { toast(e.message); }
+  } catch (e) { toast(e.message); render(); }
 }
 
 function login() {
@@ -58,12 +58,33 @@ $('#run-toggle').onclick = () => { const l = $('#runlog'); l.hidden = !l.hidden;
 $('#run-close').onclick = () => { $('#runbar').hidden = true; };
 
 // ───────────────────────────── ui bits ─────────────────────────────
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(t._t); t._t = setTimeout(() => { t.hidden = true; }, 2600); }
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(t._t); t._t = setTimeout(() => { t.hidden = true; }, Math.max(2600, 60 * String(msg).length)); }
 function modal(html, bind) { const m = $('#modal'); $('#modal-body').innerHTML = html; m.hidden = false; bind?.($('#modal-body')); m.onclick = (e) => { if (e.target === m) closeModal(); }; }
 function closeModal() { $('#modal').hidden = true; }
 function cov(c) { if (c == null) return '<span class="faint">—</span>'; const cls = c >= 75 ? '' : c >= 50 ? 'mid' : 'low'; return `<span class="cov ${cls}"><span class="num">${c}%</span><span class="bar"><i style="width:${c}%"></i></span></span>`; }
 const chips = (arr, cls) => (arr || []).map((s) => `<span class="chip ${cls}" title="${esc((s.terms || []).join(', '))}">${esc(s.name)}</span>`).join('');
 const statusPill = (st) => `<span class="status ${esc(st)}">${esc(st)}</span>`;
+
+function askPosting() {
+  modal(`<h2>Add a posting</h2>
+    <p class="muted small" style="margin:6px 0 12px">For a listing the scan does not cover, such as one on a company's own site. Title and company are read from the page when it states them; fill them in when it does not, or when you paste the description.</p>
+    <label for="ap-url">Link to the posting</label><input type="text" id="ap-url" placeholder="https://…" style="width:100%;margin:4px 0 10px">
+    <label for="ap-title">Title</label><input type="text" id="ap-title" style="width:100%;margin:4px 0 10px">
+    <label for="ap-company">Company</label><input type="text" id="ap-company" style="width:100%;margin:4px 0 10px">
+    <label for="ap-location">Where <span class="faint">(optional)</span></label><input type="text" id="ap-location" style="width:100%;margin:4px 0 10px">
+    <label for="ap-text">Description <span class="faint">(optional: paste it when the page cannot be read)</span></label><textarea id="ap-text" style="min-height:120px;margin-top:4px"></textarea>
+    <div class="row"><button class="btn" id="m-cancel">Cancel</button><button class="btn primary" id="m-ok">Add</button></div>`, (box) => {
+    const v = (id) => $(id, box).value.trim();
+    $('#m-cancel', box).onclick = closeModal;
+    $('#m-ok', box).onclick = () => {
+      if (!/^https?:\/\/\S+$/.test(v('#ap-url'))) return toast('Paste the link to the posting');
+      if (v('#ap-text') && !(v('#ap-title') && v('#ap-company'))) return toast('With a pasted description, give the title and the company too');
+      closeModal();
+      act({ type: 'add', url: v('#ap-url'), title: v('#ap-title'), company: v('#ap-company'), location: v('#ap-location'), text: v('#ap-text') });
+    };
+    $('#ap-url', box).focus();
+  });
+}
 
 function askSlug(job, onOk) {
   const def = slugify(job.company);
@@ -88,6 +109,7 @@ function render() {
   const sm = S.scan.summary;
   $('#scan-info').textContent = S.scan.scannedAt ? `Last scan ${ago(S.scan.scannedAt)}, ${S.scan.total} postings${sm ? `, ${sm.newToday} new` : ''}` : 'No scan yet';
   $('#btn-scan').disabled = !!(S.running && !S.running.done);
+  $('#foot').textContent = S.version?.short ? `${S.mode === 'cloud' ? 'Cloud desk' : 'Local desk'} · commit ${S.version.short} · started ${ago(S.version.startedAt)}` : '';
   const fn = { overview: viewOverview, jobs: viewJobs, applications: viewApplications, cvs: viewCvs, learning: viewLearning, skills: viewSkills }[tab] || viewOverview;
   $('#view').innerHTML = fn(arg);
   bind($('#view'));
@@ -139,7 +161,7 @@ function viewJobs() {
   if (filters.onlyNew) rows = rows.filter((j) => j.isNew);
   if (filters.sort === 'idx') rows.sort((a, b) => a.idx - b.idx);
   return `
-  <div class="head"><div><h1>Jobs</h1><p class="muted">${S.jobs.length} postings from the last scan. Star what you want, generate a CV when you are ready.</p></div></div>
+  <div class="head"><div><h1>Jobs</h1><p class="muted">${S.jobs.length} postings from the last scan. Star what you want, generate a CV when you are ready.</p></div><button class="btn" id="add-posting">Add posting</button></div>
   <div class="toolbar">
     <input type="search" id="f-q" placeholder="Search title, company, place" value="${esc(filters.q)}" style="min-width:240px">
     <select id="f-source"><option value="">All sources</option>${sources.map((s) => `<option ${filters.source === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
@@ -162,7 +184,7 @@ function rowJob(j) {
   const app = j.application;
   const main = `<tr class="row ${open ? 'open' : ''} ${j.hidden ? 'dim' : ''}" data-row="${j.key}">
     <td class="r num faint">${j.idx}</td>
-    <td><span class="title">${j.wanted ? '<span class="star">★</span> ' : ''}${esc(j.title)}</span>${j.isNew ? ' <span class="chip learning" title="first seen in the last scan">new</span>' : ''}${j.gone ? ` <span class="chip gap" title="no longer listed by its board${typeof j.gone === 'string' ? `; last seen ${esc(j.gone)}` : ''}">gone</span>` : ''}${app ? `<div class="sub">${statusPill(app.status)} ${esc(app.slug)}</div>` : ''}</td>
+    <td><span class="title">${j.wanted ? '<span class="star">★</span> ' : ''}${esc(j.title)}</span>${j.isNew ? ' <span class="chip learning" title="first seen in the last scan">new</span>' : ''}${j.source === 'manual' ? ' <span class="chip" title="added by hand, not found by the scan">added</span>' : ''}${j.gone ? ` <span class="chip gap" title="no longer listed by its board${typeof j.gone === 'string' ? `; last seen ${esc(j.gone)}` : ''}">gone</span>` : ''}${app ? `<div class="sub">${statusPill(app.status)} ${esc(app.slug)}</div>` : ''}</td>
     <td>${esc(j.company)}</td>
     <td class="small">${esc(j.location)}</td>
     <td class="small nowrap">${esc(j.postedAt || '')}</td>
@@ -201,7 +223,7 @@ function viewApplications() {
     <td><input type="date" data-interview="${esc(a.slug)}" value="${esc(a.interview || '')}"></td>
     <td>${cov(a.coverage)}</td>
     <td><div class="chips">${a.committedSkills.map((s) => `<span class="chip ${esc(s.state)} ${s.hasPack ? 'pack' : 'nopack'}">${esc(s.name)}</span>`).join('') || '<span class="faint small">none</span>'}</div></td>
-    <td class="nowrap">${a.file?.hasPdf ? `<a class="btn small" href="/pdf/${esc(a.slug)}.pdf" target="_blank">PDF</a> ` : ''}<a class="btn small" href="#cvs/${esc(a.slug)}">Edit</a></td>
+    <td class="nowrap">${a.file?.hasPdf ? `<a class="btn small" href="/pdf/${esc(a.slug)}.pdf" target="_blank">PDF</a> ` : ''}${a.pdf ? `<a class="btn small" href="/pdf/${esc(a.pdf)}" target="_blank" title="the PDF as it was sent${a.sent ? ` on ${esc(a.sent)}` : ''}">Sent PDF</a> ` : ''}<a class="btn small" href="#cvs/${esc(a.slug)}">Edit</a></td>
   </tr>`).join('')}</tbody></table>` : '<div class="empty">No applications yet. Go to Jobs, open a posting, and generate a CV.</div>'}`;
 }
 
@@ -270,6 +292,7 @@ function bind(root) {
   root.querySelectorAll('[data-status]').forEach((s) => s.addEventListener('change', () => act({ type: 'track', slug: s.dataset.status, status: s.value })));
   root.querySelectorAll('[data-interview]').forEach((i) => i.addEventListener('change', () => act({ type: 'track', slug: i.dataset.interview, interview: i.value || null })));
   const f = (id, ev, fn) => { const el = root.querySelector(id); if (el) el.addEventListener(ev, fn); };
+  f('#add-posting', 'click', askPosting);
   f('#f-q', 'input', (e) => { filters.q = e.target.value; renderKeepFocus('#f-q'); });
   f('#f-source', 'change', (e) => { filters.source = e.target.value; render(); });
   f('#f-new', 'click', () => { filters.onlyNew = !filters.onlyNew; render(); });
