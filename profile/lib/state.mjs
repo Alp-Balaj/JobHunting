@@ -2,7 +2,8 @@
 // The set of paths is deploy/state-paths.txt (shared with the container entrypoint). Text files
 // travel, plus the frozen PDFs in cv/sent: those exist only where an application was marked sent
 // and cannot be rebuilt. PDFs and LaTeX scratch in cv/out are rebuilt wherever they are needed.
-import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdirSync } from 'node:fs';
+// One deletion travels: an application CV removed on one side goes on the other (`deletable`).
+import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdirSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { ROOT } from './common.mjs';
@@ -50,11 +51,22 @@ export function allowed(rel, kind = 'text') {
   return statePaths().some((p) => (p.dir ? rel.startsWith(p.rel + '/') : rel === p.rel));
 }
 
-/** Write a bundle's files into place. Overwrites, never deletes. Returns the paths written. */
+/**
+ * The one kind of file whose deletion travels: an application CV, which the desk can delete. Anything
+ * else that is missing on one side is simply sent there, as before.
+ */
+export const deletable = (rel) => /^cv\/applications\/[^/]+\.tex$/.test(rel);
+
+/**
+ * Write a bundle's files into place, overwriting. `deleted` lists application CVs to remove, with
+ * what was built from them; nothing else is ever deleted. Returns the paths written.
+ */
 export function unbundle(b) {
   const files = b?.files;
   if (!files || typeof files !== 'object') throw new Error('bundle has no files');
   const binary = b.binary && typeof b.binary === 'object' ? b.binary : {};
+  const gone = Array.isArray(b.deleted) ? b.deleted : [];
+  for (const rel of gone) if (!allowed(rel) || !deletable(rel)) throw new Error(`refusing to delete ${rel}`);
   for (const [kind, set] of [['text', files], ['binary', binary]]) {
     for (const [rel, content] of Object.entries(set)) {
       if (!allowed(rel, kind)) throw new Error(`refusing to write outside the state set: ${rel}`);
@@ -67,6 +79,11 @@ export function unbundle(b) {
     mkdirSync(path.dirname(abs), { recursive: true });
     writeFileSync(abs, content);
     written.push(rel);
+  }
+  for (const rel of gone) {
+    rmSync(path.join(MONO, rel), { force: true });
+    const out = path.join(MONO, 'cv', 'out'); const stem = `${path.basename(rel, '.tex')}.`;
+    if (existsSync(out)) for (const n of readdirSync(out)) if (n.startsWith(stem)) rmSync(path.join(out, n), { force: true });
   }
   return written;
 }
@@ -90,15 +107,21 @@ export function subset(b, rels) {
 
 /**
  * Compare this side with the other, given the hashes recorded when the two last agreed (`base`).
- * Returns { rel: 'same' | 'only-local' | 'only-remote' | 'local-changed' | 'remote-changed' | 'conflict' }.
+ * Returns { rel: 'same' | 'only-local' | 'only-remote' | 'local-changed' | 'remote-changed' | 'conflict'
+ * | 'local-deleted' | 'remote-deleted' }.
  * A file that differs on both sides from the base, or that has no base entry, is a conflict:
  * nothing here says which copy is the newer one, so neither direction overwrites it unasked.
+ * A deletable file that one side no longer has, and the other still holds as last agreed, was
+ * deleted; had the other side changed it since, it would travel back instead.
  */
 export function compare(local, remote, base = {}) {
   const out = {};
   for (const rel of new Set([...Object.keys(local), ...Object.keys(remote)])) {
     const l = local[rel]; const r = remote[rel]; const b = base[rel];
-    out[rel] = l === r ? 'same' : l === undefined ? 'only-remote' : r === undefined ? 'only-local'
+    const kept = b !== undefined && deletable(rel);
+    out[rel] = l === r ? 'same'
+      : l === undefined ? (kept && r === b ? 'local-deleted' : 'only-remote')
+      : r === undefined ? (kept && l === b ? 'remote-deleted' : 'only-local')
       : b !== undefined && l === b ? 'remote-changed' : b !== undefined && r === b ? 'local-changed' : 'conflict';
   }
   return out;

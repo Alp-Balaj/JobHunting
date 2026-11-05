@@ -8,6 +8,8 @@
  *   node tailor.mjs 12 --slug rockstar    # file name: cv/applications/rockstar.tex
  *   add --force to overwrite an existing application file
  *   add --no-commit to only write the .tex (no skills.yml / brian-brennt changes)
+ *   node tailor.mjs 31 --slug acme-backend --cv acme   # this posting goes out with a CV that exists:
+ *                                         no file is written, and the commitment is what that CV lists
  *
  * The flow Alp asked for: find posting → put everything on the CV → the skills he lacks become
  * brian-brennt tiers → learn them before the interview. So this script:
@@ -26,13 +28,13 @@ import path from 'node:path';
 import { OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, slugify, todayStr, tex, hasEvidence, skillRows, inSharedRow, inRowWhenWanted, bulletTags } from './lib/common.mjs';
 import { editSkill } from './lib/skills-edit.mjs';
 import { hasPack, writeSkeleton, tierIdFor } from './lib/packs.mjs';
-import { upsertApplication, loadApplications, pushTargets } from './lib/applications.mjs';
+import { upsertApplication, loadApplications, pushTargets, wantedIds as cvWantedIds } from './lib/applications.mjs';
 
 const args = process.argv.slice(2);
 const sel = args.find((a) => !a.startsWith('--'));
 const flag = (n) => args.includes(n);
 const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
-if (!sel) { console.error('usage: node tailor.mjs <#|substring> [--slug name] [--force] [--no-commit]'); process.exit(2); }
+if (!sel) { console.error('usage: node tailor.mjs <#|substring> [--slug name] [--force] [--no-commit] [--cv existing-name]'); process.exit(2); }
 
 const gapsFile = path.join(OUT_DIR, 'gaps.json');
 if (!existsSync(gapsFile)) { console.error('no out/gaps.json — run `node gaps.mjs` first'); process.exit(1); }
@@ -64,13 +66,27 @@ const wantedIds = new Set(['have', 'learning', 'not-yet'].flatMap((st) => job.sk
 
 const slug = slugify(opt('--slug') ?? job.company ?? job.title);
 const dst = path.join(cvRoot, 'applications', `${slug}.tex`);
-if (existsSync(dst) && !flag('--force')) { console.error(`${dst} exists. Pass --force to overwrite, or --slug for another name.`); process.exit(1); }
+// --cv: the posting goes out with a CV that already exists (two applications, one page). Nothing is
+// written to cv/. Of the skills the posting names that Alp lacks, the ones that CV lists are the
+// commitment; the rest are recorded as `unlisted`: nothing on the page claims them.
+const useCv = opt('--cv') ? slugify(opt('--cv')) : null;
+const taken = loadApplications().find((a) => a.slug === slug);
+const before = prior ?? (taken?.url === job.url ? taken : null);
+let listed = null;
+if (useCv) {
+  const src = path.join(cvRoot, 'applications', `${useCv}.tex`);
+  if (!existsSync(src)) { console.error(`no CV at ${src}`); process.exit(1); }
+  if (taken && taken.url !== job.url) { console.error(`an application named ${slug} exists (${taken.company}: ${taken.title}). Pass --slug for another name.`); process.exit(1); }
+  listed = new Set(cvWantedIds(readFileSync(src, 'utf8')));
+} else if (existsSync(dst) && !flag('--force')) { console.error(`${dst} exists. Pass --force to overwrite, or --slug for another name.`); process.exit(1); }
 
 // ── what goes on this CV ────────────────────────────────────────────────────
 const evidenced = skills.filter((s) => s.state === 'have' && hasEvidence(s) && inSharedRow(s));
 const wantedSkills = [...wantedIds].map((id) => byId.get(id)).filter(Boolean);
 const onDemand = wantedSkills.filter((s) => s.state === 'have' && hasEvidence(s) && inRowWhenWanted(s)); // cv: wanted, and this posting names it
-const committed = wantedSkills.filter((s) => s.state !== 'have');                 // learning or not-yet → tier to beat
+const lacking = wantedSkills.filter((s) => s.state !== 'have');
+const committed = listed ? lacking.filter((s) => listed.has(s.id)) : lacking;       // learning or not-yet, on the CV → tier to beat
+const unlisted = listed ? lacking.filter((s) => !listed.has(s.id)) : [];            // asked for, not on the shared CV
 const unproven = wantedSkills.filter((s) => s.state === 'have' && !hasEvidence(s)); // claimed, needs evidence, not a lesson
 const onCv = [...new Map([...evidenced, ...onDemand, ...unproven, ...committed].map((s) => [s.id, s])).values()];
 const skillLines = skillRows(onCv, { wantedIds, committedIds: new Set(committed.map((s) => s.id)) });
@@ -172,13 +188,14 @@ ${skillLines.join('\n')}
 \\end{document}
 `;
 
-writeFileSync(dst, out);
-console.log(`wrote  ${dst}`);
+if (useCv) console.log(`using  ${path.join(cvRoot, 'applications', `${useCv}.tex`)} for ${slug}; no file written`);
+else { writeFileSync(dst, out); console.log(`wrote  ${dst}`); }
 console.log(`posting #${job.idx}: ${job.title} — ${job.company}  (coverage ${job.coverage}%)`);
 console.log(`  have       ${list('have')}`);
 console.log(`  learning   ${list('learning')}`);
 console.log(`  not yet    ${list('not-yet')}`);
-console.log(`  bullets    \\trimbullets ${trimOn ? 'on' : 'off'}: ${totalKeep} of ${totalTags} tagged bullets answer this posting${trimOn ? '' : `; \\maxbullets{${MAX_BULLETS}} on instead`}`);
+if (useCv) console.log(`  on that CV ${committed.map((s) => s.name).join(', ') || '—'} (of what you lack)${unlisted.length ? `; not on it: ${unlisted.map((s) => s.name).join(', ')}` : ''}`);
+else console.log(`  bullets    \\trimbullets ${trimOn ? 'on' : 'off'}: ${totalKeep} of ${totalTags} tagged bullets answer this posting${trimOn ? '' : `; \\maxbullets{${MAX_BULLETS}} on instead`}`);
 
 // ── the commitment: gaps become learning tiers ──────────────────────────────
 if (!flag('--no-commit')) {
@@ -195,10 +212,13 @@ if (!flag('--no-commit')) {
   }
   upsertApplication({
     slug, company: job.company, title: job.title, url: job.url, source: job.source, posting: job.idx,
-    created: prior?.created ?? todayStr(), status: prior?.status ?? 'drafted', interview: prior?.interview ?? null, coverage: job.coverage,
-    ...(prior?.sent ? { sent: prior.sent, pdf: prior.pdf } : {}),
+    created: before?.created ?? todayStr(), status: before?.status ?? 'drafted', interview: before?.interview ?? null, coverage: job.coverage,
+    ...(before?.sent ? { sent: before.sent, pdf: before.pdf } : {}),
+    ...(before?.note ? { note: before.note } : {}),
+    ...(useCv && useCv !== slug ? { cv: useCv } : {}),
     have: job.skills.have.filter((s) => !s.unproven).map((s) => s.id),
     committed: committed.map((s) => s.id),
+    ...(unlisted.length ? { unlisted: unlisted.map((s) => s.id) } : {}),
   });
   const dstTargets = (await pushTargets(pipeline)).join(', ');
   if (committed.length) {
@@ -210,5 +230,5 @@ if (!flag('--no-commit')) {
   if (unproven.length) console.log(`on the CV but not evidenced: ${unproven.map((s) => s.name).join(', ')} — add evidence in skills.yml (no lesson created)`);
   console.log(`recorded in applications.yml; pushed ${path.relative(process.cwd(), dstTargets)}`);
 }
-console.log(`\nnext: write the Summary, then in cv/: ./build.sh ${slug}`);
+console.log(useCv ? `\nnext: read cv/out/${useCv}.pdf against this posting before it goes out (in cv/: ./build.sh ${useCv})` : `\nnext: write the Summary, then in cv/: ./build.sh ${slug}`);
 if (!job.hasJd) console.log(`note: no full description for this posting — in jobscan run: node fetch-jd.mjs --ids ${job.idx}, then gaps.mjs, then re-run tailor with --force`);

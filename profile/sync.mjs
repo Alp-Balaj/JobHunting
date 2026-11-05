@@ -8,7 +8,9 @@
  *   add --force to pull (the desk's copy wins) or push (yours wins) to settle the conflicts too
  *
  * Needs DESK_URL and DESK_PASSPHRASE (../.env is read). The set of files is deploy/state-paths.txt;
- * cv/out is rebuilt locally, never copied. Nothing is ever deleted on either side.
+ * cv/out is rebuilt locally, never copied. One deletion travels: an application CV that was deleted
+ * on one side, and is unchanged on the other since the last sync, is deleted there too. Nothing else
+ * is ever deleted on either side.
  *
  * .sync-base.json (gitignored) remembers the hash of each file when the two sides last agreed. A
  * file that changed on one side only travels without asking. A file that changed on both, or that
@@ -74,7 +76,8 @@ for (const [rel, st] of Object.entries(cmp)) {
 }
 const of = (...states) => Object.keys(cmp).filter((rel) => states.includes(cmp[rel])).sort();
 const outgoing = of('only-local', 'local-changed'); const incoming = of('only-remote', 'remote-changed'); const conflicts = of('conflict');
-const LABEL = { 'only-local': 'only here', 'local-changed': 'changed here', 'only-remote': 'only on the desk', 'remote-changed': 'changed on the desk', conflict: 'differs' };
+const dropThere = of('local-deleted'); const dropHere = of('remote-deleted');   // application CVs deleted on one side
+const LABEL = { 'only-local': 'only here', 'local-changed': 'changed here', 'only-remote': 'only on the desk', 'remote-changed': 'changed on the desk', conflict: 'differs', 'local-deleted': 'deleted here', 'remote-deleted': 'deleted on the desk' };
 /** One line per file; a folder with many of them (a scan's descriptions) is one line. */
 const show = (rels) => {
   const dirs = new Map();
@@ -95,29 +98,37 @@ if (cmd === 'status') {
   if (v?.commit) console.log(`  code: the desk runs ${v.short}${head ? (head === v.commit ? ', the same commit as here' : `, here is ${head.slice(0, 7)}: a push to main redeploys it`) : ''}`);
   console.log(`  ${of('same').length} of ${Object.keys(cmp).length} files are the same`);
   if (outgoing.length) { console.log(`  push would send ${outgoing.length}:`); show(outgoing); }
+  if (dropThere.length) { console.log(`  push would delete ${dropThere.length} on the desk:`); show(dropThere); }
   if (incoming.length) { console.log(`  pull would take ${incoming.length}:`); show(incoming); }
+  if (dropHere.length) { console.log(`  pull would delete ${dropHere.length} here:`); show(dropHere); }
   if (conflicts.length) { console.log(`  ${conflicts.length} in conflict, ${CONFLICT_HELP}:`); show(conflicts); }
-  if (!outgoing.length && !incoming.length && !conflicts.length) console.log('  nothing to pull or push');
+  if (!outgoing.length && !incoming.length && !conflicts.length && !dropThere.length && !dropHere.length) console.log('  nothing to pull or push');
 } else if (cmd === 'pull') {
   const take = [...incoming, ...(force ? conflicts : [])];
-  if (take.length) unbundle(subset(remote, take));
-  agree(take, R);
+  if (take.length || dropHere.length) unbundle({ ...subset(remote, take), deleted: dropHere });
+  agree([...take, ...dropHere], R);
   console.log(`pulled ${take.length} files from ${base} (desk state of ${remote.generatedAt})`);
-  if (outgoing.length) console.log(`  ${outgoing.length} are newer or new here and were left alone; push sends them`);
+  if (dropHere.length) { console.log(`  deleted ${dropHere.length} here, as on the desk:`); show(dropHere); }
+  if (outgoing.length || dropThere.length) console.log(`  ${outgoing.length + dropThere.length} are newer, new or deleted here and were left alone; push sends them`);
   if (!force && conflicts.length) { console.log(`  ${conflicts.length} left alone, ${CONFLICT_HELP}:`); show(conflicts); }
 } else {
   const send = [...outgoing, ...(force ? conflicts : [])];
-  if (send.length) {
-    const r = await fetch(`${base}/api/sync`, { method: 'PUT', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(subset(local, send)) });
+  const moved = [...send, ...dropThere];
+  if (moved.length) {
+    const r = await fetch(`${base}/api/sync`, { method: 'PUT', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ ...subset(local, send), deleted: dropThere }) });
     const body = await r.json().catch(() => ({}));
     if (!r.ok) { console.error(`push failed: HTTP ${r.status} ${body.error || ''}`); process.exit(1); }
   }
   // Read it back: a file the desk did not store byte for byte is reported, and not recorded as agreed.
-  const stored = send.length ? hashes(await fetchDesk(cookie)) : {};
+  const stored = moved.length ? hashes(await fetchDesk(cookie)) : {};
   const damaged = send.filter((rel) => stored[rel] !== L[rel]);
-  agree(send.filter((rel) => !damaged.includes(rel)), L);
+  const kept = dropThere.filter((rel) => stored[rel] !== undefined);
+  agree(moved.filter((rel) => !damaged.includes(rel) && !kept.includes(rel)), L);
   console.log(`pushed ${send.length} files to ${base}`);
-  if (incoming.length) console.log(`  ${incoming.length} are newer or new on the desk and were left alone; pull takes them`);
+  if (dropThere.length) { console.log(`  deleted ${dropThere.length - kept.length} on the desk, as here:`); show(dropThere.filter((rel) => !kept.includes(rel))); }
+  if (incoming.length || dropHere.length) console.log(`  ${incoming.length + dropHere.length} are newer, new or deleted on the desk and were left alone; pull takes them`);
   if (!force && conflicts.length) { console.log(`  ${conflicts.length} left alone, ${CONFLICT_HELP}:`); show(conflicts); }
-  if (damaged.length) { console.error(`the desk did not store ${damaged.length} file(s) intact; push again:`); for (const rel of damaged) console.error(`    ${rel}`); process.exit(1); }
+  if (kept.length) { console.error(`the desk still has ${kept.length} file(s) deleted here. It runs code from before deletions travelled: push to main so it redeploys, then push again:`); for (const rel of kept) console.error(`    ${rel}`); }
+  if (damaged.length) { console.error(`the desk did not store ${damaged.length} file(s) intact; push again:`); for (const rel of damaged) console.error(`    ${rel}`); }
+  if (kept.length || damaged.length) process.exit(1);
 }

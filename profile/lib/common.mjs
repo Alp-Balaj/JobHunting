@@ -146,6 +146,17 @@ export function postingText(job, jdDoc) {
 export const slugify = (s) => String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'posting';
 
+/**
+ * One key per employer, however a board spells it: "Vexcash AG" and "vexcash" are the same company.
+ * The name as a slug, without the legal form at its end. '' when there is no name to go by.
+ */
+const LEGAL_FORMS = new Set(['gmbh', 'ag', 'se', 'kg', 'ug', 'inc', 'ltd', 'llc', 'plc', 'corp', 'co', 'bv', 'sa', 'srl', 'ab']);
+export function companyKey(name) {
+  const parts = String(name ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter(Boolean);
+  while (parts.length > 1 && LEGAL_FORMS.has(parts.at(-1))) parts.pop();
+  return parts.join('-').slice(0, 48).replace(/-+$/, '');
+}
+
 export const todayStr = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export function hasEvidence(skill) {

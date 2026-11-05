@@ -1,6 +1,6 @@
-// applications.yml: one entry per application CV that tailor.mjs produced, with the skills it committed
-// to learning. targets.json is the same data in the shape brian-brennt shows ("Before the interview").
-import { readFileSync, writeFileSync, existsSync, copyFileSync, mkdirSync } from 'node:fs';
+// applications.yml: one entry per application tailor.mjs recorded, with the CV it goes out with and the
+// skills it committed to learning. targets.json is the same data in the shape brian-brennt shows ("Before the interview").
+import { readFileSync, writeFileSync, existsSync, copyFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import * as yaml from 'js-yaml';
@@ -18,7 +18,7 @@ export function loadApplications() {
 }
 
 export function saveApplications(apps) {
-  const header = `# applications.yml — every application CV tailor.mjs produced, newest first.\n# status: ${STATUSES.join(' | ')}.  interview: YYYY-MM-DD once you have one; brian-brennt sprints toward the nearest.\n# committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.\n# Edit by hand or with: node track.mjs <slug> --status sent --interview 2026-11-20\n`;
+  const header = `# applications.yml — every application CV tailor.mjs produced, newest first.\n# status: ${STATUSES.join(' | ')}.  interview: YYYY-MM-DD once you have one; brian-brennt sprints toward the nearest.\n# committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.\n# cv: the file in cv/applications this one goes out with, when it is not its own <slug>.tex (two applications can share one); null once that file was deleted.\n# unlisted: skills the posting names that Alp lacks and a shared CV does not list, so nothing is claimed and nothing is owed.\n# Edit by hand or with: node track.mjs <slug> --status sent --interview 2026-11-20\n`;
   writeFileSync(FILE, header + yaml.dump({ applications: apps }, { lineWidth: 120, noRefs: true }));
 }
 
@@ -29,20 +29,74 @@ export function upsertApplication(entry) {
   return apps;
 }
 
+/** Take an application out of applications.yml. Its CV file and any frozen PDF stay. Returns the entry removed. */
+export function removeApplication(slug) {
+  const apps = loadApplications();
+  const a = apps.find((x) => x.slug === slug);
+  if (!a) throw new Error(`no application ${slug}`);
+  saveApplications(apps.filter((x) => x !== a));
+  return a;
+}
+
+/** The CV file an application goes out with: its own <slug>.tex unless `cv` names another; null when it has none. */
+export const cvOf = (a) => (a.cv === undefined ? a.slug : a.cv);
+
+/** The skill ids a CV lists for its posting: the \wanted{...} line tailor.mjs writes. [] when the file has none. */
+export function wantedIds(texText) {
+  const m = /^[ \t]*\\wanted\{([^}]*)\}/m.exec(String(texText));
+  return m ? m[1].split(',').map((x) => x.trim()).filter(Boolean) : [];
+}
+
 /**
- * Copy cv/out/<slug>.pdf to cv/sent/<slug>-<date>.pdf after checking it carries no placeholder, and
+ * Point an application at a CV file, or at none (null). The gap skills its posting named are split
+ * again: the ones that CV lists are `committed`, the rest are `unlisted`. Does not save.
+ */
+export function attachCv(pipeline, a, cvSlug) {
+  if (cvSlug === null) { a.cv = null; return a; }
+  const f = path.join(repoPath(pipeline, 'cv'), 'applications', `${cvSlug}.tex`);
+  if (!existsSync(f)) throw new Error(`no CV at cv/applications/${cvSlug}.tex`);
+  const listed = new Set(wantedIds(readFileSync(f, 'utf8')));
+  const gaps = [...new Set([...(a.committed ?? []), ...(a.unlisted ?? [])])];
+  if (cvSlug === a.slug) delete a.cv; else a.cv = cvSlug;
+  a.committed = gaps.filter((id) => listed.has(id));
+  const rest = gaps.filter((id) => !listed.has(id));
+  if (rest.length) a.unlisted = rest; else delete a.unlisted;
+  return a;
+}
+
+/**
+ * Delete an application CV: the .tex and whatever was built from it in cv/out. Frozen PDFs in cv/sent
+ * stay. Applications that went out with it keep their record and have no CV. Returns their slugs.
+ */
+export function deleteCv(pipeline, cvSlug) {
+  const cv = repoPath(pipeline, 'cv');
+  const f = path.join(cv, 'applications', `${cvSlug}.tex`);
+  if (!existsSync(f)) throw new Error(`no CV at cv/applications/${cvSlug}.tex`);
+  rmSync(f);
+  const out = path.join(cv, 'out');
+  if (existsSync(out)) for (const n of readdirSync(out)) if (n.startsWith(`${cvSlug}.`)) rmSync(path.join(out, n), { force: true });
+  const apps = loadApplications();
+  const used = apps.filter((a) => cvOf(a) === cvSlug);
+  if (used.length) { for (const a of used) a.cv = null; saveApplications(apps); }
+  return used.map((a) => a.slug);
+}
+
+/**
+ * Copy the application's built PDF to cv/sent/<slug>-<date>.pdf after checking it carries no placeholder, and
  * record it on the application (`sent`, `pdf`). Throws when there is no PDF or a placeholder is in it:
  * a CV with one of those was not sent, or should not have been.
  */
 export function freezePdf(pipeline, a) {
   const cv = repoPath(pipeline, 'cv');
-  const src = path.join(cv, 'out', `${a.slug}.pdf`);
-  if (!existsSync(src)) throw new Error(`no PDF at cv/out/${a.slug}.pdf — build it first (cd cv && ./build.sh ${a.slug})`);
+  const from = cvOf(a);
+  if (!from) throw new Error(`${a.slug} has no CV attached — give it one first (node track.mjs ${a.slug} --cv <name>)`);
+  const src = path.join(cv, 'out', `${from}.pdf`);
+  if (!existsSync(src)) throw new Error(`no PDF at cv/out/${from}.pdf — build it first (cd cv && ./build.sh ${from})`);
   let text = null;
   try { text = execFileSync('pdftotext', [src, '-'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { /* no pdftotext here; skip the check */ }
   if (text !== null) {
     const found = [...new Set((text.match(/TODO|YOURHANDLE|YOURREPO|YOURAPP\.example/g) || []))];
-    if (found.length) throw new Error(`cv/out/${a.slug}.pdf still has placeholders (${found.join(', ')}). Fix the .tex, rebuild, then mark it sent.`);
+    if (found.length) throw new Error(`cv/out/${from}.pdf still has placeholders (${found.join(', ')}). Fix the .tex, rebuild, then mark it sent.`);
   } else {
     console.error('warning: pdftotext not found; could not check the PDF for placeholders');
   }

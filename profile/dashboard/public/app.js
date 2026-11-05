@@ -44,16 +44,20 @@ const ICONS = {
   alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
   book: '<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',
   copy: '<rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  building: '<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/>',
+  left: '<path d="m15 18-6-6 6-6"/>',
   inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
 };
 const I = (name, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 const CHEV = '<svg class="chev" viewBox="0 0 13 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0.5 0 12.5 50 0.5 100" vector-effect="non-scaling-stroke"/></svg>';
-const TABS = [['overview', 'Overview', 'grid'], ['jobs', 'Jobs', 'briefcase'], ['applications', 'Applications', 'send'], ['cvs', 'CVs', 'file'], ['learning', 'Learning', 'cap'], ['skills', 'Skills', 'layers']];
+const TABS = [['overview', 'Overview', 'grid'], ['jobs', 'Jobs', 'briefcase'], ['companies', 'Companies', 'building', 'Firms'], ['applications', 'Applications', 'send', 'Applied'], ['cvs', 'CVs', 'file'], ['learning', 'Learning', 'cap'], ['skills', 'Skills', 'layers']];
 
 let S = null;                 // server state
 let sel = null;               // the posting open in the inspector (job key)
 let visible = [];             // job keys in the order the list shows them
 let filters = { q: '', scope: 'all', source: '', minCov: 0, showHidden: false, sort: 'cov' };
+let coFilters = { q: '', scope: 'all', sort: 'jobs' };
 let skillQ = '';
 let cvSel = null; let cvPane = 'editor';
 const docs = new Map();       // slug → { text: as saved, draft: as typed, mtime: the file's when it was read, saved }
@@ -61,7 +65,7 @@ const jds = new Map();        // job key → { at: fetchedAt, text }
 let busy = false; let logFrom = 0; let logTimer = null; let hideTimer = null;
 let lastTab = null; let inspKey = null; let dateTimer = null;
 
-const SCOPES = { all: () => true, new: (j) => j.isNew, wanted: (j) => j.wanted, nojd: (j) => j.jd?.status !== 'ok' };
+const SCOPES = { all: () => true, new: (j) => j.isNew, wanted: (j) => j.wanted, tracked: (j) => !!S.companies[j.companyKey]?.tracked, nojd: (j) => j.jd?.status !== 'ok' };
 const isOpen = (a) => !['rejected', 'withdrawn', 'offer'].includes(a.status);
 const skillName = (id) => nm(S.skills.find((s) => s.id === id)?.name ?? id);
 // Skills with nothing to drill yet: committed on an open application without a pack, or a skeleton waiting for one.
@@ -164,7 +168,7 @@ function keepFocus(root, draw) {
   const a = document.activeElement; let k = null;
   if (a && root.contains(a) && a !== root) {
     const d = a.dataset; const at = (x) => `[data-${x}="${CSS.escape(d[x])}"]`;
-    const q = a.id ? `#${CSS.escape(a.id)}` : d.act ? at('act') + ['key', 'scope', 'step', 'id', 'idx', 'pane', 'theme', 'go'].filter((x) => d[x] != null).map(at).join('') : d.row ? at('row') : null;
+    const q = a.id ? `#${CSS.escape(a.id)}` : d.act ? at('act') + ['key', 'slug', 'scope', 'step', 'id', 'idx', 'pane', 'theme', 'go'].filter((x) => d[x] != null).map(at).join('') : d.row ? at('row') : d.co ? at('co') : null;
     // The editor is refilled from its own file's copy (fillCv), never from what the last file's textarea held.
     if (q) k = { q, doc: d.doc, text: a.id !== 'cv-tex' && /^(text|search|textarea)$/.test(a.type) ? a.value : null, s: a.selectionStart, e: a.selectionEnd, top: a.scrollTop };
   }
@@ -204,12 +208,12 @@ function lesson(id, has, brief) {
   return cloud ? '<span class="lesson">No lesson yet</span>' : `<button class="btn small" data-act="learn" data-id="${esc(id)}">Start a lesson</button>`;
 }
 
-function askPosting() {
+function askPosting(pre = {}) {
   modal(`<form id="ap-form"><h2>Add a posting</h2>
     <p class="sheet-note">For a listing the scan does not cover, such as one on a company's own site. Title and company are read from the page when it states them; fill them in when it does not, or when you paste the description.</p>
     <div class="field"><label for="ap-url">Link to the posting</label><input type="text" id="ap-url" inputmode="url" placeholder="https://"></div>
     <div class="field"><label for="ap-title">Title</label><input type="text" id="ap-title"></div>
-    <div class="field"><label for="ap-company">Company</label><input type="text" id="ap-company"></div>
+    <div class="field"><label for="ap-company">Company</label><input type="text" id="ap-company" value="${esc(pre.company || '')}"></div>
     <div class="field"><label for="ap-location">Where <span class="faint">(optional)</span></label><input type="text" id="ap-location"></div>
     <div class="field"><label for="ap-text">Description <span class="faint">(optional: paste it when the page cannot be read)</span></label><textarea id="ap-text"></textarea></div>
     ${SHEET_ERR}<div class="sheet-foot"><button class="btn" type="button" id="m-cancel">Cancel</button><button class="btn primary" type="submit">Add posting</button></div></form>`, (box) => {
@@ -226,15 +230,47 @@ function askPosting() {
   });
 }
 
+// A name nothing has yet: acme, acme-2, acme-3.
+const freeName = (base, taken) => { let name = base; for (let n = 2; taken(name); n++) name = `${base.slice(0, 44)}-${n}`; return name; };
+const NAME = /^[a-z0-9][a-z0-9-]{0,47}$/;
+// Who a CV goes out to, by company; two applications at one company are told apart by their titles.
+const usedBy = (f, self) => f.usedBy.filter((u) => u.slug !== self).map((u) => (f.usedBy.some((o) => o !== u && o.company === u.company) ? `${u.company} (${u.title})` : u.company));
+const cvLabel = (f, self) => { const others = usedBy(f, self); return `${f.slug}.tex${others.length ? `, used by ${others.join(', ')}` : ''}`; };
+
+// Starting an application: a CV written for the posting, or one that exists already (two applications, one page).
 function askSlug(job, onOk) {
-  modal(`<form id="sl-form"><h2>Generate a CV for ${esc(job.company)}</h2>
-    <p class="sheet-note">${esc(job.title)}. Every skill the posting names goes on this CV; the ones you lack become lessons in brian-brennt.</p>
-    <div class="field"><label for="slug">File name, saved as cv/applications/&lt;name&gt;.tex</label><input type="text" id="slug" value="${esc(slugify(job.company))}" autocapitalize="off" spellcheck="false"></div>
-    ${job.jd?.status === 'ok' ? '' : '<p class="sheet-note warn">No full description fetched for this posting yet; the CV will be judged on the title. Fetch it first for a better result.</p>'}
-    ${SHEET_ERR}<div class="sheet-foot"><button class="btn" type="button" id="m-cancel">Cancel</button><button class="btn primary" type="submit">Generate and build</button></div></form>`, (box) => {
+  const files = S.files; const isApp = (n) => S.applications.some((a) => a.slug === n); const isFile = (n) => files.some((f) => f.slug === n);
+  const near = files.find((f) => f.usedBy.some((u) => S.applications.find((a) => a.slug === u.slug)?.companyKey === job.companyKey));   // a CV already sent to this company
+  let mode = 'new';
+  modal(`<form id="sl-form"><h2>Apply to ${esc(job.company)}</h2>
+    <p class="sheet-note">${esc(job.title)}</p>
+    ${files.length ? `<div class="seg sheet-seg" role="group" aria-label="Which CV"><button type="button" data-mode="new">Write a new CV</button><button type="button" data-mode="reuse">Use a CV I have</button></div>` : ''}
+    <p class="sheet-note" id="sl-note"></p>
+    <div class="field" id="sl-cv-field" hidden><label for="sl-cv">CV to send</label><select id="sl-cv">${files.map((f) => `<option value="${esc(f.slug)}"${f === near ? ' selected' : ''}>${esc(cvLabel(f))}</option>`).join('')}</select></div>
+    <div class="field"><label for="slug" id="sl-label"></label><input type="text" id="slug" value="${esc(freeName(slugify(job.company), (n) => isApp(n) || isFile(n)))}" autocapitalize="off" spellcheck="false"></div>
+    ${job.jd?.status === 'ok' ? '' : '<p class="sheet-note warn">No full description fetched for this posting yet, so its skills are judged on the title. Fetch it first for a better result.</p>'}
+    ${SHEET_ERR}<div class="sheet-foot"><button class="btn" type="button" id="m-cancel">Cancel</button><button class="btn primary" type="submit" id="sl-ok"></button></div></form>`, (box) => {
+    const paint = () => {
+      const reuse = mode === 'reuse';
+      $$('[data-mode]', box).forEach((b) => { b.classList.toggle('active', b.dataset.mode === mode); b.setAttribute('aria-pressed', b.dataset.mode === mode); });
+      $('#sl-cv-field', box).hidden = !reuse; $('#m-err', box).hidden = true;
+      $('#sl-note', box).textContent = reuse
+        ? 'Nothing is written. The application is recorded against that CV. Of the skills this posting names that you lack, only the ones that CV already lists count as commitments.'
+        : 'Every skill the posting names goes on this CV; the ones you lack become lessons in brian-brennt.';
+      $('#sl-label', box).textContent = reuse ? 'Name of this application' : 'Name of the application and of its file, cv/applications/<name>.tex';
+      $('#sl-ok', box).textContent = reuse ? 'Use this CV' : 'Generate and build';
+    };
+    $$('[data-mode]', box).forEach((b) => { b.onclick = () => { mode = b.dataset.mode; paint(); }; });
     $('#m-cancel', box).onclick = closeModal;
-    $('#sl-form', box).onsubmit = (e) => { e.preventDefault(); const slug = $('#slug', box).value.trim(); if (!/^[a-z0-9][a-z0-9-]{0,47}$/.test(slug)) return sheetError(box, 'Lowercase letters, digits and dashes only.', '#slug'); closeModal(); onOk(slug); };
-    $('#slug', box).select();
+    $('#sl-form', box).onsubmit = (e) => {
+      e.preventDefault(); const slug = $('#slug', box).value.trim();
+      if (!NAME.test(slug)) return sheetError(box, 'Lowercase letters, digits and dashes only.', '#slug');
+      if (isApp(slug)) return sheetError(box, `An application named ${slug} already exists. Give this one another name.`, '#slug');
+      if (mode === 'new' && isFile(slug)) return sheetError(box, `A CV named ${slug}.tex already exists. Pick another name, or use that CV.`, '#slug');
+      const cv = mode === 'reuse' ? $('#sl-cv', box).value : null;
+      closeModal(); onOk(slug, cv);
+    };
+    paint(); $('#slug', box).select();
   });
 }
 
@@ -247,7 +283,7 @@ function render() {
   const name = TABS.some(([id]) => id === tab) ? tab : 'overview';
   const view = $('#view');
   paintNav(name); paintScan(); paintAbout();
-  const fn = { overview: viewOverview, jobs: viewJobs, applications: viewApplications, cvs: viewCvs, learning: viewLearning, skills: viewSkills }[name];
+  const fn = { overview: viewOverview, jobs: viewJobs, companies: viewCompanies, applications: viewApplications, cvs: viewCvs, learning: viewLearning, skills: viewSkills }[name];
   keepFocus(view, () => { view.innerHTML = fn(arg); if (name === 'cvs') fillCv(); });
   if (name === 'cvs') loadCv();
   if (name !== lastTab) { lastTab = name; window.scrollTo(0, 0); view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter'); }
@@ -259,7 +295,7 @@ function paintNav(tab) {
     applications: [S.applications.filter(isOpen).length, 'open applications'],
     learning: [lessonsToWrite().length, 'lessons still to write'],
   };
-  const html = TABS.map(([id, label, icon]) => `<a href="#${id}"${id === tab ? ' class="active" aria-current="page"' : ''}>${I(icon)}<span>${label}</span>${counts[id]?.[0] ? `<span class="nav-count num" title="${counts[id][0]} ${counts[id][1]}">${counts[id][0]}</span>` : ''}</a>`).join('');
+  const html = TABS.map(([id, label, icon, short]) => `<a href="#${id}"${id === tab ? ' class="active" aria-current="page"' : ''}>${I(icon)}<span${short ? ` data-short="${short}"` : ''}>${label}</span>${counts[id]?.[0] ? `<span class="nav-count num" title="${counts[id][0]} ${counts[id][1]}">${counts[id][0]}</span>` : ''}</a>`).join('');
   if (html !== paintNav.last) { paintNav.last = html; $('#tabs').innerHTML = html; }
 }
 function paintScan() {
@@ -285,6 +321,8 @@ function nextUp() {
   }
   if (!S.scan.scannedAt) out.push({ icon: 'refresh', tone: 'tint', title: 'No scan yet', sub: 'Scan the boards to fill the desk', act: 'scan', cta: 'Scan now' });
   else if (Date.now() - new Date(S.scan.scannedAt).getTime() > 20 * 3.6e6) out.push({ icon: 'refresh', title: `The last scan was ${ago(S.scan.scannedAt)}`, sub: 'Boards change daily', act: 'scan', cta: 'Scan now' });
+  const watched = jobs.filter((j) => j.isNew && !j.application && SCOPES.tracked(j)); const at = [...new Set(watched.map((j) => j.companyKey))];
+  if (watched.length) out.push({ icon: 'building', tone: 'tint', title: `${plural(watched.length, 'new posting')} at ${at.length === 1 ? watched[0].company : 'companies you track'}`, sub: at.length === 1 ? watched.map((j) => j.title).join(', ') : [...new Set(watched.map((j) => j.company))].join(', '), go: at.length === 1 ? `#companies/${at[0]}` : '#jobs', scope: at.length === 1 ? '' : 'tracked', cta: 'Open' });
   const fresh = jobs.filter((j) => j.isNew && !j.application);
   if (fresh.length) out.push({ icon: 'inbox', tone: 'tint', title: `${plural(fresh.length, 'new posting')} to look through`, sub: 'First seen in the last scan', go: '#jobs', scope: 'new', cta: 'Review' });
   const wanted = jobs.filter((j) => j.wanted && !j.application);
@@ -367,10 +405,10 @@ function viewJobs() {
   const seg = (id, label) => `<button class="${filters.scope === id ? 'active' : ''}" data-act="scope" data-scope="${id}" aria-pressed="${filters.scope === id}">${label}${id === 'all' ? '' : `<span class="n num">${base.filter(SCOPES[id]).length}</span>`}</button>`;
   const opt = (v, label, cur) => `<option value="${esc(v)}"${String(cur) === String(v) ? ' selected' : ''}>${esc(label)}</option>`;
   return `
-  <header class="head"><div><h1>Jobs</h1><p class="lede">${plural(S.jobs.length, 'posting')} from the last scan. Star the ones you want; generate a CV when you are ready.</p></div><button class="btn" data-act="add-posting">${I('plus')}Add posting</button></header>
+  <header class="head"><div><h1>Jobs</h1><p class="lede">${plural(S.jobs.length, 'posting')} from the last scan. Star the ones you want; start an application when you are ready.</p></div><button class="btn" data-act="add-posting">${I('plus')}Add posting</button></header>
   <div class="toolbar">
     <label class="search">${I('search')}<input type="search" id="f-q" placeholder="Search title, company, place" value="${esc(filters.q)}" aria-label="Search postings"><kbd>/</kbd></label>
-    <div class="seg" role="group" aria-label="Show">${seg('all', 'All')}${seg('new', 'New')}${seg('wanted', 'Wanted')}${seg('nojd', 'No description')}</div>
+    <div class="seg" role="group" aria-label="Show">${seg('all', 'All')}${seg('new', 'New')}${seg('wanted', 'Wanted')}${base.some(SCOPES.tracked) || filters.scope === 'tracked' ? seg('tracked', 'Tracked') : ''}${seg('nojd', 'No description')}</div>
     <div class="filters">
     <select id="f-source" aria-label="Source">${opt('', 'All sources', filters.source)}${sources.map((s) => opt(s, s, filters.source)).join('')}</select>
     <select id="f-cov" aria-label="Minimum match">${[[0, 'Any match'], [50, '50% and up'], [75, '75% and up'], [90, '90% and up']].map(([v, l]) => opt(v, l, filters.minCov)).join('')}</select>
@@ -387,12 +425,12 @@ function viewJobs() {
 
 const badges = (j) => `${j.isNew ? '<span class="chip new" title="First seen in the last scan">new</span>' : ''}${j.source === 'manual' ? '<span class="chip" title="Added by hand, not found by the scan">added</span>' : ''}${j.gone ? `<span class="chip gone" title="No longer listed by its board${typeof j.gone === 'string' ? `; last seen ${esc(j.gone)}` : ''}">gone</span>` : ''}${j.application ? statusPill(j.application.status) : ''}`;
 
-function rowJob(j) {
+function rowJob(j, inCompany) {   // inCompany: on a company's own page, where its name need not repeat on every row
   const gaps = [...(j.skills?.['not-yet'] || []).map((s) => chip(s, 'not-yet')), ...(j.skills?.learning || []).map((s) => chip(s, 'learning'))];
   return `<div class="job${sel === j.key ? ' sel' : ''}${j.hidden ? ' dim' : ''}${j.gone ? ' gone' : ''}" data-row="${j.key}" tabindex="0">
     <button class="star${j.wanted ? ' on' : ''}" data-act="want" data-key="${j.key}" aria-pressed="${j.wanted}" aria-label="Want this" title="${j.wanted ? 'Wanted' : 'Want this'}">${I('star')}</button>
     <div class="job-main"><div class="job-title">${breakable(j.title)} ${badges(j)}</div>
-      <div class="job-sub"><span>${esc(j.company)}</span>${j.location ? `<span class="loc">${esc(j.location)}</span>` : ''}${j.postedAt ? `<span class="when">${posted(j.postedAt)}</span>` : ''}<span class="idx num">#${j.idx}</span></div></div>
+      <div class="job-sub">${inCompany ? '' : j.companyKey ? `<a href="#companies/${esc(j.companyKey)}" title="Everything about ${esc(j.company)}">${esc(j.company)}</a>` : `<span>${esc(j.company)}</span>`}${j.location ? `<span class="loc">${esc(j.location)}</span>` : ''}${j.postedAt ? `<span class="when">${posted(j.postedAt)}</span>` : ''}<span class="idx num">#${j.idx}</span></div></div>
     <div class="job-posted" title="${esc(j.postedAt || '')}">${posted(j.postedAt)}</div>
     <div class="job-match">${cov(j.coverage)}${j.jd?.status === 'ok' ? '' : `<span class="sub">${j.jd ? esc(j.jd.status === 'thin' ? 'no readable text' : j.jd.status) : 'title only'}</span>`}</div>
     <div class="job-gaps chips">${gaps.slice(0, 3).join('')}${gaps.length > 3 ? `<span class="chip more">+${gaps.length - 3}</span>` : ''}</div>
@@ -416,12 +454,12 @@ function inspector(j) {
   </header>
   <div class="insp-body">
     <h2 class="insp-title">${breakable(j.title)}</h2>
-    <p class="insp-co"><b>${esc(j.company)}</b>${j.location ? `<span>${esc(j.location)}</span>` : ''}</p>
+    <p class="insp-co">${j.companyKey ? `<a href="#companies/${esc(j.companyKey)}" title="Everything about ${esc(j.company)}"><b>${esc(j.company)}</b></a>` : `<b>${esc(j.company)}</b>`}${j.location ? `<span>${esc(j.location)}</span>` : ''}</p>
     ${j.isNew || j.gone || app || j.source === 'manual' ? `<div class="insp-tags">${badges(j)}</div>` : ''}
     <div class="insp-actions">
-      ${app ? `<a class="btn primary" href="#cvs/${esc(app.slug)}">Open CV</a><button class="btn" data-act="tailor" data-key="${j.key}" data-force="1">Regenerate CV</button>` : `<button class="btn primary" data-act="tailor" data-key="${j.key}">Generate CV</button>`}
+      ${app ? `${app.cv ? `<a class="btn primary" href="#cvs/${esc(app.cv)}">Open CV</a>` : ''}<button class="btn${app.cv ? '' : ' primary'}" data-act="tailor" data-key="${j.key}" data-force="1">${app.cv === app.slug ? 'Regenerate CV' : app.cv ? 'Write its own CV' : 'Write a CV'}</button>` : `<button class="btn primary" data-act="tailor" data-key="${j.key}">Start application</button>`}
       <button class="btn${j.wanted ? ' on' : ''}" data-act="want" data-key="${j.key}" aria-pressed="${j.wanted}">${I('star', j.wanted ? 'solid' : '')}${j.wanted ? 'Wanted' : 'Want this'}</button>
-      <button class="btn" data-act="hide" data-key="${j.key}" data-val="${j.hidden ? 0 : 1}">${I('eyeoff')}${j.hidden ? 'Unhide' : 'Hide'}</button>
+      ${j.muted ? `<a class="btn on" href="#companies/${esc(j.companyKey)}" title="Its company is muted; unmute it on the company's page">${I('eyeoff')}Company muted</a>` : `<button class="btn" data-act="hide" data-key="${j.key}" data-val="${j.hidden ? 0 : 1}">${I('eyeoff')}${j.hidden ? 'Unhide' : 'Hide'}</button>`}
     </div>
     <section class="insp-sec"><h3>Match</h3>
       ${j.coverage == null ? '<p class="muted small">Not analysed yet. Fetch the description, or scan again.</p>' : `<div class="match ${tone}"><b class="num">${j.coverage}%</b><span class="muted small">across ${plural(j.requirements ?? 0, 'skill')} the posting names${ok ? '' : ', judged on the title'}</span></div>`}
@@ -445,8 +483,13 @@ function inspector(j) {
   <footer class="keys"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>S</kbd> want</span><span><kbd>/</kbd> search</span><span><kbd>Esc</kbd> close</span></footer>`;
 }
 
+// The posting the inspector shows: the selected one, on Jobs or on the page of its own company.
+function inspJob() {
+  const [tab, arg] = route(); const j = sel ? S.jobs.find((x) => x.key === sel) : null;
+  return j && (tab === 'jobs' || (tab === 'companies' && j.companyKey === arg)) ? j : null;
+}
 function renderInspector() {
-  const el = $('#inspector'); const j = route()[0] === 'jobs' && sel ? S.jobs.find((x) => x.key === sel) : null;
+  const el = $('#inspector'); const j = inspJob();
   document.body.classList.toggle('has-inspector', !!j); el.hidden = !j; $('#scrim').hidden = !j;
   if (!j) { inspKey = null; return; }
   const top = inspKey === j.key ? $('.insp-body', el)?.scrollTop || 0 : 0;
@@ -485,34 +528,186 @@ function setHidden(key, hidden) {
   const j = S.jobs.find((x) => x.key === key); if (!j) return;
   const i = visible.indexOf(key);
   j.hidden = hidden;
-  if (hidden && !filters.showHidden && sel === key) sel = visible[i + 1] ?? visible[i - 1] ?? null;
+  if (hidden && !filters.showHidden && sel === key && route()[0] === 'jobs') sel = visible[i + 1] ?? visible[i - 1] ?? null;
   render();
   act({ type: 'shortlist', key, hidden });
   if (hidden) toast(`Hid the ${j.company} posting`, { action: ['Undo', () => setHidden(key, false)] });
 }
-async function tailor(key, force) {
+async function tailor(key, again) {
   const j = S.jobs.find((x) => x.key === key); if (!j) return;
-  if (!force) return askSlug(j, (slug) => act({ type: 'tailor', idx: j.idx, slug }));
-  const slug = j.application.slug;
-  if (await confirmSheet({ title: `Regenerate the CV for ${j.company}?`, note: `This writes cv/applications/${slug}.tex again from the posting. Anything you edited in that file is replaced.`, ok: 'Regenerate', danger: true })) act({ type: 'tailor', idx: j.idx, slug, force: true });
+  const app = j.application;
+  if (!again || !app) return askSlug(j, (slug, cv) => act({ type: 'tailor', idx: j.idx, slug, ...(cv ? { cv } : {}) }));
+  // Writing <slug>.tex for an application that has one replaces it; for one that shares a CV or has none, it gives it its own.
+  const slug = app.slug; const exists = S.files.some((f) => f.slug === slug);
+  const ask = app.cv === slug
+    ? { title: `Regenerate the CV for ${j.company}?`, note: `This writes cv/applications/${slug}.tex again from the posting. Anything you edited in that file is replaced.`, ok: 'Regenerate', danger: true }
+    : { title: app.cv ? `Write ${j.company} its own CV?` : `Write a CV for ${j.company}?`, note: `This application ${app.cv ? `goes out with ${app.cv}.tex. A new cv/applications/${slug}.tex is written from the posting and takes its place` : `has no CV. cv/applications/${slug}.tex is written from the posting`}${exists ? '. A file of that name exists and is replaced' : ''}.`, ok: 'Write it', danger: exists };
+  if (await confirmSheet(ask)) act({ type: 'tailor', idx: j.idx, slug, force: exists });
+}
+
+// ───────────────────────────── companies ─────────────────────────────
+// Employers come from three places: the postings on the desk, the applications, and what Alp wrote down (S.companies).
+function companies() {
+  const m = new Map();
+  const at = (key, name) => { if (!key) return null; if (!m.has(key)) m.set(key, { key, name, jobs: [], apps: [], rec: S.companies[key] || {} }); return m.get(key); };
+  for (const j of S.jobs) at(j.companyKey, j.company)?.jobs.push(j);
+  for (const a of S.applications) at(a.companyKey, a.company)?.apps.push(a);
+  for (const [key, r] of Object.entries(S.companies)) at(key, r.name || key);
+  return [...m.values()].map((c) => {
+    const live = c.jobs.filter((j) => !j.gone);
+    return { ...c, tracked: !!c.rec.tracked, muted: !!c.rec.muted, live, fresh: live.filter((j) => j.isNew).length, best: Math.max(-1, ...live.map((j) => j.coverage ?? -1)) };
+  });
+}
+const CO_SCOPES = { all: (c) => !c.muted, tracked: (c) => c.tracked, applied: (c) => c.apps.length > 0, muted: (c) => c.muted };
+// A record is kept under the company's key with its name, so it still says who it is about once the postings are gone.
+function saveCompany(key, patch) { const c = companies().find((x) => x.key === key); return act({ type: 'company', key, name: c?.name, ...patch }); }
+async function muteCompany(key) {
+  const c = companies().find((x) => x.key === key); if (!c) return;
+  const r = await saveCompany(key, { muted: !c.muted });
+  if (r && !c.muted) toast(`Muted ${c.name}${c.live.length ? `: ${plural(c.live.length, 'posting')} out of Jobs` : ''}`, { action: ['Undo', () => saveCompany(key, { muted: false, tracked: c.tracked })] });   // muting untracks, so undoing it puts that back too
+}
+
+function viewCompanies(arg) {
+  const all = companies();
+  const one = arg && all.find((c) => c.key === arg);
+  if (one) return viewCompany(one);
+  visible = [];
+  const words = coFilters.q.toLowerCase().split(/\s+/).filter(Boolean);   // every word, anywhere in the name or the notes
+  const rows = all.filter((c) => CO_SCOPES[coFilters.scope](c) && words.every((w) => `${c.name} ${c.rec.note || ''}`.toLowerCase().includes(w)));
+  const by = { jobs: (a, b) => b.live.length - a.live.length, match: (a, b) => b.best - a.best, name: () => 0 }[coFilters.sort];
+  rows.sort((a, b) => (b.tracked - a.tracked) || by(a, b) || a.name.localeCompare(b.name));   // tracked companies lead, whatever the order
+  const n = (id) => all.filter(CO_SCOPES[id]).length;
+  const seg = (id, label) => `<button class="${coFilters.scope === id ? 'active' : ''}" data-act="co-scope" data-scope="${id}" aria-pressed="${coFilters.scope === id}">${label}${id === 'all' ? '' : `<span class="n num">${n(id)}</span>`}</button>`;
+  const opt = (v, label) => `<option value="${v}"${coFilters.sort === v ? ' selected' : ''}>${label}</option>`;
+  return `
+  <header class="head"><div><h1>Companies</h1><p class="lede">Every employer behind a posting or an application, and the ones you add yourself. Track the ones to keep an eye on, keep notes on them, mute the ones you never want to see.</p></div><button class="btn" data-act="add-company">${I('plus')}Add company</button></header>
+  <div class="toolbar">
+    <label class="search">${I('search')}<input type="search" id="co-q" placeholder="Search companies and notes" value="${esc(coFilters.q)}" aria-label="Search companies"><kbd>/</kbd></label>
+    <div class="seg" role="group" aria-label="Show">${seg('all', 'All')}${seg('tracked', 'Tracked')}${seg('applied', 'Applied')}${n('muted') || coFilters.scope === 'muted' ? seg('muted', 'Muted') : ''}</div>
+    <div class="filters"><select id="co-sort" aria-label="Sort">${opt('jobs', 'Most postings')}${opt('match', 'Best match')}${opt('name', 'By name')}</select></div>
+  </div>
+  <div class="list">
+    <div class="list-head co-head"><span></span><span>Company</span><span>Postings</span><span class="h-match">Best match</span><span class="h-apps">Applications</span></div>
+    ${rows.map(rowCompany).join('') || `<div class="empty" style="padding:28px 20px">${coFilters.scope === 'tracked' && !coFilters.q ? 'No tracked companies yet. Star one to keep it at the top of this list and hear about its new postings.' : coFilters.scope === 'applied' && !coFilters.q ? 'No applications yet.' : 'Nothing matches.'} ${coFilters.scope !== 'all' || coFilters.q ? '<button class="btn small" data-act="co-clear">Show all</button>' : ''}</div>`}
+  </div>
+  <p class="small faint num" style="margin-top:10px">${rows.length} of ${all.length} shown</p>`;
+}
+
+function rowCompany(c) {
+  const where = [...new Set(c.live.map((j) => j.location).filter(Boolean))];
+  const sub = c.rec.note ? c.rec.note.trim().split('\n')[0] : `${where.slice(0, 2).join(' · ')}${where.length > 2 ? ` +${where.length - 2}` : ''}`;
+  return `<div class="co-row${c.muted ? ' dim' : ''}" data-co="${esc(c.key)}" tabindex="0">
+    <button class="star${c.tracked ? ' on' : ''}" data-act="co-track" data-key="${esc(c.key)}" aria-pressed="${c.tracked}" aria-label="Track ${esc(c.name)}" title="${c.tracked ? 'Tracked' : 'Track this company'}">${I('star')}</button>
+    <div class="co-who"><a class="co-name" href="#companies/${esc(c.key)}">${esc(c.name)}</a>${sub ? `<div class="sub clip">${esc(sub)}</div>` : ''}</div>
+    <div class="co-count">${c.live.length ? `<b class="num">${c.live.length}</b> open${c.fresh ? ` <span class="chip new">${c.fresh} new</span>` : ''}` : `<span class="faint">${c.jobs.length ? 'None open' : 'None seen'}</span>`}</div>
+    <div class="co-match">${cov(c.best < 0 ? null : c.best)}</div>
+    <div class="co-apps chips">${c.apps.map((a) => statusPill(a.status)).join('')}</div>
+  </div>`;
+}
+
+// One company: its postings (the inspector opens on them as it does in Jobs), its applications, and Alp's own notes.
+function viewCompany(c) {
+  const rank = (j) => (j.gone ? 2 : j.hidden && !j.muted ? 1 : 0);
+  const jobs = [...c.jobs].sort((a, b) => rank(a) - rank(b) || ((b.postedAt || b.firstSeen || '') < (a.postedAt || a.firstSeen || '') ? -1 : 1));
+  visible = jobs.map((j) => j.key);
+  const r = c.rec; const k = esc(c.key); const gone = c.jobs.length - c.live.length;
+  const link = (id, label) => `<div class="field"><label for="co-${id}">${label}</label><div class="with-link"><input type="text" id="co-${id}" data-co-field="${id}" data-key="${k}" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://" value="${esc(r[id] || '')}">${r[id] ? `<a class="btn icon" href="${href(r[id])}" target="_blank" rel="noopener noreferrer" aria-label="Open the ${label.toLowerCase()}" title="Open the ${label.toLowerCase()}">${I('external')}</a>` : ''}</div></div>`;
+  return `
+  <a class="back" href="#companies">${I('left')}Companies</a>
+  <header class="head"><div><h1>${esc(c.name)}</h1><p class="lede">${c.jobs.length ? `${plural(c.live.length, 'open posting')} on the desk${gone ? `, ${gone} no longer listed` : ''}` : 'No postings on the desk'}${c.apps.length ? `. ${plural(c.apps.length, 'application')}.` : '.'}</p></div>
+    <div class="head-actions">
+      <button class="btn${c.tracked ? ' on' : ''}" data-act="co-track" data-key="${k}" aria-pressed="${c.tracked}" title="Tracked companies lead the list, and their new postings show up in Next up">${I('star', c.tracked ? 'solid' : '')}${c.tracked ? 'Tracked' : 'Track'}</button>
+      <button class="btn${c.muted ? ' on' : ''}" data-act="co-mute" data-key="${k}" aria-pressed="${c.muted}" title="A muted company's postings stay out of Jobs and out of the counts">${I('eyeoff')}${c.muted ? 'Muted' : 'Mute'}</button>
+      <button class="btn" data-act="add-posting" data-company="${esc(c.name)}">${I('plus')}Add posting</button>
+    </div></header>
+  ${c.muted ? `<div class="note-bar">${I('eyeoff')}<span>Muted: its postings stay out of Jobs and out of the counts. They are still listed here.</span></div>` : ''}
+  <div class="co-cols">
+    <div class="co-main">
+      <div class="list">
+        <div class="list-head"><span></span><span>Posting</span><span class="h-posted">Posted</span><span>Match</span><span class="h-gaps">To learn</span><span></span></div>
+        ${jobs.map((j) => rowJob(j, true)).join('') || `<div class="empty" style="padding:22px 20px">No postings from ${esc(c.name)} on the desk. ${r.careers ? `Look through its <a href="${href(r.careers)}" target="_blank" rel="noopener noreferrer">careers page</a> and bring in what you find with Add posting.` : 'Save its careers page under About to keep it one click away, and bring in what you find there with Add posting.'}</div>`}
+      </div>
+      ${c.apps.length ? `<section class="card"><div class="card-head"><h2>Applications</h2><a class="small" href="#applications">All applications</a></div>
+        <ul class="rows">${c.apps.map((a) => `<li><span class="grow"><span class="title">${esc(a.title)}</span><span class="sub"> Created ${shortDate(a.created)}${a.sent ? `, sent ${shortDate(a.sent)}` : ''}${isDay(a.interview) ? `, interview ${until(a.interview)}` : ''}</span></span>${statusPill(a.status)}${a.file ? `<a class="btn small" href="#cvs/${esc(a.cv)}">${I('pencil')}CV</a>` : ''}</li>`).join('')}</ul></section>` : ''}
+    </div>
+    <aside class="card co-about"><div class="card-head"><h2>About</h2>${r.updated ? `<span class="aside">edited ${ago(r.updated)}</span>` : ''}</div>
+      ${link('website', 'Website')}
+      ${link('careers', 'Careers page')}
+      <div class="field"><label for="co-note">Notes</label><textarea id="co-note" data-co-field="note" data-key="${k}" placeholder="What they build, who you spoke to, the salary range, why you want to work there, or why not">${esc(r.note || '')}</textarea></div>
+      <p class="sub">Saved when you leave a field.</p>
+    </aside>
+  </div>`;
+}
+
+function askCompany() {
+  modal(`<form id="co-form"><h2>Add a company</h2>
+    <p class="sheet-note">For an employer the scan has not come across. It starts out tracked; postings found later under the same name land on its page.</p>
+    <div class="field"><label for="cn-name">Name</label><input type="text" id="cn-name"></div>
+    <div class="field"><label for="cn-website">Website <span class="faint">(optional)</span></label><input type="text" id="cn-website" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://"></div>
+    <div class="field"><label for="cn-careers">Careers page <span class="faint">(optional)</span></label><input type="text" id="cn-careers" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://"></div>
+    <div class="field"><label for="cn-note">Notes <span class="faint">(optional)</span></label><textarea id="cn-note"></textarea></div>
+    ${SHEET_ERR}<div class="sheet-foot"><button class="btn" type="button" id="m-cancel">Cancel</button><button class="btn primary" type="submit">Add company</button></div></form>`, (box) => {
+    const v = (id) => $(id, box).value.trim();
+    $('#m-cancel', box).onclick = closeModal;
+    $('#co-form', box).onsubmit = async (e) => {
+      e.preventDefault();
+      if (!/[a-z0-9]/i.test(v('#cn-name'))) return sheetError(box, 'Give the company a name.', '#cn-name');
+      const r = await act({ type: 'company', name: v('#cn-name'), website: v('#cn-website'), careers: v('#cn-careers'), note: v('#cn-note'), tracked: true });
+      if (r?.key) { closeModal(); location.hash = `#companies/${r.key}`; }
+    };
+    $('#cn-name', box).focus();
+  });
 }
 
 // ───────────────────────────── applications ─────────────────────────────
 function viewApplications() {
   const apps = S.applications;
   return `
-  <header class="head"><div><h1>Applications</h1><p class="lede">Every CV you generated, and where it stands. Set an interview date and brian-brennt starts counting down to it.</p></div></header>
+  <header class="head"><div><h1>Applications</h1><p class="lede">Every application, the CV it goes out with, and where it stands. Set an interview date and brian-brennt starts counting down to it.</p></div></header>
   ${apps.length ? `<div class="list apps">
     <div class="list-head apps-head"><span>Company</span><span>Status</span><span>Interview</span><span>Match</span><span>Committed to learn</span><span></span></div>
-    ${apps.map((a) => `<div class="app-row">
-      <div class="app-who"><div class="title">${esc(a.company)}</div><a href="${href(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a><div class="sub">Created ${shortDate(a.created)}${a.sent ? `, sent ${shortDate(a.sent)}` : ''}</div></div>
+    ${apps.map((a) => { const shared = a.file ? usedBy(a.file, a.slug) : []; return `<div class="app-row">
+      <div class="app-who">${a.companyKey ? `<a class="title" href="#companies/${esc(a.companyKey)}">${esc(a.company)}</a>` : `<div class="title">${esc(a.company)}</div>`}<a href="${href(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a><div class="sub">Created ${shortDate(a.created)}${a.sent ? `, sent ${shortDate(a.sent)}` : ''}</div>
+        <div class="sub">${a.file ? `CV <a href="#cvs/${esc(a.cv)}">${esc(a.cv)}.tex</a>${shared.length ? `, shared with ${esc(shared.join(', '))}` : ''}` : '<span class="warn">No CV attached</span>'}</div></div>
       <div><div class="cell-label">Status</div><select class="st st-${esc(a.status)}" id="st-${esc(a.slug)}" data-status="${esc(a.slug)}" aria-label="Status of the ${esc(a.company)} application">${S.statuses.map((s) => `<option value="${esc(s)}"${a.status === s ? ' selected' : ''}>${esc(cap(s))}</option>`).join('')}</select></div>
       <div class="app-int"><div class="cell-label">Interview</div><input type="date" id="iv-${esc(a.slug)}" data-interview="${esc(a.slug)}" value="${esc(a.interview || '')}" aria-label="Interview date with ${esc(a.company)}">${isDay(a.interview) ? `<span class="sub">${cap(until(a.interview))}</span>` : ''}</div>
       <div class="app-match"><div class="cell-label">Match</div>${cov(a.coverage)}</div>
-      <div class="app-skills"><div class="cell-label">Committed to learn</div><div class="chips">${a.committedSkills.map(packChip).join('') || '<span class="faint small">Nothing: you have it all</span>'}</div></div>
-      <div class="app-actions">${a.file?.hasPdf ? `<a class="btn small" href="/pdf/${esc(a.slug)}.pdf" target="_blank">PDF</a>` : ''}${a.pdf ? `<a class="btn small" href="/pdf/${esc(a.pdf)}" target="_blank" title="The PDF as it was sent${a.sent ? ` on ${esc(a.sent)}` : ''}">Sent PDF</a>` : ''}<a class="btn small" href="#cvs/${esc(a.slug)}">${I('pencil')}Edit CV</a></div>
-    </div>`).join('')}
-  </div>` : '<div class="card"><div class="empty">No applications yet. Open a posting in Jobs and generate a CV for it.</div></div>'}`;
+      <div class="app-skills"><div class="cell-label">Committed to learn</div><div class="chips">${a.committedSkills.map(packChip).join('') || '<span class="faint small">Nothing: you have it all</span>'}</div>${a.unlistedSkills.length ? `<div class="sub" title="The posting names these and you lack them, but the CV this application goes out with does not list them, so they are not commitments">Also asked for, not on this CV: ${esc(a.unlistedSkills.map((s) => nm(s.name)).join(', '))}</div>` : ''}</div>
+      <div class="app-actions">${a.file?.hasPdf ? `<a class="btn small" href="/pdf/${esc(a.cv)}.pdf" target="_blank">PDF</a>` : ''}${a.pdf ? `<a class="btn small" href="/pdf/${esc(a.pdf)}" target="_blank" title="The PDF as it was sent${a.sent ? ` on ${esc(a.sent)}` : ''}">Sent PDF</a>` : ''}${a.file ? `<a class="btn small" href="#cvs/${esc(a.cv)}">${I('pencil')}Edit CV</a>` : ''}<span class="brk"></span><button class="btn small" data-act="app-cv" data-slug="${esc(a.slug)}" title="Pick the CV this application goes out with">${a.file ? 'Change CV' : 'Choose a CV'}</button><button class="btn small icon danger" data-act="app-delete" data-slug="${esc(a.slug)}" aria-label="Delete the ${esc(a.company)} application" title="Delete this application">${I('trash')}</button></div>
+    </div>`; }).join('')}
+  </div>` : '<div class="card"><div class="empty">No applications yet. Open a posting in Jobs and start one.</div></div>'}`;
+}
+
+// Which CV an application goes out with. Several applications can share one file.
+function askAppCv(slug) {
+  const a = S.applications.find((x) => x.slug === slug); if (!a) return;
+  const cur = a.file ? a.cv : '';
+  modal(`<form id="ac-form"><h2>The CV for ${esc(a.company)}</h2>
+    <p class="sheet-note">${esc(a.title)}. Pick the file this application goes out with; several applications can share one.</p>
+    <div class="field"><label for="ac-cv">CV</label><select id="ac-cv">${S.files.map((f) => `<option value="${esc(f.slug)}"${f.slug === cur ? ' selected' : ''}>${esc(cvLabel(f, a.slug))}</option>`).join('')}<option value=""${cur ? '' : ' selected'}>No CV</option></select></div>
+    <p class="sheet-note">Of the skills this posting names that you lack, only the ones the chosen CV lists count as commitments. For a CV written for this posting, open the posting in Jobs.</p>
+    <div class="sheet-foot"><button class="btn" type="button" id="m-cancel">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`, (box) => {
+    $('#m-cancel', box).onclick = closeModal;
+    $('#ac-form', box).onsubmit = (e) => { e.preventDefault(); const cv = $('#ac-cv', box).value; closeModal(); if (cv !== cur) act({ type: 'app-cv', slug, cv: cv || null }); };
+    $('#ac-cv', box).focus();
+  });
+}
+
+function askDeleteApp(slug) {
+  const a = S.applications.find((x) => x.slug === slug); if (!a) return;
+  const alone = !!a.file && a.file.usedBy.every((u) => u.slug === a.slug);   // its CV can go with it only when nothing else uses that file
+  modal(`<form id="ad-form"><h2>Delete the ${esc(a.company)} application?</h2>
+    <p class="sheet-note">${esc(a.title)}. It leaves this list and brian-brennt's countdown.${a.committedSkills.length ? ' The skills it committed stay as they are in Learning.' : ''}${a.pdf ? ' The PDF you sent stays in cv/sent.' : ''}${a.file && !alone ? ` ${esc(a.cv)}.tex stays: another application uses it.` : ''}</p>
+    ${alone ? `<label class="check"><input type="checkbox" id="ad-cv">Also delete its CV, ${esc(a.cv)}.tex</label>` : ''}
+    <div class="sheet-foot"><button class="btn" type="button" id="m-cancel">Cancel</button><button class="btn primary danger" type="submit">Delete</button></div></form>`, (box) => {
+    $('#m-cancel', box).onclick = closeModal;
+    $('#ad-form', box).onsubmit = async (e) => {
+      e.preventDefault(); const withCv = !!$('#ad-cv', box)?.checked; closeModal();
+      const r = await act({ type: 'app-delete', slug, withCv });
+      if (r?.state) { if (withCv) docs.delete(a.cv); toast(`Deleted the ${a.company} application`); }
+    };
+    $('#m-cancel', box).focus();   // Enter must not be the destructive answer
+  });
 }
 
 // ───────────────────────────── CVs ─────────────────────────────
@@ -522,15 +717,17 @@ function viewCvs(arg) {
   cvSel = has(arg) ? arg : has(cvSel) ? cvSel : (files[0]?.slug || null);
   const f = files.find((x) => x.slug === cvSel);
   return `
-  <header class="head"><div><h1>CVs</h1><p class="lede">One LaTeX file per application. Edit the summary, cut blocks, build, read the PDF.</p></div></header>
-  ${files.length ? `<nav class="doc-tabs" aria-label="Application files">${files.map((x) => `<a href="#cvs/${esc(x.slug)}" class="doc-tab${x.slug === cvSel ? ' active' : ''}" data-doc="${esc(x.slug)}" title="${x.hasPdf ? `PDF built ${ago(x.pdfUpdated)}` : 'No PDF yet'}"><span class="dot${cvDirty(x.slug) ? ' dirty' : x.hasPdf ? ' pdf' : ''}"></span>${esc(x.slug)}</a>`).join('')}</nav>` : '<div class="card"><div class="empty">No application files yet. Generate a CV from a posting in Jobs.</div></div>'}
+  <header class="head"><div><h1>CVs</h1><p class="lede">The LaTeX files your applications go out with. Edit the summary, cut blocks, build, read the PDF.</p></div></header>
+  ${files.length ? `<nav class="doc-tabs" aria-label="Application files">${files.map((x) => `<a href="#cvs/${esc(x.slug)}" class="doc-tab${x.slug === cvSel ? ' active' : ''}" data-doc="${esc(x.slug)}" title="${x.hasPdf ? `PDF built ${ago(x.pdfUpdated)}` : 'No PDF yet'}"><span class="dot${cvDirty(x.slug) ? ' dirty' : x.hasPdf ? ' pdf' : ''}"></span>${esc(x.slug)}</a>`).join('')}</nav>` : '<div class="card"><div class="empty">No CVs yet. Start an application from a posting in Jobs and one is written for it.</div></div>'}
   ${f ? `<section class="cv">
     <div class="cv-bar">
-      <div class="cv-id"><span class="cv-name">${esc(f.slug)}.tex</span><span class="cv-state" id="cv-state"></span></div>
+      <div class="cv-id"><span class="cv-name">${esc(f.slug)}.tex</span><span class="cv-state" id="cv-state"></span><span class="cv-used">${f.usedBy.length ? `Goes out to ${esc(usedBy(f).join(', '))}` : 'No application uses it'}</span></div>
       <div class="seg cv-panes" role="group" aria-label="Pane">${[['editor', 'Editor'], ['pdf', 'PDF']].map(([p, l]) => `<button class="${cvPane === p ? 'active' : ''}" data-act="cv-pane" data-pane="${p}">${l}</button>`).join('')}</div>
       <button class="btn" id="cv-save" data-act="cv-save" title="Ctrl or ⌘ S">Save</button>
       <button class="btn primary" data-act="cv-build" title="Ctrl or ⌘ Enter">Save and build</button>
       ${f.hasPdf ? `<a class="btn icon" href="/pdf/${esc(f.slug)}.pdf" target="_blank" aria-label="Open the PDF in a new tab" title="Open the PDF in a new tab">${I('external')}</a>` : ''}
+      <button class="btn icon" data-act="cv-copy" aria-label="Duplicate this CV" title="Duplicate this CV">${I('copy')}</button>
+      <button class="btn icon danger" data-act="cv-delete" aria-label="Delete this CV" title="Delete this CV">${I('trash')}</button>
     </div>
     <div class="cv-split" data-pane="${cvPane}">
       <textarea id="cv-tex" data-doc="${esc(f.slug)}" spellcheck="false" autocapitalize="off" aria-label="LaTeX source of ${esc(f.slug)}" disabled></textarea>
@@ -570,6 +767,36 @@ async function cvSave() {
   await api(`/api/tex?slug=${encodeURIComponent(slug)}`, { method: 'PUT', headers: { 'content-type': 'text/plain' }, body });
   d.text = body; d.saved = new Date().toISOString(); cvMark();
   return true;
+}
+async function cvDelete() {
+  const f = S.files.find((x) => x.slug === cvSel); if (!f) return;
+  const n = f.usedBy.length; const who = usedBy(f).join(', ');
+  const note = `The file and the PDF built from it are removed${cvDirty(f.slug) ? ', along with your unsaved changes' : ''}. ${n ? `${who} ${n === 1 ? 'goes' : 'go'} out with it: ${n === 1 ? 'that application stays' : 'those applications stay'} on the list with no CV attached. A PDF that was already sent is kept.` : 'No application uses it.'}`;
+  if (!await confirmSheet({ title: `Delete ${f.slug}.tex?`, note, ok: 'Delete', danger: true })) return;
+  const r = await act({ type: 'cv-delete', slug: f.slug });
+  if (!r?.state) return;
+  docs.delete(f.slug); toast(`Deleted ${f.slug}.tex`);
+  if (location.hash !== '#cvs') location.hash = '#cvs';
+}
+function askCopy() {
+  const f = S.files.find((x) => x.slug === cvSel); if (!f) return;
+  const has = (n) => S.files.some((x) => x.slug === n);
+  modal(`<form id="cc-form"><h2>Duplicate ${esc(f.slug)}.tex</h2>
+    <p class="sheet-note">A copy to rework for another posting. No application uses it until you pick it for one.</p>
+    <div class="field"><label for="cc-name">Name of the copy, saved as cv/applications/&lt;name&gt;.tex</label><input type="text" id="cc-name" value="${esc(freeName(f.slug, has))}" autocapitalize="off" spellcheck="false"></div>
+    ${SHEET_ERR}<div class="sheet-foot"><button class="btn" type="button" id="m-cancel">Cancel</button><button class="btn primary" type="submit">Duplicate</button></div></form>`, (box) => {
+    $('#m-cancel', box).onclick = closeModal;
+    $('#cc-form', box).onsubmit = async (e) => {
+      e.preventDefault(); const to = $('#cc-name', box).value.trim();
+      if (!NAME.test(to)) return sheetError(box, 'Lowercase letters, digits and dashes only.', '#cc-name');
+      if (has(to)) return sheetError(box, `A CV named ${to}.tex already exists.`, '#cc-name');
+      closeModal();
+      try { if (cvDirty(f.slug)) await cvSave(); } catch (err) { return toast(err.message, { error: true }); }   // the copy is of what is on the page, so that is saved first
+      const r = await act({ type: 'cv-copy', from: f.slug, to });
+      if (r?.state) location.hash = `#cvs/${to}`;
+    };
+    $('#cc-name', box).select();
+  });
 }
 async function cvBuild() { try { if (!docs.get(cvSel)) return toast('This file has not loaded yet'); if (!cvDirty(cvSel) || await cvSave()) await act({ type: 'build', slug: cvSel }); } catch (e) { toast(e.message, { error: true }); } }
 
@@ -629,7 +856,16 @@ const ACTS = {
   register: (d) => act({ type: 'register', id: d.id }),
   step: (d) => step(Number(d.step)),
   'close-insp': () => select(null),
-  'add-posting': () => askPosting(),
+  'add-posting': (d) => askPosting({ company: d.company }),
+  'add-company': () => askCompany(),
+  'co-track': (d) => { const c = companies().find((x) => x.key === d.key); if (c) saveCompany(d.key, { tracked: !c.tracked }); },
+  'co-mute': (d) => muteCompany(d.key),
+  'co-scope': (d) => { coFilters.scope = d.scope; render(); },
+  'co-clear': () => { coFilters = { ...coFilters, q: '', scope: 'all' }; render(); },
+  'app-cv': (d) => askAppCv(d.slug),
+  'app-delete': (d) => askDeleteApp(d.slug),
+  'cv-copy': () => askCopy(),
+  'cv-delete': () => cvDelete(),
   scope: (d) => { filters.scope = d.scope; render(); },
   'toggle-hidden': () => { filters.showHidden = !filters.showHidden; render(); },
   'clear-filters': () => { filters = { ...filters, q: '', source: '', minCov: 0, scope: 'all' }; render(); },
@@ -646,7 +882,8 @@ document.addEventListener('click', (e) => {
   if (t) { if (!t.disabled) ACTS[t.dataset.act]?.(t.dataset); return; }
   if (e.target === $('#modal')) { if (modalFree && downOnBackdrop) closeModal(); return; }   // a text selection dragged out of the sheet is not a dismissal
   if (e.target.closest('a, button, input, select, textarea, label')) return;
-  const row = e.target.closest('.job'); if (row) select(sel === row.dataset.row ? null : row.dataset.row);
+  const row = e.target.closest('.job'); if (row) return select(sel === row.dataset.row ? null : row.dataset.row);
+  const co = e.target.closest('.co-row'); if (co) location.hash = `#companies/${co.dataset.co}`;
 });
 let downOnBackdrop = false;
 document.addEventListener('pointerdown', (e) => { downOnBackdrop = e.target === $('#modal'); });
@@ -658,20 +895,31 @@ function commitDate(t) {
   if (v && !(v >= '2000-01-01' && v <= '2100-12-31')) { if (document.activeElement !== t) t.value = t.defaultValue; return; }
   t.defaultValue = v; act({ type: 'track', slug: t.dataset.interview, interview: v || null });
 }
-document.addEventListener('focusout', (e) => { if (e.target.dataset?.interview) commitDate(e.target); });
+// A company field is saved when it is left, judged against what is stored: a redraw while it had the keyboard
+// puts the typed text into a new element, and that one never reports a change.
+function commitCompany(t) {
+  const { key, coField } = t.dataset;
+  if (t.value.trim() !== (S.companies[key]?.[coField] || '').trim()) saveCompany(key, { [coField]: t.value });
+}
+document.addEventListener('focusout', (e) => { if (e.target.dataset?.interview) commitDate(e.target); else if (e.target.dataset?.coField) commitCompany(e.target); });
 document.addEventListener('change', (e) => {
   const t = e.target; const d = t.dataset;
   if (d.status) act({ type: 'track', slug: d.status, status: t.value });
   else if (d.interview) { clearTimeout(dateTimer); dateTimer = setTimeout(() => commitDate(t), 900); }
   else if (d.note) act({ type: 'shortlist', key: d.note, note: t.value });
+  else if (t.id === 'co-sort') { coFilters.sort = t.value; render(); }
   else if (t.id === 'f-source') { filters.source = t.value; render(); }
   else if (t.id === 'f-cov') { filters.minCov = Number(t.value) || 0; render(); }
   else if (t.id === 'f-sort') { filters.sort = t.value; render(); }
 });
-document.addEventListener('search', (e) => { if (e.target.id === 'f-q' && filters.q !== e.target.value) { filters.q = e.target.value; render(); } }, true);
+document.addEventListener('search', (e) => {
+  if (e.target.id === 'f-q' && filters.q !== e.target.value) { filters.q = e.target.value; render(); }
+  else if (e.target.id === 'co-q' && coFilters.q !== e.target.value) { coFilters.q = e.target.value; render(); }
+}, true);
 document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.id === 'f-q') { filters.q = t.value; render(); }
+  else if (t.id === 'co-q') { coFilters.q = t.value; render(); }
   else if (t.id === 'skill-q') { skillQ = t.value; render(); }
   else if (t.id === 'cv-tex') { const d = docs.get(cvSel); if (d) { d.draft = t.value; cvMark(); } }
 });
@@ -679,19 +927,23 @@ document.addEventListener('keydown', (e) => {
   const tab = route()[0]; const mod = e.metaKey || e.ctrlKey; const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
   if (e.key === 'Escape') {
     if (!$('#modal').hidden) { if (modalFree) closeModal(); }
-    else if (/^(f-q|skill-q)$/.test(e.target.id) && e.target.value) { e.preventDefault(); if (e.target.id === 'f-q') filters.q = ''; else skillQ = ''; e.target.value = ''; render(); }   // first Esc clears, the next leaves the field
-    else if (typing) e.target.blur(); else if (sel && tab === 'jobs') select(null);
+    else if (/^(f-q|co-q|skill-q)$/.test(e.target.id) && e.target.value) { e.preventDefault(); if (e.target.id === 'f-q') filters.q = ''; else if (e.target.id === 'co-q') coFilters.q = ''; else skillQ = ''; e.target.value = ''; render(); }   // first Esc clears, the next leaves the field
+    else if (typing) e.target.blur(); else if (inspJob()) select(null);
     return;
   }
   if (e.key === 'Enter' && e.target.dataset?.interview) { commitDate(e.target); return; }
+  if (e.key === 'Enter' && e.target.dataset?.coField && e.target.tagName === 'INPUT') { e.target.blur(); return; }
   if (tab === 'cvs' && mod && e.key.toLowerCase() === 's') { e.preventDefault(); ACTS['cv-save'](); return; }
   if (tab === 'cvs' && mod && e.key === 'Enter') { e.preventDefault(); cvBuild(); return; }
-  if (mod || e.altKey || typing || !$('#modal').hidden || tab !== 'jobs') return;
-  if (e.key === 'Enter' && e.target.classList.contains('job')) select(e.target.dataset.row, false, true);
-  else if (e.key === '/') { e.preventDefault(); if (sel && getComputedStyle($('#scrim')).display !== 'none') select(null); $('#f-q')?.focus(); }   // a posting over a scrim is closed first: the list behind it is about to change
-  else if (e.key === 'j' || (e.key === 'ArrowDown' && sel)) { e.preventDefault(); step(1); }
-  else if (e.key === 'k' || (e.key === 'ArrowUp' && sel)) { e.preventDefault(); step(-1); }
-  else if (e.key === 's' && sel) toggleWant(sel);
+  if (mod || e.altKey || typing || !$('#modal').hidden || (tab !== 'jobs' && tab !== 'companies')) return;   // the two pages that list postings
+  const open = inspJob(); const q = $('#f-q') || $('#co-q');
+  if (e.key === 'Enter' && e.target.dataset?.co) location.hash = `#companies/${e.target.dataset.co}`;
+  else if (e.key === 'Enter' && e.target.classList.contains('job')) select(e.target.dataset.row, false, true);
+  else if (e.key === '/' && q) { e.preventDefault(); if (open && getComputedStyle($('#scrim')).display !== 'none') select(null); q.focus(); }   // a posting over a scrim is closed first: the list behind it is about to change
+  else if (!visible.length) return;
+  else if (e.key === 'j' || (e.key === 'ArrowDown' && open)) { e.preventDefault(); step(1); }
+  else if (e.key === 'k' || (e.key === 'ArrowUp' && open)) { e.preventDefault(); step(-1); }
+  else if (e.key === 's' && open) toggleWant(sel);
 });
 window.addEventListener('hashchange', render);
 window.addEventListener('beforeunload', (e) => { if ([...docs.keys()].some(cvDirty)) e.preventDefault(); });

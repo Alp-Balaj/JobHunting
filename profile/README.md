@@ -41,6 +41,12 @@ Putting a skill on a CV before having it is a commitment, not a claim; the
 pipeline exists to make that commitment visible and to get it paid before the
 interview.
 
+Two applications can go out with one CV (`tailor.mjs <n> --slug b --cv a`, or
+"Use a CV I have" on the desk). The second one commits only to what that CV
+lists (its `\wanted{}` line): a skill its posting names that the page does not
+carry is recorded as `unlisted`, claimed nowhere and owed to no one. Deleting a
+CV leaves the applications that used it on record with no CV (`cv: null`).
+
 ## Files
 
 | file | holds |
@@ -48,10 +54,11 @@ interview.
 | `profile.yml` | the person: contact, history (with cv block + skill ids), projects, languages, the rule |
 | `skills.yml` | every skill: id, name, category, aliases/patterns the matcher uses, state, evidence, tier |
 | `pipeline.yml` | relative paths to the other repos, gap-analysis knobs |
-| `applications.yml` | every application CV made with tailor.mjs: status, interview date, skills committed for it |
+| `applications.yml` | every application made with tailor.mjs: status, interview date, the CV it goes out with (`cv:`, when that is another application's file), skills committed for it |
 | `shortlist.json` | stars, hidden rows and notes from the Jobs tab, keyed by posting URL |
+| `companies.json` | what you wrote down about employers on the Companies tab: tracked, muted, website, careers page, notes. Keyed by the company's name without its legal form (`lib/common.mjs companyKey`); written the first time you save one |
 | `dashboard/` | the web view: `server.mjs` plus a static page. The repo root's `DEPLOY.md` covers the container, Railway and tunnels. |
-| `sync.mjs` | `status`/`pull`/`push` the runtime state (scan data, reports, applications, skills.yml, application CVs, sent PDFs) between this PC and a desk in the cloud. A file travels when one side changed it since the last sync; one that changed on both waits for `--force` |
+| `sync.mjs` | `status`/`pull`/`push` the runtime state (scan data, reports, applications, companies, skills.yml, application CVs, sent PDFs) between this PC and a desk in the cloud. A file travels when one side changed it since the last sync; one that changed on both waits for `--force`. An application CV deleted on one side is deleted on the other; nothing else is |
 | `out/` | generated: `gaps.json`, `gaps.md`, `backlog.md`, `today.json` (gitignored) |
 
 ## The web view
@@ -60,13 +67,18 @@ interview.
 npm run web          # http://127.0.0.1:4100
 ```
 
-Six tabs over the same files these scripts read and write: **Overview** (the
+Seven tabs over the same files these scripts read and write: **Overview** (the
 pipeline from scanned to interviews, commitments, market backlog, source
 health), **Jobs** (every posting with coverage and gaps; star, hide, note,
-fetch the description, generate a CV; "Add posting" takes one the scan does not
-cover), **Applications** (status, interview date, committed skills, PDF;
-marking one sent freezes its PDF into `cv/sent/`), **CVs** (edit the .tex, save and build, read the
-PDF), **Learning** (commitments, packs waiting to be written, market backlog),
+fetch the description, start an application with a new CV or one you already
+have; "Add posting" takes one the scan does not cover), **Companies** (every
+employer behind a posting or an application, plus the ones you add: its
+postings, its applications, your notes, its website and careers page; track
+the ones to watch, mute the ones whose postings you never want in Jobs),
+**Applications** (status, interview date, committed skills, PDF, which CV it
+goes out with; delete one; marking one sent freezes its PDF into `cv/sent/`),
+**CVs** (edit the .tex, save and build, read the PDF, duplicate one, delete
+one), **Learning** (commitments, packs waiting to be written, market backlog),
 **Skills** (the states behind every CV). "Scan now" runs the scanner, fetches
 new descriptions and redoes the gap analysis; the log streams into the page.
 Buttons call the same scripts as the command line; nothing happens that you
@@ -93,7 +105,10 @@ In Claude Code, from this folder: `/daily` does the above and shortlists;
 node gaps.mjs [--since N] [--job <n|text>] [--all] [--push]
 node render-skills.mjs [--dry]                      # skills.yml → cv/content/skills.tex
 node tailor.mjs <n|text> [--slug name] [--force] [--no-commit]   # one posting → application CV + learning commitments
+node tailor.mjs <n|text> --slug name --cv other                  # the same posting, sent with a CV that exists: no file written
 node track.mjs [<slug> --status sent|interview|rejected... --interview YYYY-MM-DD]   # list / update applications; sent freezes the PDF into cv/sent/
+node track.mjs <slug> --cv other|none                            # change the CV an application goes out with
+node track.mjs <slug> --delete                                   # forget an application; its CV and any sent PDF stay
 node learn.mjs <id> [--register]                    # one gap → brian-brennt tier (tailor writes the skeleton; you write the pack; --register adds it)
 node promote.mjs <id> --to have|learning|not-yet [--evidence <block|url>]... [--progress <export.json>]
 node test.mjs
