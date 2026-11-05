@@ -13,6 +13,9 @@
 #   evidence  cv blocks (relative to ../cv) or URLs. Required for `have` to render.
 #   tier      brian-brennt tier id when a content pack exists for this skill
 #   label     optional CV text instead of `name`
+#   cv        place in a Skills row, for an evidenced `have` skill. Absent: every CV.
+#             `wanted`: only an application whose posting names it. `false`: never a row.
+#             Either way the bullets that are its evidence still carry it.
 #   confirm   a note that this entry was guessed and Alp has to settle it
 #
 # Seeded 2026-11-02 from cv/content/skills.tex (have), the Int-Prep tiers
@@ -213,6 +216,7 @@ skills:
     category: backend
     aliases: [rabbitmq, "rabbit mq", amqp, "message queue", "message queues", "message broker", "pub/sub", "service bus", "sqs", "event bus"]
     state: have
+    cv: wanted     # Kafka sits in the same row and says it
     evidence: [content/experience/moveo.tex]
   - id: redis
     name: Redis
@@ -222,6 +226,7 @@ skills:
     evidence: [content/experience/moveo.tex]
   - id: elasticsearch
     name: Elasticsearch / OpenSearch
+    label: Elasticsearch     # what the Moveo bullet says; the row stays on one line
     category: data
     aliases: [elasticsearch, opensearch, "elastic search", "full-text search"]
     state: have
@@ -232,12 +237,14 @@ skills:
     category: backend
     aliases: [websocket, websockets, signalr, "socket.io"]
     state: have
+    cv: wanted     # the InterAdria bullet names SignalR
     evidence: [content/experience/interadria.tex]
   - id: auth
     name: AuthN/AuthZ
     category: backend
     aliases: [oauth, oauth2, "openid connect", oidc, jwt, "identity server", keycloak, auth0, "single sign-on", sso]
     state: have
+    cv: wanted     # the Moveo bullet names JWT/OAuth
     evidence: [content/experience/moveo.tex]
 
   # ── frontend ─────────────────────────────────────────────────────────────
@@ -284,6 +291,7 @@ skills:
   # ── data ─────────────────────────────────────────────────────────────────
   - id: mongodb
     name: MongoDB / NoSQL
+    label: MongoDB           # what the Moveo bullet says
     category: data
     aliases: [mongodb, mongo, nosql, dynamodb, cassandra]
     state: have
@@ -358,7 +366,6 @@ skills:
     evidence: [content/experience/moveo.tex]
   - id: linux
     name: Linux
-    label: Linux (Arch/Omarchy, Hyprland; own dotfiles and scripts)
     category: tooling
     aliases: [linux, unix, ubuntu, debian, "arch linux"]
     state: have

@@ -23,7 +23,7 @@
  */
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
-import { OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, slugify, todayStr, tex, hasEvidence, skillRows, bulletTags } from './lib/common.mjs';
+import { OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, slugify, todayStr, tex, hasEvidence, skillRows, inSharedRow, inRowWhenWanted, bulletTags } from './lib/common.mjs';
 import { editSkill } from './lib/skills-edit.mjs';
 import { hasPack, writeSkeleton, tierIdFor } from './lib/packs.mjs';
 import { upsertApplication, loadApplications, pushTargets } from './lib/applications.mjs';
@@ -67,11 +67,12 @@ const dst = path.join(cvRoot, 'applications', `${slug}.tex`);
 if (existsSync(dst) && !flag('--force')) { console.error(`${dst} exists. Pass --force to overwrite, or --slug for another name.`); process.exit(1); }
 
 // ── what goes on this CV ────────────────────────────────────────────────────
-const evidenced = skills.filter((s) => s.state === 'have' && hasEvidence(s) && s.cv !== false);
+const evidenced = skills.filter((s) => s.state === 'have' && hasEvidence(s) && inSharedRow(s));
 const wantedSkills = [...wantedIds].map((id) => byId.get(id)).filter(Boolean);
+const onDemand = wantedSkills.filter((s) => s.state === 'have' && hasEvidence(s) && inRowWhenWanted(s)); // cv: wanted, and this posting names it
 const committed = wantedSkills.filter((s) => s.state !== 'have');                 // learning or not-yet → tier to beat
 const unproven = wantedSkills.filter((s) => s.state === 'have' && !hasEvidence(s)); // claimed, needs evidence, not a lesson
-const onCv = [...new Map([...evidenced, ...unproven, ...committed].map((s) => [s.id, s])).values()];
+const onCv = [...new Map([...evidenced, ...onDemand, ...unproven, ...committed].map((s) => [s.id, s])).values()];
 const skillLines = skillRows(onCv, { wantedIds, committedIds: new Set(committed.map((s) => s.id)) });
 
 // ── experience and projects ─────────────────────────────────────────────────

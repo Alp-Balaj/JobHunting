@@ -30,6 +30,9 @@ Two things stay strict:
   template) lists only `have` + evidence. `render-skills.mjs` generates it.
   Row layout is one function (`lib/common.mjs skillRows`) shared with
   `tailor.mjs`, which additionally puts the posting's skills first in each row.
+  A row holds nine skills at most; the posting's always print, and what is left
+  out is named in a comment on the row. `cv: wanted` on a skill keeps it out of
+  the rows unless the posting names it, `cv: false` keeps it out always.
 - Promotion to `have` needs evidence and, when a tier exists, a beaten hearing
   (`promote.mjs` refuses otherwise). So a committed skill becomes a permanent CV
   line only once it has actually been learned.

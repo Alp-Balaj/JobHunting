@@ -12,7 +12,7 @@
  */
 import { writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
-import { loadPipeline, loadSkills, repoPath, hasEvidence, skillRows, todayStr } from './lib/common.mjs';
+import { loadPipeline, loadSkills, repoPath, hasEvidence, skillRows, inSharedRow, todayStr } from './lib/common.mjs';
 
 const dry = process.argv.includes('--dry');
 const pipeline = loadPipeline();
@@ -22,7 +22,7 @@ const cvRoot = repoPath(pipeline, 'cv');
 const shown = [];
 const heldBack = [];
 for (const s of skills) {
-  if (s.state !== 'have' || s.cv === false) continue;
+  if (s.state !== 'have' || !inSharedRow(s)) continue;   // cv: false and cv: wanted stay off the shared CV
   if (!hasEvidence(s)) { heldBack.push(`${s.id}: have, but no evidence`); continue; }
   const missing = s.evidence.filter((e) => !/^https?:\/\//.test(e) && !existsSync(path.join(cvRoot, e)));
   if (missing.length) heldBack.push(`${s.id}: evidence file(s) not found in cv repo: ${missing.join(', ')}`);

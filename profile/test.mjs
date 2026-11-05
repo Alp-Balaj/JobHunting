@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { loadSkills, loadProfile, loadPipeline, buildMatchers, detectSkills, hasEvidence, repoPath, tex, urlKey, slugify, skillRows, bulletTags } from './lib/common.mjs';
+import { loadSkills, loadProfile, loadPipeline, buildMatchers, detectSkills, hasEvidence, repoPath, tex, urlKey, slugify, skillRows, bulletTags, inSharedRow, inRowWhenWanted, CV_ROW_MAX, CV_ROW_OF } from './lib/common.mjs';
 
 let pass = 0; const fail = [];
 const test = (name, fn) => { try { fn(); pass++; console.log(`  ✓ ${name}`); } catch (e) { fail.push(name); console.log(`  ✖ ${name}\n      ${e.message}`); } };
@@ -64,7 +64,7 @@ test('a realistic JD paragraph yields the expected buckets', () => {
 });
 
 test('the CV rule: have + evidence only', () => {
-  const onCv = skills.filter((s) => s.state === 'have' && hasEvidence(s) && s.cv !== false).map((s) => s.id);
+  const onCv = skills.filter((s) => s.state === 'have' && hasEvidence(s) && inSharedRow(s)).map((s) => s.id);
   assert.ok(onCv.includes('csharp') && onCv.includes('dotnet') && onCv.includes('angular'));
   for (const s of skills) if (s.state !== 'have') assert.ok(!onCv.includes(s.id), `${s.id} is ${s.state} but would render`);
   const unproven = skills.filter((s) => s.state === 'have' && !hasEvidence(s));
@@ -91,6 +91,35 @@ test('skillRows: wanted first in a row, Data folded into Backend, committed name
     '\\skillrow{Languages}{Go, C\\#}   % committed, learn before the interview: Go',
     '\\skillrow{Backend}{MongoDB, .NET}',
   ]);
+});
+
+test('skillRows: a row holds CV_ROW_MAX; wanted always print; what is left out is named', () => {
+  const many = Array.from({ length: CV_ROW_MAX + 3 }, (_, i) => ({ id: `s${i}`, name: `S${i}`, category: 'backend' }));
+  const names = (row) => row.match(/\{Backend\}\{([^}]*)\}/)[1].split(', ');
+
+  const [plain] = skillRows(many);
+  assert.deepEqual(names(plain), many.slice(0, CV_ROW_MAX).map((s) => s.name), 'first CV_ROW_MAX in input order');
+  assert.ok(plain.endsWith(`% left out, row holds ${CV_ROW_MAX}: S${CV_ROW_MAX}, S${CV_ROW_MAX + 1}, S${CV_ROW_MAX + 2}`), plain);
+
+  const last = many.at(-1).id;
+  const [tailored] = skillRows(many, { wantedIds: new Set([last]) });
+  assert.equal(names(tailored)[0], many.at(-1).name, 'the wanted skill leads the row even though it was past the cap');
+  assert.equal(names(tailored).length, CV_ROW_MAX);
+
+  const allWanted = skillRows(many, { wantedIds: new Set(many.map((s) => s.id)) })[0];
+  assert.equal(names(allWanted).length, many.length, 'a posting that names more than the cap still gets every one');
+});
+
+test('cv: wanted skills stay off the shared CV; no shared row is over the cap', () => {
+  const have = skills.filter((s) => s.state === 'have' && hasEvidence(s));
+  const onDemand = have.filter(inRowWhenWanted).map((s) => s.id);
+  assert.ok(onDemand.includes('message-queues') && onDemand.includes('auth'));
+  const shared = have.filter(inSharedRow);
+  for (const id of onDemand) assert.ok(!shared.some((s) => s.id === id), `${id} is cv: wanted but is in the shared row`);
+  for (const row of skillRows(shared)) assert.ok(!row.includes('left out'), `shared CV drops a skill, reorder or flag it in skills.yml: ${row}`);
+  const perRow = {};
+  for (const s of shared) { const r = CV_ROW_OF[s.category] ?? s.category; perRow[r] = (perRow[r] ?? 0) + 1; }
+  for (const [r, n] of Object.entries(perRow)) assert.ok(n <= CV_ROW_MAX, `${r} row has ${n}`);
 });
 
 test('helpers: tex escaping, url key, slug', () => {

@@ -162,21 +162,45 @@ export function tex(s) {
 export const CV_ROW_OF = { data: 'backend', testing: 'practices' };
 export const CV_ROW_ORDER = CATEGORY_ORDER.filter((c) => !CV_ROW_OF[c]);
 
+/** Most skills one row prints. A row is read at a glance; past this it wraps onto a second line and stops being one. */
+export const CV_ROW_MAX = 9;
+
+/**
+ * The `cv` field of a skill decides whether an evidenced `have` skill gets a place in a Skills row:
+ *   (absent)    every CV
+ *   cv: wanted  only an application whose posting names it; bullets carry it everywhere else
+ *   cv: false   never a row; bullets carry it
+ */
+export const inSharedRow = (s) => s.cv !== false && s.cv !== 'wanted';
+export const inRowWhenWanted = (s) => s.cv === 'wanted';
+
 /**
  * \skillrow lines for the skills given (the caller has already applied the rule: have + evidence,
  * plus, for an application, everything the posting names). Inside a row the skills the posting
  * asks for come first, so the first words of every row are the ones the reader is scanning for.
  * Rows with a committed skill carry a comment naming it. Spoken languages are in the header.
+ *
+ * A row holds at most CV_ROW_MAX skills. What the posting asks for always prints, however many
+ * that is; the rest fill the row in skills.yml order, so that order is the priority. Anything
+ * left out is named in the row's comment: nothing drops off a CV without a trace in its source.
  */
 export function skillRows(skills, { wantedIds = new Set(), committedIds = new Set() } = {}) {
   const rows = [];
   for (const row of CV_ROW_ORDER) {
     const inRow = skills.filter((s) => (CV_ROW_OF[s.category] ?? s.category) === row);
     if (!inRow.length) continue;
-    const ordered = [...inRow.filter((s) => wantedIds.has(s.id)), ...inRow.filter((s) => !wantedIds.has(s.id))];
+    const wanted = inRow.filter((s) => wantedIds.has(s.id));
+    const rest = inRow.filter((s) => !wantedIds.has(s.id));
+    const room = Math.max(0, CV_ROW_MAX - wanted.length);
+    const ordered = [...wanted, ...rest.slice(0, room)];
     const names = ordered.map((s) => tex(s.label ?? s.name)).join(', ');
     const learn = ordered.filter((s) => committedIds.has(s.id)).map((s) => s.name);
-    rows.push(`\\skillrow{${CATEGORY_LABEL[row]}}{${names}}${learn.length ? `   % committed, learn before the interview: ${learn.join(', ')}` : ''}`);
+    const cut = rest.slice(room).map((s) => s.name);
+    const notes = [
+      learn.length ? `committed, learn before the interview: ${learn.join(', ')}` : '',
+      cut.length ? `left out, row holds ${CV_ROW_MAX}: ${cut.join(', ')}` : '',
+    ].filter(Boolean);
+    rows.push(`\\skillrow{${CATEGORY_LABEL[row]}}{${names}}${notes.length ? `   % ${notes.join(' · ')}` : ''}`);
   }
   return rows;
 }
