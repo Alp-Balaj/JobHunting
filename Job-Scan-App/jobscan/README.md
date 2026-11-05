@@ -13,9 +13,10 @@ and 75 providers for markets you aren't in.
 
 Two things worth knowing before you use it:
 
-**Local Balkan job boards have no API.** KosovaJob, PortalPunes and Telegrafi
-Punë are server-rendered classifieds. Nothing here scrapes them, and upstream
-never did either — it has zero Balkans coverage.
+**Most local Balkan job boards have no API.** KosovaJob and PortalPunes are
+server-rendered classifieds. Nothing here scrapes them, and upstream never did
+either — it has zero Balkans coverage. Telegrafi Jobs is the exception: it
+publishes a feed, and `providers/telegrafi.mjs` reads it.
 
 **But ATS vendors do.** Plenty of regional companies run hiring on Workable,
 Recruitee, Personio or Teamtailor, all of which serve public JSON. So you reach
@@ -58,7 +59,8 @@ employer posting the same title on two boards is one row; the other URLs are
 kept under `alsoAt`.
 
 Boards whose list API ships the posting body (Remotive, RemoteOK, Jobicy,
-Himalayas, Arbeitnow; Greenhouse, Lever and Ashby among the ATS providers) have
+Himalayas, Arbeitnow, Telegrafi Jobs; Greenhouse, Lever and Ashby among the ATS
+providers) have
 it stored by the scan itself, as `data/jd/<key>.json` with `method: "feed"`,
 and the phrase filters ("US only", "no sponsorship") see it. For the rest, to
 get the full text of the rows you care about:
@@ -131,8 +133,13 @@ himalayas, jobicy, nodesk, jobspresso, 4dayweek
 **EU-specific** — arbeitnow (German market, English postings, visa signal),
 landingjobs (EU tech, relocation-friendly)
 
+**Kosovo** — telegrafi (Telegrafi Jobs, the national board's feed; the
+provider adds "Kosovo" to each town), talenta (Kosovo and Albania; sitemap
+only, because its pages are behind a bot checkpoint, so rows are a title and
+an employer with no description)
+
 **ATS vendors** (point at a company) — greenhouse, lever, ashby, workable,
-recruitee, personio, teamtailor, breezy, smartrecruiters
+recruitee, personio, teamtailor, breezy, smartrecruiters, rippling
 
 Want one that isn't here — bamboohr, workday, join, softgarden, comeet,
 justjoin, nofluffjobs? Copy `providers/<name>.mjs` from upstream into

@@ -96,12 +96,20 @@ export function looksLikeChallenge(text) {
   return /verify you are human|checking your browser|enable javascript and cookies|access denied|captcha|just a moment/.test(t) && t.length < 1500;
 }
 
+/**
+ * Sources whose posting pages answer a program with a bot checkpoint (see providers/talenta.mjs).
+ * A sweep (--top, --since, --all) passes over their rows instead of knocking once per posting,
+ * night after night; a row named with --ids is still tried once, and says what the site answered.
+ */
+const NO_PAGE_SOURCES = new Set(['talenta']);
+
 export function selectRows(jobs, { ids, top, since, all }) {
   const out = [];
   const cutoff = since ? Date.now() - since * 86400000 : 0;
   jobs.forEach((job, i) => {
     const idx = i + 1;
     if (ids && !ids.includes(idx)) return;
+    if (!ids && NO_PAGE_SOURCES.has(job.source)) return;
     if (top && idx > top) return;
     // Boards without posting dates fall back to when the scan first saw the row
     // (data/seen.json), so the nightly `--since 3` reaches them too.
