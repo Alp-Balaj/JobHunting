@@ -349,8 +349,9 @@ skills:
     name: Kubernetes
     category: devops
     aliases: [kubernetes, k8s, helm, openshift]
-    state: not-yet
+    state: learning
     evidence: []
+    tier: kubernetes
   - id: terraform
     name: Terraform
     category: devops

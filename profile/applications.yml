@@ -1,113 +1,80 @@
 # applications.yml — every application CV tailor.mjs produced, newest first.
 # status: drafted | sent | interview | offer | rejected | withdrawn.  interview: YYYY-MM-DD once you have one; brian-brennt sprints toward the nearest.
 # committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.
+# cv: the file in cv/applications this one goes out with, when it is not its own <slug>.tex (two applications can share one); null once that file was deleted.
+# unlisted: skills the posting names that Alp lacks and a shared CV does not list, so nothing is claimed and nothing is owed.
 # Edit by hand or with: node track.mjs <slug> --status sent --interview 2026-11-20
 applications:
-  - slug: vexcash-ag
-    company: Vexcash AG
-    title: Software Developer .NET C# (all genders)
-    url: https://www.arbeitnow.com/jobs/companies/vexcash-ag/software-developer-net-c-all-genders-berlin-300964
-    source: arbeitnow
-    posting: 22
-    created: '2026-11-05'
+  - slug: tive
+    company: Tive
+    title: Software Engineer
+    url: https://ats.rippling.com/tive-careers/jobs/ebfac9e5-04ba-4188-9bbd-0d796a3ae5e1
+    source: rippling
+    posting: 44
+    created: '2026-11-06'
     status: drafted
     interview: null
-    coverage: 97
+    coverage: 90
     have:
       - csharp
-      - typescript
-      - javascript
       - sql
-      - dotnet
-      - rest
+      - postgres
       - mssql
-      - css
-      - azure
-      - cicd
-      - git
-      - system-design
-      - agile
+      - kafka
+      - angular
+      - aws
+      - docker
       - mentoring
-    committed: []
-  - slug: klardaten
-    company: Klardaten
-    title: Senior Software Engineer
-    url: https://remoteOK.com/remote-jobs/remote-senior-software-engineer-klardaten-1137571
-    source: remoteok
-    posting: 71
-    created: '2026-11-04'
+    committed:
+      - kubernetes
+  - slug: lateral-group
+    company: Lateral Group
+    title: Senior .NET Engineer (Benelux)
+    url: https://himalayas.app/companies/lateral-group/jobs/senior-net-engineer-benelux?utm_source=api
+    source: himalayas
+    posting: 2
+    created: '2026-11-05'
     status: drafted
     interview: null
     coverage: 100
     have:
       - csharp
-      - typescript
+      - sql
       - dotnet
-      - ai-agents
+      - mssql
+      - microservices
+      - message-queues
+      - redis
+      - azure
+      - cicd
+      - unit-testing
+      - system-design
+      - agile
+      - mentoring
     committed: []
-  - slug: vmem
-    company: Matchmatch
-    title: Staff AI Software Engineer
-    url: https://www.arbeitnow.com/jobs/companies/matchmatch/remote-staff-ai-software-engineer-302654
-    source: arbeitnow
-    posting: 19
-    created: '2026-11-04'
-    status: drafted
-    interview: null
-    coverage: 75
-    have:
-      - typescript
-      - python
-      - ai-agents
-    committed:
-      - go
-  - slug: rockstardevelopers
-    company: Rockstardevelopers GmbH
-    title: Backend-Entwickler C# / .NET – ASP.NET, SQL Server (m/w/d)
-    url: >-
-      https://www.arbeitnow.com/jobs/companies/rockstardevelopers-gmbh/backend-entwickler-c-net-aspnet-sql-server-berlin-187174
+  - slug: vexcash
+    company: Vexcash AG
+    title: Developer C# / .NET as Freelancer (all genders)
+    url: https://www.arbeitnow.com/jobs/companies/vexcash-ag/developer-c-net-as-freelancer-all-genders-berlin-436931
     source: arbeitnow
     posting: 1
-    created: '2026-11-02'
-    status: drafted
-    interview: null
-    coverage: 94
+    created: '2026-11-05'
+    status: sent
+    interview: '2026-11-05'
+    coverage: 100
     have:
       - csharp
       - sql
       - dotnet
-      - mssql
-      - react
-      - git
-      - llm-integration
-    committed:
-      - rag
-  - slug: kuali
-    company: Kuali
-    title: Senior AI Engineer
-    url: https://4dayweek.io/job/senior-ai-engineer-at-kuali-4fc0e08d
-    source: 4dayweek
-    posting: 44
-    created: '2026-11-02'
-    status: drafted
-    interview: null
-    coverage: 81
-    have:
-      - typescript
-      - javascript
       - rest
-      - microservices
-      - kafka
-      - react
-      - aws
+      - mssql
+      - azure
       - cicd
-      - llm-integration
-      - ai-agents
+      - git
+      - unit-testing
       - system-design
       - agile
       - mentoring
-    committed:
-      - evals
-      - security
-      - graphql
-      - sre
+    committed: []
+    sent: '2026-11-05'
+    pdf: sent/vexcash-2026-11-05.pdf
