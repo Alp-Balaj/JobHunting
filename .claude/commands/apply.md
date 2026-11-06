@@ -10,6 +10,8 @@ cd Job-Scan-App/jobscan && node fetch-jd.mjs --ids <n>            # skip if gaps
 cd ../../profile && node gaps.mjs && node tailor.mjs <n> --slug <company>
 ```
 
+If `sync.mjs pull` reports conflicts, stop and show them to me; never add `--force` on your own.
+
 tailor.mjs writes `cv/applications/<company>.tex` listing every skill the posting names, flips the ones Alp does not have yet to `learning`, writes a skeleton pack for each one the game does not teach, records the application in `profile/applications.yml` and refreshes brian-brennt's targets. Read its output, the full description in `Job-Scan-App/jobscan/data/jd/` (find it by URL), and the generated .tex. Then produce:
 
 1. **Fit assessment.** What matches (cite the cv block), what is now a learning commitment (the `committed` list), what the posting wants that no amount of two-week study closes (years of experience, a degree, a clearance, on-site in a visa country). Say the role-family tier and a 1–5 score per the rubric in `Job-Scan-App/jobscan/AGENTS.md`. If a hard filter trips, say so and stop.

@@ -59,7 +59,9 @@ test('aliases are word-bounded: go/Django, c#, .net, java/JavaScript', () => {
 
 test('a realistic JD paragraph yields the expected buckets', () => {
   const jd = 'You will own services in C#/.NET on AWS (ECS, Lambda), provision with Terraform, run Kubernetes clusters and keep Postgres fast. Experience with Kafka and OpenTelemetry is a plus.';
-  const hits = detectSkills(jd, matchers);
+  // States are pinned: skills.yml is live data that tailor.mjs and promote.mjs move, and this tests the bucketing.
+  const pinned = { aws: 'have', csharp: 'have', dotnet: 'have', kafka: 'have', postgres: 'have', terraform: 'learning', kubernetes: 'not-yet', observability: 'not-yet' };
+  const hits = detectSkills(jd, buildMatchers(skills.map((s) => ({ ...s, state: pinned[s.id] ?? s.state }))));
   const by = (state) => [...hits.values()].filter((h) => h.skill.state === state).map((h) => h.skill.id).sort();
   assert.deepEqual(by('have'), ['aws', 'csharp', 'dotnet', 'kafka', 'postgres']);
   assert.deepEqual(by('learning'), ['terraform']);

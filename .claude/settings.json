@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR/profile\" && node sync.mjs status 2>&1 || true",
+            "timeout": 20,
+            "statusMessage": "Checking the desk"
+          }
+        ]
+      }
+    ]
+  }
+}
