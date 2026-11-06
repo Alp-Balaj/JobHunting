@@ -15,6 +15,9 @@
  * Boards whose list API ships the posting body get it stored straight into
  * data/jd/ (method "feed"), so fetch-jd.mjs only has to visit the rest.
  *
+ * Postings added by hand (add-job.mjs → data/manual.json) are folded in after
+ * the boards, unfiltered: see lib/manual.mjs.
+ *
  * No LLM calls. No network beyond the boards you list. Run it as often as you like.
  *
  *   node scan.mjs                 # scan everything enabled
@@ -32,6 +35,8 @@ import { loadProviders, resolveProvider } from './providers/_registry.mjs';
 import { makeHttpCtx, sleep } from './providers/_http.mjs';
 import { makeKeep, dedupKey, titleKey } from './lib/filter.mjs';
 import { loadLedger, saveLedger, applyLedger, DEFAULT_RETAIN_DAYS } from './lib/ledger.mjs';
+import { loadManual, mergeManual, MANUAL_NAME } from './lib/manual.mjs';
+import { renderMarkdown, DROP_LABEL as dropLabel } from './lib/render.mjs';
 import { urlKey } from './fetch-jd.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -130,7 +135,6 @@ const seen = new Map();
 /** titleKey → dedupKey of the row that represents it */
 const byTitle = new Map();
 const stats = [];
-const dropLabel = { title: 'title', title_exclude: 'seniority/role', exclude: 'phrase', location: 'location' };
 
 await pool(entries, CONCURRENCY, async (entry) => {
   const resolved = resolveProvider(entry, providers);
@@ -194,9 +198,21 @@ await pool(entries, CONCURRENCY, async (entry) => {
   }
 });
 
+// ── postings added by hand ───────────────────────────────────────────────────
+const manual = loadManual(path.join(OUT_DIR, 'manual.json'));
+/** dedupKeys of board rows a hand-added posting absorbed */
+let absorbed = [];
+if (manual.length) {
+  const { kept, merged, absorbed: gaveWay } = mergeManual(seen, byTitle, manual);
+  absorbed = gaveWay;
+  stats.push({ name: MANUAL_NAME, status: 'ok', count: kept, raw: manual.length, merged, dropped: {} });
+  console.log(`  ✓  ${MANUAL_NAME.padEnd(28)} ${String(kept).padStart(4)} kept / ${manual.length} raw  (data/manual.json)${merged ? `  merged ${merged}` : ''}`);
+}
+
 // ── ledger: first seen, carried rows, --since ────────────────────────────────
 const now = Date.now();
 const ledger = loadLedger(LEDGER);
+for (const key of absorbed) delete ledger.entries[key]; // or the board's row would be carried as "gone" beside the hand-added one
 const applied = applyLedger(ledger, seen, { now, retainDays: ONLY ? 0 : RETAIN_DAYS });
 mkdirSync(OUT_DIR, { recursive: true });
 if (!ONLY) saveLedger(LEDGER, ledger); // a partial scan must not mark everything else as gone
@@ -234,38 +250,12 @@ const mergedTotal = stats.reduce((n, s) => n + (s.merged ?? 0), 0);
 const summary = {
   scannedAt: new Date(now).toISOString(), raw: rawTotal, dropped: droppedTotal, merged: mergedTotal,
   kept: seen.size, newToday, carried, retainDays: RETAIN_DAYS, seededDescriptions: seeded,
+  sources: entries.length + (manual.length ? 1 : 0),
 };
 
-writeFileSync(path.join(OUT_DIR, `jobs${SUFFIX}.json`), JSON.stringify({ scannedAt: summary.scannedAt, summary, stats, jobs }, null, 2));
-
-if (!JSON_ONLY) {
-  const date = (ms) => (ms ? new Date(ms).toISOString().slice(0, 10) : '—');
-  const cell = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ').trim() || '—';
-  const money = (s) =>
-    !s ? '—' : `${s.min ? Math.round(s.min / 1000) + 'k' : ''}${s.max ? '–' + Math.round(s.max / 1000) + 'k' : ''} ${s.currency ?? ''}`.trim();
-  const seenCell = (j) => (!j.seenToday ? `gone since ${date(j.lastSeen)}` : j.firstSeen === now ? '**new**' : date(j.firstSeen));
-  const drops = (s) => Object.entries(s.dropped ?? {}).map(([k, n]) => `${dropLabel[k] ?? k} ${n}`).join(' · ');
-
-  const md = [
-    `# Job scan — ${new Date(now).toISOString().slice(0, 16).replace('T', ' ')}`,
-    ``,
-    `${jobs.length} unique postings from ${stats.filter((s) => s.status === 'ok').length}/${entries.length} sources: ${newToday} new today, ${carried} carried from earlier scans (no longer listed, kept ${RETAIN_DAYS} days). ${rawTotal} rows fetched, ${droppedTotal} dropped by the profile filters, ${mergedTotal} duplicates merged, ${seeded} descriptions taken from the feeds.`,
-    ``,
-    `| # | Role | Company | Location | Posted | Seen | Comp | Source |`,
-    `|---|------|---------|----------|--------|------|------|--------|`,
-    ...jobs.map((j, i) =>
-      `| ${i + 1} | [${cell(j.title)}](${j.url}) | ${cell(j.company)} | ${cell(j.location)} | ${date(j.postedAt)} | ${seenCell(j)} | ${money(j.salary)} | ${j.source}${j.alsoAt?.length ? ` +${j.alsoAt.length}` : ''} |`,
-    ),
-    ``,
-    `## Source health`,
-    ``,
-    `| Source | Status | Kept | Raw | Dropped | Merged | Note |`,
-    `|--------|--------|------|-----|---------|--------|------|`,
-    ...stats.map((s) => `| ${cell(s.name)} | ${s.status} | ${s.count} | ${s.raw ?? '—'} | ${drops(s) || '—'} | ${s.merged || '—'} | ${cell(s.error ?? '')} |`),
-    ``,
-  ].join('\n');
-  writeFileSync(path.join(OUT_DIR, `jobs${SUFFIX}.md`), md);
-}
+const scan = { scannedAt: summary.scannedAt, summary, stats, jobs };
+writeFileSync(path.join(OUT_DIR, `jobs${SUFFIX}.json`), JSON.stringify(scan, null, 2));
+if (!JSON_ONLY) writeFileSync(path.join(OUT_DIR, `jobs${SUFFIX}.md`), renderMarkdown(scan));
 
 const failed = stats.filter((s) => s.status !== 'ok').length;
 console.log(`\n▸ ${jobs.length} unique postings (${newToday} new, ${carried} carried) → data/jobs.md${seeded ? `, ${seeded} descriptions from feeds → data/jd/` : ''}${failed ? `  (${failed} source(s) had trouble)` : ''}`);

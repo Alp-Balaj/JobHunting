@@ -6,6 +6,8 @@
  *   node track.mjs rockstar --status sent           # also freezes cv/out/rockstar.pdf as cv/sent/rockstar-<date>.pdf
  *   node track.mjs rockstar --status interview --interview 2026-11-20
  *   node track.mjs rockstar --status rejected       # drops it from the game's targets
+ *   node track.mjs acme-backend --cv acme           # send it with another application's CV (--cv none: with no CV)
+ *   node track.mjs rockstar --delete                # forget the application; its CV file and any sent PDF stay
  *
  * brian-brennt sprints toward the nearest interview date it finds in targets.json.
  *
@@ -14,11 +16,8 @@
  * TeX engine is around by then. It refuses when there is no PDF or a placeholder (TODO, YOURHANDLE, YOURREPO, YOURAPP)
  * is still in it: a CV with one of those was not sent, or should not have been.
  */
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
-import path from 'node:path';
-import { loadPipeline, repoPath, todayStr } from './lib/common.mjs';
-import { loadApplications, saveApplications, pushTargets, STATUSES } from './lib/applications.mjs';
+import { loadPipeline } from './lib/common.mjs';
+import { loadApplications, saveApplications, pushTargets, freezePdf, attachCv, cvOf, removeApplication, STATUSES } from './lib/applications.mjs';
 
 const args = process.argv.slice(2);
 const slug = args.find((a) => !a.startsWith('--'));
@@ -28,7 +27,7 @@ const pipeline = loadPipeline();
 
 if (!slug) {
   if (!apps.length) { console.log('no applications yet. tailor.mjs creates them.'); process.exit(0); }
-  for (const a of apps) console.log(`${a.slug.padEnd(28)} ${String(a.status).padEnd(10)} ${a.interview ?? '          '}  ${a.company} — ${a.title}${a.committed?.length ? `  [learning: ${a.committed.join(', ')}]` : ''}${a.pdf ? `  (${a.pdf})` : ''}`);
+  for (const a of apps) console.log(`${a.slug.padEnd(28)} ${String(a.status).padEnd(10)} ${a.interview ?? '          '}  ${a.company} — ${a.title}${a.committed?.length ? `  [learning: ${a.committed.join(', ')}]` : ''}${cvOf(a) === a.slug ? '' : `  [cv: ${cvOf(a) ?? 'none'}]`}${a.pdf ? `  (${a.pdf})` : ''}`);
   process.exit(0);
 }
 
@@ -38,35 +37,24 @@ const status = opt('--status');
 if (status && !STATUSES.includes(status)) { console.error(`status must be one of ${STATUSES.join('|')}`); process.exit(1); }
 const interview = opt('--interview');
 if (interview && !/^\d{4}-\d{2}-\d{2}$/.test(interview)) { console.error('interview must be YYYY-MM-DD'); process.exit(1); }
-if (!status && !interview) { console.error('nothing to change. Pass --status and/or --interview.'); process.exit(1); }
+const cv = opt('--cv');
+if (args.includes('--delete')) {
+  removeApplication(app.slug);
+  await pushTargets(pipeline);
+  console.log(`${app.slug}: removed from applications.yml.${cvOf(app) ? ` cv/applications/${cvOf(app)}.tex stays.` : ''}${app.pdf ? ` cv/${app.pdf} stays.` : ''}`);
+  process.exit(0);
+}
+if (!status && !interview && cv === undefined) { console.error('nothing to change. Pass --status, --interview and/or --cv.'); process.exit(1); }
+if (cv !== undefined) {
+  try { attachCv(pipeline, app, cv === 'none' ? null : cv); } catch (e) { console.error(e.message); process.exit(1); }
+}
 
 if (status === 'sent') {
-  const frozen = freezePdf(app);
-  app.sent = todayStr();
-  app.pdf = frozen;
+  try { freezePdf(pipeline, app); } catch (e) { console.error(e.message); process.exit(1); }
 }
 if (status) app.status = status;
 if (interview) { app.interview = interview; if (!status) app.status = 'interview'; }
 saveApplications(apps);
 const dst = (await pushTargets(pipeline)).join(', ');
-console.log(`${app.slug}: status ${app.status}${app.interview ? `, interview ${app.interview}` : ''}. targets pushed to ${dst}`);
-if (app.pdf && status === 'sent') console.log(`frozen: cv/${app.pdf} — commit it; that is the page they are holding.`);
-
-/** Copy cv/out/<slug>.pdf to cv/sent/<slug>-<date>.pdf after checking it carries no placeholder. Returns the relative path. */
-function freezePdf(a) {
-  const cv = repoPath(pipeline, 'cv');
-  const src = path.join(cv, 'out', `${a.slug}.pdf`);
-  if (!existsSync(src)) { console.error(`no PDF at cv/out/${a.slug}.pdf — build it first (cd cv && ./build.sh ${a.slug})`); process.exit(1); }
-  let text = null;
-  try { text = execFileSync('pdftotext', [src, '-'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { /* no pdftotext here; skip the check */ }
-  if (text !== null) {
-    const found = [...new Set((text.match(/TODO|YOURHANDLE|YOURREPO|YOURAPP\.example/g) || []))];
-    if (found.length) { console.error(`cv/out/${a.slug}.pdf still has placeholders (${found.join(', ')}). Fix the .tex, rebuild, then mark it sent.`); process.exit(1); }
-  } else {
-    console.error('warning: pdftotext not found; could not check the PDF for placeholders');
-  }
-  const rel = `sent/${a.slug}-${todayStr()}.pdf`;
-  mkdirSync(path.join(cv, 'sent'), { recursive: true });
-  copyFileSync(src, path.join(cv, rel));
-  return rel;
-}
+console.log(`${app.slug}: status ${app.status}${app.interview ? `, interview ${app.interview}` : ''}${cv !== undefined ? `, cv ${cvOf(app) ?? 'none'}` : ''}. targets pushed to ${dst}`);
+if (app.pdf && status === 'sent') console.log(`frozen: cv/${app.pdf} — commit it; that is the page they are holding. "node sync.mjs push" copies it to the desk.`);

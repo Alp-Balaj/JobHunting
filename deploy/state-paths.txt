@@ -6,6 +6,7 @@ Job-Scan-App/jobscan/data/
 profile/out/
 profile/applications.yml
 profile/shortlist.json
+profile/companies.json
 profile/skills.yml
 cv/applications/
 cv/content/skills.tex

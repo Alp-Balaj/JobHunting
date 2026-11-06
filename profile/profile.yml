@@ -27,6 +27,16 @@ languages:
 # describes it. `skills` are skill ids from skills.yml that this role is
 # evidence for.
 history:
+  - employer: Darn
+    role: Software Developer (.NET)
+    from: 2026-04-26
+    to: present
+    block: content/experience/darn.tex
+    skills: [csharp, dotnet, mssql, postgres, mongodb, redis, elasticsearch, docker, kafka, aws,
+             microservices, rest, auth, git, azure, cicd, message-queues, agile, system-design,
+             sql, unit-testing]
+    confirmed: true
+
   - employer: Moveo
     role: Software Developer (.NET, Angular)
     from: 2024-08

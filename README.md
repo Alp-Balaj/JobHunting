@@ -13,7 +13,7 @@ slash commands, and Alp does all the submitting.
 | [`profile/`](profile/README.md) | Source of truth for who Alp is and each skill's state (`have`, `learning` or `not-yet`), plus the scripts that connect everything |
 | [`cv/`](cv/README.md) | LaTeX CV: shared content blocks, one `applications/<company>.tex` per application, PDFs in `out/` |
 | `Int-Prep/brian-brennt` | Spaced-repetition game with one content pack per skill tier |
-| `profile/dashboard` (the "desk") | Web UI over the same files and scripts, with six tabs and a "Scan now" button |
+| `profile/dashboard` (the "desk") | Web UI over the same files and scripts, with seven tabs and a "Scan now" button |
 
 ## The loop
 
@@ -63,7 +63,7 @@ The desk and the game run as two Railway services from this repository. [`DEPLOY
 
 - **Nightly scan:** GitHub Actions asks the desk to scan at 05:00 UTC, which also updates the gap analysis and the game's feeds.
 - **Code and content packs:** these move by git, and a push to `main` redeploys both services.
-- **Pipeline state:** scan data, applications, `skills.yml` and CVs live on the desk's volume and move with `cd profile && node sync.mjs pull|push`.
+- **Pipeline state:** scan data, applications, company notes, `skills.yml` and CVs live on the desk's volume and move with `cd profile && node sync.mjs pull|push`.
 - **Pack writing:** this stays on the PC, because the desk refuses those actions in the cloud.
 
 To run everything locally instead, `docker compose up --build` starts the desk on http://localhost:4100 and the game on http://localhost:8080.

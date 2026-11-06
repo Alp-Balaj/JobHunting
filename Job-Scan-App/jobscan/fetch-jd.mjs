@@ -57,7 +57,8 @@ function toText(html) {
  *   1. JSON-LD JobPosting.description — clean, present on most ATS pages
  *   2. <main> or <article>
  *   3. the whole <body>
- * Returns { text, method, title }.
+ * Returns { text, method, title }, plus `posting` (title, company, location as the page's
+ * JSON-LD states them) when it has a JobPosting: add-job.mjs fills a hand-added row from it.
  */
 export function extractJobText(html) {
   const h = String(html ?? '');
@@ -74,7 +75,8 @@ export function extractJobText(html) {
         const type = Array.isArray(node['@type']) ? node['@type'] : [node['@type']];
         if (type.includes('JobPosting') && typeof node.description === 'string' && node.description.length > 200) {
           const head = [node.title, node.hiringOrganization?.name, node.jobLocation?.address?.addressLocality, node.employmentType].filter(Boolean).join(' · ');
-          return { text: `${head}\n\n${toText(node.description)}`.slice(0, TEXT_CAP), method: 'ld+json', title: title || node.title || '' };
+          const posting = { title: node.title, company: node.hiringOrganization?.name, location: node.jobLocation?.address?.addressLocality };
+          return { text: `${head}\n\n${toText(node.description)}`.slice(0, TEXT_CAP), method: 'ld+json', title: title || node.title || '', posting };
         }
       }
     } catch { /* malformed JSON-LD: fall through */ }
@@ -94,12 +96,20 @@ export function looksLikeChallenge(text) {
   return /verify you are human|checking your browser|enable javascript and cookies|access denied|captcha|just a moment/.test(t) && t.length < 1500;
 }
 
+/**
+ * Sources whose posting pages answer a program with a bot checkpoint (see providers/talenta.mjs).
+ * A sweep (--top, --since, --all) passes over their rows instead of knocking once per posting,
+ * night after night; a row named with --ids is still tried once, and says what the site answered.
+ */
+const NO_PAGE_SOURCES = new Set(['talenta']);
+
 export function selectRows(jobs, { ids, top, since, all }) {
   const out = [];
   const cutoff = since ? Date.now() - since * 86400000 : 0;
   jobs.forEach((job, i) => {
     const idx = i + 1;
     if (ids && !ids.includes(idx)) return;
+    if (!ids && NO_PAGE_SOURCES.has(job.source)) return;
     if (top && idx > top) return;
     // Boards without posting dates fall back to when the scan first saw the row
     // (data/seen.json), so the nightly `--since 3` reaches them too.
@@ -111,18 +121,20 @@ export function selectRows(jobs, { ids, top, since, all }) {
   return out;
 }
 
-async function fetchOne(ctx, url) {
+/** One page → the record stored in data/jd/, and what the page's JSON-LD says about the posting (may be empty). */
+export async function fetchPosting(ctx, url) {
   const rec = { url, fetchedAt: new Date().toISOString(), status: 'ok', title: '', method: null, text: '', chars: 0 };
+  let posting = {};
   try {
     const html = await ctx.fetchText(url, { timeoutMs: 15_000, redirect: 'follow', headers: { accept: 'text/html,application/xhtml+xml' } });
-    const { text, method, title } = extractJobText(html);
-    rec.title = title; rec.method = method;
+    const { text, method, title, posting: stated } = extractJobText(html);
+    rec.title = title; rec.method = method; posting = stated ?? {};
     if (looksLikeChallenge(text)) { rec.status = 'challenge'; rec.text = ''; }
     else { rec.text = text; rec.chars = text.length; if (text.length < 200) rec.status = 'thin'; }
   } catch (err) {
     rec.status = err.status ? `HTTP ${err.status}` : (err.name === 'AbortError' ? 'timeout' : `error: ${String(err.message).slice(0, 80)}`);
   }
-  return rec;
+  return { rec, posting };
 }
 
 async function main() {
@@ -153,11 +165,12 @@ async function main() {
     const key = urlKey(r.url);
     const dst = path.join(JD_DIR, `${key}.json`);
     const label = `#${String(r.idx).padStart(3)} ${String(r.title).slice(0, 44).padEnd(44)} ${String(r.company).slice(0, 20).padEnd(20)}`;
-    if (existsSync(dst) && !flag('--force')) {
-      const prev = JSON.parse(readFileSync(dst, 'utf8'));
-      if (prev.status === 'ok') { tally.skipped++; console.log(`  =  ${label} cached (${prev.chars} chars)`); continue; }
-    }
-    const rec = await fetchOne(ctx, r.url);
+    let prev = null;
+    if (existsSync(dst)) { try { prev = JSON.parse(readFileSync(dst, 'utf8')); } catch { /* rewrite it */ } }
+    if (prev?.status === 'ok' && !flag('--force')) { tally.skipped++; console.log(`  =  ${label} cached (${prev.chars} chars)`); continue; }
+    const { rec } = await fetchPosting(ctx, r.url);
+    // A description that was read once (or pasted in by hand) is not replaced by a failed refetch.
+    if (rec.status !== 'ok' && prev?.status === 'ok') { tally.failed++; console.log(`  ✖  ${label} ${rec.status}; kept the stored description`); await new Promise((res) => setTimeout(res, PAUSE_MS)); continue; }
     writeFileSync(dst, JSON.stringify({ key, idx: r.idx || undefined, company: r.company, ...rec }, null, 2));
     if (rec.status === 'ok') { tally.ok++; console.log(`  ✓  ${label} ${String(rec.chars).padStart(6)} chars via ${rec.method}`); }
     else { tally.failed++; console.log(`  ✖  ${label} ${rec.status}`); }

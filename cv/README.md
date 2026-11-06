@@ -108,6 +108,9 @@ sudo pacman -S texlive-basic texlive-latex texlive-latexrecommended \
 ```
 
 `texlive-binextra` gives `latexmk`, `poppler` gives `pdftotext`/`pdfinfo`.
+Without TeX Live, `sudo pacman -S tectonic poppler` is enough: when `latexmk` is
+not on the PATH, `build.sh` builds with tectonic through `../deploy/latexmk`,
+which is what the desk does.
 Builds with XeLaTeX. The font is TeX Gyre Heros (in `texlive-fontsrecommended`
 and tectonic's bundle), loaded by file name so no system font setup is needed;
 Latin Modern is the fallback if it is missing. Windows: MiKTeX has both.

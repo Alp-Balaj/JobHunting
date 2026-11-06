@@ -27,26 +27,21 @@ Software engineer with 4+ years of C\# and .NET web development, building micros
 \trimbullets
 
 \section{Experience}
-% Darn comes from tive.pdf only: there is no content/experience block for it yet.
-\cventry{Software Developer (.NET), part-time}{Darn}{Apr 2026 -- Present}{Prishtinë, remote}
-\begin{bullets}
-  \tb{mssql,postgres,mongodb,redis,docker,kafka,aws,microservices}{Built and maintained backend microservices using .NET Core, ASP.NET, SQL Server, PostgreSQL, MongoDB, Redis, Docker, Kafka and AWS; collaborated on clean architecture design and implementation.}
-\end{bullets}
+\maxbullets{1}
+\input{content/experience/darn}
+\maxbullets{0}
 \input{content/experience/moveo}
 \input{content/experience/interadria}
 
 \allbullets
-% Orca and Cooked carry tive.pdf's title, link and description, which differ from the shared blocks.
+% Orca is inline to print only its second bullet, as tive.pdf did.
 \section{Projects}
 \project{Orca -- AI Agent Orchestrator}{github.com/Alp-Balaj/Orca}{C\# tool that runs Claude Code through human-approved, checkpointed plans, from a CLI and a terminal UI.}
 \begin{bullets}
   \tb{cli-tooling,csharp,dotnet,unit-testing}{.NET 10 global tool with 600+ xUnit tests, plus a contract test that fails loudly when the Claude Code CLI changes.}
 \end{bullets}
-\project{Cooked}{cooked.up.railway.app/discover}{Meal-planning app featuring Gemini-powered recipe chat, URL/photo recipe import, and pantry and receipt scanning with per-user daily AI quotas.}
-\begin{bullets}
-  \tb{csharp,dotnet,rest,postgres,react,typescript,unit-testing,cicd,docker}{ASP.NET Core (.NET 10) REST API on clean architecture with EF Core and PostgreSQL, and a React and TypeScript front end; 1,300+ xUnit unit and integration tests; Docker images deployed through GitHub Actions.}
-\end{bullets}
 \maxbullets{1}
+\input{content/projects/recipe-app}
 \input{content/projects/expense-tracker}
 \maxbullets{0}
 

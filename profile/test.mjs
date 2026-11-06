@@ -2,9 +2,12 @@
 // Offline checks for the profile repo: skills.yml is well-formed, the matcher behaves, the CV rule holds.
 //   node test.mjs
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { loadSkills, loadProfile, loadPipeline, buildMatchers, detectSkills, hasEvidence, repoPath, tex, urlKey, slugify, skillRows, bulletTags, inSharedRow, inRowWhenWanted, CV_ROW_MAX, CV_ROW_OF } from './lib/common.mjs';
+import { compare, allowed, hashes, subset, deletable, unbundle } from './lib/state.mjs';
+import { wantedIds, attachCv, cvOf } from './lib/applications.mjs';
+import { loadSkills, loadProfile, loadPipeline, buildMatchers, detectSkills, hasEvidence, repoPath, tex, urlKey, slugify, companyKey, inKosovo, skillRows, bulletTags, inSharedRow, inRowWhenWanted, CV_ROW_MAX, CV_ROW_OF } from './lib/common.mjs';
 
 let pass = 0; const fail = [];
 const test = (name, fn) => { try { fn(); pass++; console.log(`  ✓ ${name}`); } catch (e) { fail.push(name); console.log(`  ✖ ${name}\n      ${e.message}`); } };
@@ -127,6 +130,73 @@ test('helpers: tex escaping, url key, slug', () => {
   assert.equal(tex('C\\#'), 'C\\#', 'already-escaped names pass through');
   assert.equal(urlKey('https://a.b/c').length, 16);
   assert.equal(slugify('Rockstardevelopers GmbH – Backend (m/w/d)'), 'rockstardevelopers-gmbh-backend-m-w-d');
+});
+
+test('sync: a file travels only when one side changed it since the two last agreed', () => {
+  const local = { same: 'a', mine: 'b2', theirs: 'c', both: 'd2', never: 'e2', new: 'f' };
+  const remote = { same: 'a', mine: 'b', theirs: 'c2', both: 'd3', never: 'e3', gone: 'g' };
+  const base = { same: 'a', mine: 'b', theirs: 'c', both: 'd' };
+  assert.deepEqual(compare(local, remote, base), {
+    same: 'same', mine: 'local-changed', theirs: 'remote-changed', both: 'conflict', never: 'conflict', new: 'only-local', gone: 'only-remote',
+  });
+  assert.equal(compare({ x: '1' }, { x: '2' }).x, 'conflict', 'no record of the last sync: nothing says which copy is newer');
+});
+
+test('sync: the state set admits text and frozen sent PDFs, nothing that escapes it', () => {
+  assert.ok(allowed('profile/skills.yml'));
+  assert.ok(allowed('cv/applications/acme.tex'));
+  assert.ok(allowed('cv/sent/acme-2026-11-05.pdf', 'binary'));
+  assert.ok(!allowed('cv/sent/acme-2026-11-05.pdf'), 'a PDF is not text');
+  assert.ok(!allowed('cv/out/acme.pdf', 'binary'), 'built PDFs are rebuilt, not copied');
+  assert.ok(!allowed('cv/sent/../../profile/profile.yml'));
+  assert.ok(!allowed('profile/profile.yml'), 'authored content moves with git');
+  const b = { generatedAt: 'x', files: { 'profile/skills.yml': 'é' }, binary: { 'cv/sent/a-2026-11-05.pdf': 'JVBERg==' } };
+  assert.deepEqual(Object.keys(hashes(b)).sort(), ['cv/sent/a-2026-11-05.pdf', 'profile/skills.yml']);
+  assert.deepEqual(subset(b, ['cv/sent/a-2026-11-05.pdf']), { generatedAt: 'x', files: {}, binary: { 'cv/sent/a-2026-11-05.pdf': 'JVBERg==' } });
+});
+
+test('sync: a deleted application CV travels; anything else that is missing is sent, as before', () => {
+  const cv = 'cv/applications/acme.tex';
+  assert.equal(compare({}, { [cv]: 'a' }, { [cv]: 'a' })[cv], 'local-deleted');
+  assert.equal(compare({ [cv]: 'a' }, {}, { [cv]: 'a' })[cv], 'remote-deleted');
+  assert.equal(compare({}, { [cv]: 'a2' }, { [cv]: 'a' })[cv], 'only-remote', 'changed on the other side since: it comes back');
+  assert.equal(compare({}, { [cv]: 'a' })[cv], 'only-remote', 'never agreed on: nothing says it was deleted');
+  assert.equal(compare({}, { 'profile/skills.yml': 'a' }, { 'profile/skills.yml': 'a' })['profile/skills.yml'], 'only-remote');
+  assert.ok(deletable(cv) && !deletable('cv/sent/acme-2026-11-05.pdf') && !deletable('cv/applications/x/y.tex'));
+  assert.throws(() => unbundle({ files: {}, deleted: ['profile/skills.yml'] }), /refusing to delete/);
+  assert.throws(() => unbundle({ files: {}, deleted: ['cv/applications/../../profile/x.tex'] }), /refusing to delete/);
+});
+
+test('companies: one key per employer, however a board spells it', () => {
+  assert.equal(companyKey('Vexcash AG'), 'vexcash');
+  assert.equal(companyKey('vexcash'), 'vexcash');
+  assert.equal(companyKey('Foo GmbH & Co. KG'), 'foo');
+  assert.equal(companyKey('Lemon.io'), 'lemon-io');
+  assert.equal(companyKey('AG'), 'ag', 'a name that is only a legal form stays a name');
+  assert.equal(companyKey(''), '');
+});
+
+test('the Kosovo mark: the country by name or code, the capital in any spelling; not a place that may be elsewhere', () => {
+  for (const place of ['Prishtina, Kosovo', 'Kosovo', 'Pejë, Kosovo', 'Prishtinë', 'Prishtine', 'Pristina', 'Priština', 'Remote (Kosova)', 'Pristina, XK', 'XK']) assert.ok(inKosovo(place), place);
+  for (const place of ['Kosovo or Albania', 'Remote', 'Europe', 'Tirana, Albania', 'Skopje, North Macedonia', 'Boston, MA', 'Luxkit, Poland', '', null, undefined]) assert.ok(!inKosovo(place), String(place));
+});
+
+test('a shared CV: the commitment is what that CV lists, the rest is unlisted', () => {
+  assert.deepEqual(wantedIds('% \\wanted{csharp,dotnet}\n\\wanted{go, rag}\n'), ['go', 'rag'], 'the commented template line is not it');
+  assert.deepEqual(wantedIds('no such line'), []);
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'cv-'));
+  try {
+    mkdirSync(path.join(dir, 'applications'));
+    writeFileSync(path.join(dir, 'applications', 'acme.tex'), '\\wanted{csharp,go}\n');
+    const pipeline = { paths: { cv: dir } };
+    const a = { slug: 'acme-backend', committed: ['go', 'kafka'] };
+    attachCv(pipeline, a, 'acme');
+    assert.deepEqual([cvOf(a), a.committed, a.unlisted], ['acme', ['go'], ['kafka']]);
+    attachCv(pipeline, a, null);
+    assert.deepEqual([cvOf(a), a.committed, a.unlisted], [null, ['go'], ['kafka']], 'with no CV the record is left as it was');
+    assert.throws(() => attachCv(pipeline, a, 'nope'), /no CV/);
+    assert.equal(cvOf({ slug: 'own' }), 'own', 'an application goes out with its own file unless it says otherwise');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 console.log(`\n${fail.length ? '✖' : '▸'} ${pass} passed, ${fail.length} failed\n`);

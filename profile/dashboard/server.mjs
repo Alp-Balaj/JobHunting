@@ -5,20 +5,21 @@
  *   npm run web            # http://127.0.0.1:4100
  *   PORT=4100 HOST=0.0.0.0 PASSPHRASE=... node dashboard/server.mjs   # when exposed beyond localhost
  *
- * Reads: jobscan/data (jobs.json, jd/), profile (skills, applications, out/gaps.json), cv (applications/, out/).
- * Runs, one at a time: scan, fetch-jd, gaps, tailor, track, learn, build.sh. Every parameter that reaches a
+ * Reads: jobscan/data (jobs.json, jd/), profile (skills, applications, companies, out/gaps.json), cv (applications/, out/).
+ * Runs, one at a time: scan, fetch-jd, add-job, gaps, tailor, track, learn, build.sh. Every parameter that reaches a
  * command line is validated against a strict shape first; posting text is never passed to a shell.
+ * Edits in place: applications.yml (status, CV, removal), shortlist.json, companies.json, and the files in cv/applications.
  * No dependencies beyond js-yaml, which this repo already has.
  */
 import http from 'node:http';
-import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdirSync } from 'node:fs';
-import { spawn } from 'node:child_process';
+import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdirSync, copyFileSync } from 'node:fs';
+import { spawn, execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import * as yaml from 'js-yaml';
-import { ROOT, OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, urlKey, hasEvidence, slugify } from '../lib/common.mjs';
-import { loadApplications, saveApplications, pushTargets, STATUSES } from '../lib/applications.mjs';
+import { ROOT, OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, urlKey, hasEvidence, companyKey, inKosovo } from '../lib/common.mjs';
+import { loadApplications, saveApplications, removeApplication, pushTargets, freezePdf, cvOf, attachCv, deleteCv, STATUSES } from '../lib/applications.mjs';
 import { hasPack, packPath, readManifest } from '../lib/packs.mjs';
 import { bundle, unbundle } from '../lib/state.mjs';
 
@@ -31,10 +32,18 @@ const PASSPHRASE = process.env.PASSPHRASE || '';
 // content that reaches the game through git, and the PC exchanges state with this desk via /api/sync.
 const DESK_MODE = process.env.DESK_MODE === 'cloud' ? 'cloud' : 'local';
 const SHORTLIST_FILE = path.join(ROOT, 'shortlist.json');
+const COMPANIES_FILE = path.join(ROOT, 'companies.json');
 if (HOST !== '127.0.0.1' && HOST !== 'localhost' && !PASSPHRASE) {
   console.error(`refusing to listen on ${HOST} without PASSPHRASE: the desk runs scripts and edits files.`);
   process.exit(1);
 }
+
+// Which commit is running: Railway sets RAILWAY_GIT_COMMIT_SHA in the container, a checkout on the PC asks git.
+const VERSION = (() => {
+  let commit = process.env.RAILWAY_GIT_COMMIT_SHA || '';
+  if (!commit) { try { commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { /* not a checkout */ } }
+  return { commit: commit || null, short: commit ? commit.slice(0, 7) : null, startedAt: new Date().toISOString(), mode: DESK_MODE };
+})();
 
 const pipeline = loadPipeline();
 const P = { jobscan: repoPath(pipeline, 'jobscan'), cv: repoPath(pipeline, 'cv'), intprep: repoPath(pipeline, 'intprep') };
@@ -47,10 +56,19 @@ const readJson = (f, fallback) => { try { return JSON.parse(readFileSync(f, 'utf
 const SLUG = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const SKILL_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const readBody = (req, max = 2e6) => new Promise((resolve, reject) => { let b = ''; req.on('data', (c) => { b += c; if (b.length > max) { reject(new Error('body too large')); req.destroy(); } }); req.on('end', () => resolve(b)); req.on('error', reject); });
+// Chunks are joined as bytes and decoded once: decoding each chunk on its own turns a multi-byte
+// character that straddles a chunk boundary into U+FFFD. `max` is bytes.
+const readBody = (req, max = 2e6) => new Promise((resolve, reject) => { const chunks = []; let n = 0; req.on('data', (c) => { n += c.length; if (n > max) { reject(new Error('body too large')); req.destroy(); return; } chunks.push(c); }); req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8'))); req.on('error', reject); });
 
 function shortlist() { return readJson(SHORTLIST_FILE, {}); }
 function saveShortlist(s) { writeFileSync(SHORTLIST_FILE, JSON.stringify(s, null, 2) + '\n'); }
+// What Alp wrote down about employers, keyed by companyKey(name): { name, tracked, muted, website, careers, note, updated }.
+// The postings and applications of a company are found by the same key; only his own words are stored here.
+function companies() { return readJson(COMPANIES_FILE, {}); }
+function saveCompanies(c) { writeFileSync(COMPANIES_FILE, JSON.stringify(c, null, 2) + '\n'); }
+const fail = (code, msg) => Object.assign(new Error(msg), { code });
+// Edits that touch what a running command reads or writes wait for it.
+const idle = () => { if (running && !running.done) throw fail(409, `busy: ${running.label}`); };
 
 // One command at a time; the UI shows the log as it arrives through /api/log.
 let running = null; // { id, label, log: [], done, ok, startedAt }
@@ -63,6 +81,7 @@ function run(label, steps) {
       job.log.push(`$ ${s.show}`);
       const ok = await new Promise((resolve) => {
         const child = spawn(s.cmd, s.args, { cwd: s.cwd, shell: false, env: { ...process.env, FORCE_COLOR: '0' } });
+        if (s.stdin !== undefined) child.stdin.end(s.stdin);
         child.stdout.on('data', (d) => job.log.push(String(d).replace(/\s+$/, '')));
         child.stderr.on('data', (d) => job.log.push(String(d).replace(/\s+$/, '')));
         child.on('error', (e) => { job.log.push(`error: ${e.message}`); resolve(false); });
@@ -97,15 +116,18 @@ function state() {
   const apps = loadApplications();
   const appByUrl = new Map(apps.map((a) => [a.url, a]));
   const sl = shortlist();
+  const cos = companies();
   const skills = loadSkills();
   const byId = new Map(skills.map((s) => [s.id, s]));
-  const files = cvFiles();
+  // A CV is one file; the applications that go out with it are listed on it.
+  const files = cvFiles().map((f) => ({ ...f, usedBy: apps.filter((a) => cvOf(a) === f.slug).map((a) => ({ slug: a.slug, company: a.company, title: a.title, status: a.status })) }));
   const fileBySlug = new Map(files.map((f) => [f.slug, f]));
 
   const jobs = scan.jobs.map((j, i) => {
     const idx = i + 1; const key = urlKey(j.url); const g = gapByIdx.get(idx); const d = jd.get(key); const a = appByUrl.get(j.url); const s = sl[key] || {};
+    const co = companyKey(j.company); const muted = !!cos[co]?.muted;   // a muted company's postings are hidden like any other hidden row
     return {
-      idx, key, title: j.title, company: j.company, location: j.location, url: j.url, source: j.source,
+      idx, key, title: j.title, company: j.company, companyKey: co, location: j.location, kosovo: inKosovo(j.location), url: j.url, source: j.source,
       postedAt: j.postedAt ? new Date(j.postedAt).toISOString().slice(0, 10) : null,
       firstSeen: j.firstSeen ? new Date(j.firstSeen).toISOString().slice(0, 10) : null,
       isNew: Boolean(j.firstSeen && scan.scannedAt && new Date(j.firstSeen).toISOString().slice(0, 10) === String(scan.scannedAt).slice(0, 10)),
@@ -114,8 +136,8 @@ function state() {
       jd: d ? { status: d.status, chars: d.chars || 0, fetchedAt: d.fetchedAt } : null,
       coverage: g?.coverage ?? null, requirements: g?.requirements ?? null,
       skills: g ? g.skills : null,
-      application: a ? { slug: a.slug, status: a.status, interview: a.interview ?? null } : null,
-      wanted: !!s.wanted, hidden: !!s.hidden, note: s.note || '',
+      application: a ? { slug: a.slug, status: a.status, interview: a.interview ?? null, cv: fileBySlug.has(cvOf(a)) ? cvOf(a) : null } : null,
+      wanted: !!s.wanted, hidden: !!s.hidden || muted, muted, note: s.note || '',
     };
   });
 
@@ -124,8 +146,11 @@ function state() {
 
   const applications = apps.map((a) => ({
     ...a,
-    file: fileBySlug.get(a.slug) || null,
+    companyKey: companyKey(a.company),
+    cv: cvOf(a),
+    file: fileBySlug.get(cvOf(a)) || null,
     committedSkills: (a.committed || []).map((id) => { const s = byId.get(id); return { id, name: s?.name ?? id, state: s?.state ?? 'unknown', tier: s?.tier ?? null, hasPack: s ? hasPack(pipeline, s) : false, pending: pendingPacks.includes(id) }; }),
+    unlistedSkills: (a.unlisted || []).map((id) => ({ id, name: byId.get(id)?.name ?? id })),
   }));
 
   const profile = loadProfile();
@@ -134,10 +159,10 @@ function state() {
     candidate: profile.candidate, paths: P,
     scan: { scannedAt: scan.scannedAt, stats: scan.stats, total: scan.jobs.length, summary: scan.summary ?? null },
     gapsGeneratedAt: gaps.generatedAt,
-    jobs, applications, files,
+    jobs, applications, files, companies: cos,
     backlog: gaps.backlog || [],
     skills: skills.map((s) => ({ id: s.id, name: s.name, category: s.category, state: s.state, evidence: s.evidence, tier: s.tier ?? null, confirm: s.confirm ?? null, proven: hasEvidence(s), hasPack: hasPack(pipeline, s), pending: pendingPacks.includes(s.id) })),
-    pendingPacks, statuses: STATUSES, mode: DESK_MODE,
+    pendingPacks, statuses: STATUSES, mode: DESK_MODE, version: VERSION,
     running: running ? { id: running.id, label: running.label, done: running.done, ok: running.ok } : null,
   };
 }
@@ -163,9 +188,30 @@ async function action(body) {
       return run(`Fetch description for #${idx}`, [{ ...node(P.jobscan, 'fetch-jd.mjs', '--ids', String(idx), '--force'), optional: true }, node(ROOT, 'gaps.mjs', '--push')]);
     }
     case 'gaps': return run('Redo gap analysis', [node(ROOT, 'gaps.mjs', '--push')]);
+    case 'add': {
+      // A posting the scan does not cover. The fields are argv entries of a spawn without a shell; a pasted
+      // description goes in on stdin. add-job.mjs fetches the page once, behind the same SSRF guard as fetch-jd.
+      let u; try { u = new URL(String(body.url || '').trim()); } catch { throw Object.assign(new Error('that is not a link'), { code: 400 }); }
+      if (!/^https?:$/.test(u.protocol) || u.href.length > 2000) throw Object.assign(new Error('the link must be http(s)'), { code: 400 });
+      const args = ['add-job.mjs', u.href];
+      for (const k of ['title', 'company', 'location']) { const v = String(body[k] ?? '').replace(/\s+/g, ' ').trim().slice(0, 200); if (v) args.push(`--${k}`, v); }
+      const pasted = String(body.text ?? '').trim().slice(0, 20000);
+      if (pasted) args.push('--stdin');
+      return run(`Add posting from ${u.hostname}`, [{ ...node(P.jobscan, ...args), stdin: pasted || undefined, show: `node add-job.mjs ${u.href}` }, node(ROOT, 'gaps.mjs', '--push')]);
+    }
     case 'tailor': {
       const idx = body.idx; if (!Number.isInteger(idx) || idx < 1) throw Object.assign(new Error('bad idx'), { code: 400 });
       const slug = String(body.slug || '').trim(); if (!SLUG.test(slug)) throw Object.assign(new Error('slug must be lowercase letters, digits and dashes'), { code: 400 });
+      // The name is the application's, one posting each: a second posting at the same company takes another.
+      const row = readJson(path.join(P.jobscan, 'data', 'jobs.json'), { jobs: [] }).jobs[idx - 1];
+      const owner = loadApplications().find((a) => a.slug === slug);
+      if (owner && row && owner.url !== row.url) throw fail(409, `${slug} is already the ${owner.company} application (${owner.title}). Give this one another name.`);
+      // With `cv` the posting goes out with a CV that exists: tailor.mjs records the application and writes no file.
+      if (body.cv !== undefined) {
+        const cv = String(body.cv); if (!SLUG.test(cv)) throw fail(400, 'bad cv');
+        if (!existsSync(path.join(P.cv, 'applications', `${cv}.tex`))) throw fail(404, `no CV named ${cv}`);
+        return run(`Record the ${slug} application with the ${cv} CV`, [node(ROOT, 'tailor.mjs', String(idx), '--slug', slug, '--cv', cv)]);
+      }
       const args = ['tailor.mjs', String(idx), '--slug', slug]; if (body.force) args.push('--force');
       return run(`Generate CV ${slug} from #${idx}`, [node(ROOT, ...args), { cmd: 'bash', args: ['./build.sh', slug], cwd: P.cv, show: `./build.sh ${slug}`, optional: true }]);
     }
@@ -185,11 +231,76 @@ async function action(body) {
     case 'track': {
       const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw Object.assign(new Error('bad slug'), { code: 400 });
       const apps = loadApplications(); const a = apps.find((x) => x.slug === slug); if (!a) throw Object.assign(new Error('no such application'), { code: 404 });
-      if (body.status !== undefined) { if (!STATUSES.includes(body.status)) throw Object.assign(new Error('bad status'), { code: 400 }); a.status = body.status; }
+      if (body.status !== undefined) {
+        if (!STATUSES.includes(body.status)) throw Object.assign(new Error('bad status'), { code: 400 });
+        // Marking it sent keeps the PDF that went out (cv/sent/); no PDF, or one with a placeholder, is not sent.
+        if (body.status === 'sent' && a.status !== 'sent') { try { freezePdf(pipeline, a); } catch (e) { throw Object.assign(e, { code: 409 }); } }
+        a.status = body.status;
+      }
       if (body.interview !== undefined) { if (body.interview !== null && !DATE.test(body.interview)) throw Object.assign(new Error('bad date'), { code: 400 }); a.interview = body.interview; if (body.interview && body.status === undefined) a.status = 'interview'; }
       if (body.note !== undefined) a.note = String(body.note).slice(0, 2000);
       saveApplications(apps); await pushTargets(pipeline);
       return { sync: true, state: st() };
+    }
+    case 'app-cv': {
+      // Which CV an application goes out with: another one's (shared), its own, or none.
+      const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw fail(400, 'bad slug');
+      const cv = body.cv === null ? null : String(body.cv || ''); if (cv !== null && !SLUG.test(cv)) throw fail(400, 'bad cv');
+      const apps = loadApplications(); const a = apps.find((x) => x.slug === slug); if (!a) throw fail(404, 'no such application');
+      try { attachCv(pipeline, a, cv); } catch (e) { throw Object.assign(e, { code: 404 }); }
+      saveApplications(apps); await pushTargets(pipeline);
+      return { sync: true, state: st() };
+    }
+    case 'app-delete': {
+      const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw fail(400, 'bad slug');
+      idle();
+      let a; try { a = removeApplication(slug); } catch (e) { throw Object.assign(e, { code: 404 }); }
+      // Its CV goes with it only when asked, and only when no other application goes out with that file.
+      const cv = cvOf(a);
+      if (body.withCv && cv && !loadApplications().some((x) => cvOf(x) === cv) && existsSync(path.join(P.cv, 'applications', `${cv}.tex`))) deleteCv(pipeline, cv);
+      await pushTargets(pipeline);
+      return { sync: true, state: st() };
+    }
+    case 'cv-delete': {
+      const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw fail(400, 'bad slug');
+      idle();
+      try { deleteCv(pipeline, slug); } catch (e) { throw Object.assign(e, { code: 404 }); }
+      return { sync: true, state: st() };
+    }
+    case 'cv-copy': {
+      const from = String(body.from || ''); const to = String(body.to || '').trim();
+      if (!SLUG.test(from)) throw fail(400, 'bad slug');
+      if (!SLUG.test(to)) throw fail(400, 'the name must be lowercase letters, digits and dashes');
+      idle();
+      const dir = path.join(P.cv, 'applications');
+      if (!existsSync(path.join(dir, `${from}.tex`))) throw fail(404, `no CV named ${from}`);
+      if (existsSync(path.join(dir, `${to}.tex`))) throw fail(409, `a CV named ${to} already exists`);
+      copyFileSync(path.join(dir, `${from}.tex`), path.join(dir, `${to}.tex`));
+      return { sync: true, state: st() };
+    }
+    case 'company': {
+      // One record per employer. `key` names an existing company (from a posting, an application or a record);
+      // without it the key comes from the name, which is how a company the scan never saw gets added.
+      const name = String(body.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+      const key = body.key !== undefined ? String(body.key) : companyKey(name);
+      if (!SLUG.test(key)) throw fail(400, 'give the company a name');
+      const all = companies(); const cur = all[key] || {};
+      if (name) cur.name = name;
+      if (body.tracked !== undefined) { cur.tracked = !!body.tracked; if (cur.tracked) cur.muted = false; }
+      if (body.muted !== undefined) { cur.muted = !!body.muted; if (cur.muted) cur.tracked = false; }
+      for (const k of ['website', 'careers']) {
+        if (body[k] === undefined) continue;
+        let v = String(body[k]).trim().slice(0, 500);
+        if (v && !/^https?:\/\//i.test(v)) v = `https://${v}`;
+        if (v && !URL.canParse(v)) throw fail(400, `the ${k === 'careers' ? 'careers page' : 'website'} is not a link`);
+        cur[k] = v;
+      }
+      if (body.note !== undefined) cur.note = String(body.note).slice(0, 4000);
+      cur.updated = new Date().toISOString();
+      // A record that says nothing is not kept: the company is still listed for as long as it has postings.
+      if (!cur.tracked && !cur.muted && !cur.website && !cur.careers && !cur.note) delete all[key]; else all[key] = cur;
+      saveCompanies(all);
+      return { sync: true, state: st(), key };
     }
     case 'shortlist': {
       const key = String(body.key || ''); if (!/^[0-9a-f]{16}$/.test(key)) throw Object.assign(new Error('bad key'), { code: 400 });
@@ -226,6 +337,8 @@ const server = http.createServer(async (req, res) => {
       res.setHeader('set-cookie', `dash=${tok}; Path=/; HttpOnly; SameSite=Strict${url.protocol === 'https:' ? '; Secure' : ''}; Max-Age=2592000`);
       return json(res, 200, { ok: true });
     }
+    // No login: a commit hash is all it says, and `sync.mjs status` and a plain curl can ask after a deploy.
+    if (url.pathname === '/api/version') return json(res, 200, VERSION);
     if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/pdf/')) {
       if (!authed(req)) return json(res, 401, { error: 'login required', needsPassphrase: true });
     }
@@ -247,7 +360,7 @@ const server = http.createServer(async (req, res) => {
       try { const r = await action(body); return json(res, 200, r.sync ? r : { started: { id: r.id, label: r.label } }); }
       catch (e) { return json(res, e.code || 500, { error: e.message }); }
     }
-    // State exchange with a PC (profile/sync.mjs): the files in deploy/state-paths.txt, text only.
+    // State exchange with a PC (profile/sync.mjs): the files in deploy/state-paths.txt, text plus the frozen PDFs in cv/sent.
     if (url.pathname === '/api/sync') {
       if (req.method === 'GET') return json(res, 200, bundle());
       if (req.method === 'PUT') {
@@ -256,6 +369,11 @@ const server = http.createServer(async (req, res) => {
         try { const written = unbundle(b); return json(res, 200, { ok: true, written: written.length }); }
         catch (e) { return json(res, 400, { error: e.message }); }
       }
+    }
+    const frozen = /^\/pdf\/sent\/([a-z0-9][a-z0-9-]{0,47}-\d{4}-\d{2}-\d{2})\.pdf$/.exec(url.pathname);
+    if (frozen) {
+      const f = path.join(P.cv, 'sent', `${frozen[1]}.pdf`); if (!existsSync(f)) return text(res, 404, 'no such sent PDF here');
+      res.writeHead(200, { 'content-type': 'application/pdf', 'cache-control': 'no-store', 'content-disposition': `inline; filename="${frozen[1]}.pdf"` }); return res.end(readFileSync(f));
     }
     if (url.pathname.startsWith('/pdf/')) {
       const slug = url.pathname.slice(5).replace(/\.pdf$/, ''); if (!SLUG.test(slug)) return text(res, 400, 'bad slug');

@@ -137,6 +137,131 @@ await test('greenhouse: refuses plain HTTP', async () => {
   );
 });
 
+await test('rippling: claims a board URL (locale prefix or not), nothing else', () => {
+  const claim = (careers_url) => resolveProvider({ name: 'Acme', careers_url }, providers);
+  for (const url of ['https://ats.rippling.com/acme-careers/jobs', 'https://ats.rippling.com/en-GB/acme-careers/jobs']) {
+    const r = claim(url);
+    assert.ok(r && 'provider' in r && r.provider.id === 'rippling', `${url} was not claimed`);
+    assert.equal(r.provider.detect({ careers_url: url }).url, 'https://api.rippling.com/platform/api/ats/v1/board/acme-careers/jobs');
+  }
+  const rippling = providers.get('rippling');
+  for (const bad of ['http://ats.rippling.com/acme/jobs', 'https://ats.rippling.com.evil.example/acme/jobs', 'https://ats.rippling.com/', 'not a url', null, 42]) {
+    assert.equal(rippling.detect({ careers_url: bad }), null, `claimed ${bad}`);
+  }
+});
+
+await test('rippling: one job per posting, its places joined; rows without a link dropped; no redirects followed', async () => {
+  const calls = [];
+  const ctx = { ...stubCtx({}), async fetchJson(url, opts) { calls.push({ url, opts }); return [
+    { uuid: 'a', name: 'Backend Engineer', url: 'https://ats.rippling.com/acme-careers/jobs/a', workLocation: { label: 'Prishtina, Kosovo' } },
+    { uuid: 'b', name: 'Account Executive', url: 'https://ats.rippling.com/acme-careers/jobs/b', workLocation: { label: 'Remote (Mexico)' } },
+    { uuid: 'b', name: 'Account Executive', url: 'https://ats.rippling.com/acme-careers/jobs/b', workLocation: { label: 'Remote (Colombia)' } },
+    { uuid: 'c', name: 'No link' },
+    { uuid: 'd', name: 'Elsewhere', url: 'https://evil.example.com/jobs/d' },
+    null,
+  ]; } };
+  const jobs = await providers.get('rippling').fetch({ name: 'Acme', careers_url: 'https://ats.rippling.com/acme-careers/jobs' }, ctx);
+  assert.deepEqual(jobs, [
+    { title: 'Backend Engineer', url: 'https://ats.rippling.com/acme-careers/jobs/a', company: 'Acme', location: 'Prishtina, Kosovo' },
+    { title: 'Account Executive', url: 'https://ats.rippling.com/acme-careers/jobs/b', company: 'Acme', location: 'Remote (Mexico); Remote (Colombia)' },
+  ]);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://api.rippling.com/platform/api/ats/v1/board/acme-careers/jobs');
+  assert.equal(calls[0].opts.redirect, 'error');
+});
+
+await test('rippling: an empty board is [], a body that is not a list says what it got, a bad URL never reaches the network', async () => {
+  const rippling = providers.get('rippling'); const entry = { name: 'Acme', careers_url: 'https://ats.rippling.com/acme-careers/jobs' };
+  assert.deepEqual(await rippling.fetch(entry, stubCtx({ 'api.rippling.com': [] })), []);
+  await assert.rejects(() => rippling.fetch(entry, stubCtx({ 'api.rippling.com': { error_code: 'X', message: 'nope' } })), /unexpected response shape \(keys: error_code,message\)/);
+  await assert.rejects(() => rippling.fetch({ name: 'Evil', careers_url: 'https://evil.example.com/acme/jobs' }, stubCtx({})), /cannot derive the board/);
+});
+
+const TELEGRAFI_FEED = `<?xml version="1.0" encoding="UTF-8" ?><rss version="2.0"><channel><title>Telegrafi Jobs - Job Board</title>
+  <item><title><![CDATA[Backend Developer (C# & .NET) at Acme sh.p.k]]></title>
+    <link>https://jobs.telegrafi.com/companies/acme/jobs/backend-developer-1</link><pubDate>Thu, 05 Nov 2026 02:00:00 GMT</pubDate>
+    <description><![CDATA[<h2>Backend Developer</h2><p><strong>Company:</strong> Acme sh.p.k</p><p><strong>Location:</strong> Prizren</p><p><strong>Type:</strong> full-time</p><p><strong>Salary:</strong> Salary not specified</p><br/>
+      <p>We build <strong>APIs</strong> in C#&nbsp;&amp; PostgreSQL.</p><p><a href="https://jobs.telegrafi.com/companies/acme/jobs/backend-developer-1">Apply for this position</a></p>]]></description></item>
+  <item><title>QA Engineer at ExampleCo &amp; Sons</title>
+    <link>https://jobs.telegrafi.com/companies/exampleco/jobs/qa-2</link><pubDate>not a date</pubDate>
+    <description><![CDATA[<h2>QA Engineer</h2><p><strong>Company:</strong> ExampleCo &amp; Sons</p><p><strong>Location:</strong> null</p><br/><img src="https://cdn.example.com/poster.png"><br/><p><a href="https://jobs.telegrafi.com/companies/exampleco/jobs/qa-2">Apply for this position</a></p>]]></description></item>
+  <item><title><![CDATA[Support Engineer at BigCo]]></title>
+    <link>https://jobs.telegrafi.com/companies/bigco/jobs/support-3</link>
+    <description><![CDATA[<p><strong>Company:</strong> BigCo</p><p><strong>Location:</strong> Remote</p><br/><p>Work from anywhere.</p>]]></description></item>
+  <item><title><![CDATA[Elsewhere at Evil]]></title><link>https://evil.example.com/jobs/4</link></item>
+  <item><title><![CDATA[]]></title><link>https://jobs.telegrafi.com/companies/acme/jobs/untitled-5</link></item>
+</channel></rss>`;
+
+await test('telegrafi: only an explicit provider: entry routes to it; the feed is read without following redirects', async () => {
+  const telegrafi = providers.get('telegrafi');
+  assert.deepEqual(telegrafi.detect({ name: 'Telegrafi Jobs', provider: 'telegrafi' }), { url: 'https://jobs.telegrafi.com/feed' });
+  assert.equal(telegrafi.detect({ name: 'x', careers_url: 'https://jobs.telegrafi.com/' }), null);
+  const calls = [];
+  const jobs = await telegrafi.fetch({ name: 'Telegrafi Jobs', provider: 'telegrafi' }, { ...stubCtx({}), async fetchText(url, opts) { calls.push({ url, opts }); return TELEGRAFI_FEED; } });
+  assert.equal(jobs.length, 3, 'a link off the board and an item with no title are dropped');
+  assert.deepEqual(calls.map((c) => [c.url, c.opts.redirect]), [['https://jobs.telegrafi.com/feed', 'error']]);
+  assert.deepEqual(await telegrafi.fetch({ name: 'x' }, stubCtx({ 'jobs.telegrafi.com': '<rss><channel></channel></rss>' })), []);
+});
+
+await test('telegrafi: role and employer split, the town gets its country, the body is the description', async () => {
+  const { parseTelegrafiFeed } = await import('./providers/telegrafi.mjs');
+  const [dev, qa, support] = parseTelegrafiFeed(TELEGRAFI_FEED);
+  assert.equal(dev.title, 'Backend Developer (C# & .NET)');
+  assert.equal(dev.company, 'Acme sh.p.k');
+  assert.equal(dev.location, 'Prizren, Kosovo');
+  assert.equal(dev.url, 'https://jobs.telegrafi.com/companies/acme/jobs/backend-developer-1');
+  assert.equal(dev.postedAt, Date.parse('2026-11-05T02:00:00Z'));
+  assert.equal(dev.description, 'We build APIs in C# & PostgreSQL.', 'the header and the apply link are not part of the body');
+  assert.equal(qa.title, 'QA Engineer', 'an entity-encoded title is decoded before the employer is split off');
+  assert.equal(qa.company, 'ExampleCo & Sons');
+  assert.equal(qa.location, 'Kosovo', 'the board writes "null" when the employer gave no town');
+  assert.ok(!('description' in qa) && !('postedAt' in qa), 'a poster image is not a body; a bad date is no date');
+  assert.equal(support.location, 'Remote');
+  assert.deepEqual(parseTelegrafiFeed(null), []);
+});
+
+const TALENTA_SITEMAP = `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>https://www.talenta.jobs/</loc></url>
+<url><loc>https://www.talenta.jobs/punet/prishtine</loc></url>
+<url><loc>https://www.talenta.jobs/companies/acme-labs</loc><lastmod>2026-10-30T03:20:19.458Z</lastmod></url>
+<url><loc>https://www.talenta.jobs/companies/acme-labs/senior-backend-engineer-XHNL8o9M</loc><lastmod>2026-10-30T03:20:19.458Z</lastmod></url>
+<url><loc>https://www.talenta.jobs/companies/exampleco/qa-engineer-prishtine-a-b_c-1Z</loc></url>
+<url><loc>https://www.talenta.jobs/companies/bigco/shitese-prizren-gjakove-zv_0hCsP</loc></url>
+<url><loc>https://www.talenta.jobs/companies/bigco/online-data-analyst-kosovo-albanian-language-GCBWopzD</loc></url>
+<url><loc>https://www.talenta.jobs/companies/acme-tech-kosovo/python-developer-Ab3dEf9h</loc></url>
+<url><loc>https://www.talenta.jobs/companies/exampleco-albania/devops-engineer-Ab3dEf9i</loc></url>
+<url><loc>https://www.talenta.jobs/companies/bigco/support-engineer-tirane-prishtine-Ab3dEf9j</loc></url>
+<url><loc>https://evil.example.com/companies/acme-labs/backend-engineer-XHNL8o9M</loc></url>
+<url><loc>http://www.talenta.jobs/companies/acme-labs/backend-engineer-XHNL8o9M</loc></url>
+<url><loc>https://www.talenta.jobs/companies/acme-labs/tooshort</loc></url>
+</urlset>`;
+
+await test('talenta: only an explicit provider: entry routes to it; one request, the sitemap, no redirects followed', async () => {
+  const talenta = providers.get('talenta');
+  assert.deepEqual(talenta.detect({ name: 'Talenta', provider: 'talenta' }), { url: 'https://www.talenta.jobs/sitemap.xml' });
+  assert.equal(talenta.detect({ name: 'x', careers_url: 'https://www.talenta.jobs/jobs' }), null);
+  const calls = [];
+  const jobs = await talenta.fetch({ name: 'Talenta', provider: 'talenta' }, { ...stubCtx({}), async fetchText(url, opts) { calls.push({ url, opts }); return TALENTA_SITEMAP; } });
+  assert.equal(jobs.length, 7, 'company pages, listing pages, other hosts, plain HTTP and malformed paths are not postings');
+  assert.deepEqual(calls.map((c) => [c.url, c.opts.redirect]), [['https://www.talenta.jobs/sitemap.xml', 'error']]);
+});
+
+await test('talenta: title and employer from the slugs; a place named in them is the location, else the board\'s two countries', async () => {
+  const { parseTalentaSitemap } = await import('./providers/talenta.mjs');
+  assert.deepEqual(parseTalentaSitemap(TALENTA_SITEMAP), [
+    { title: 'Senior Backend Engineer', company: 'Acme Labs', location: 'Kosovo or Albania', url: 'https://www.talenta.jobs/companies/acme-labs/senior-backend-engineer-XHNL8o9M' },
+    { title: 'QA Engineer Prishtine', company: 'Exampleco', location: 'Prishtina, Kosovo', url: 'https://www.talenta.jobs/companies/exampleco/qa-engineer-prishtine-a-b_c-1Z' },
+    { title: 'Shitese Prizren Gjakove', company: 'Bigco', location: 'Kosovo', url: 'https://www.talenta.jobs/companies/bigco/shitese-prizren-gjakove-zv_0hCsP' },
+    { title: 'Online Data Analyst Kosovo Albanian Language', company: 'Bigco', location: 'Kosovo', url: 'https://www.talenta.jobs/companies/bigco/online-data-analyst-kosovo-albanian-language-GCBWopzD' },
+    { title: 'Python Developer', company: 'Acme Tech Kosovo', location: 'Kosovo', url: 'https://www.talenta.jobs/companies/acme-tech-kosovo/python-developer-Ab3dEf9h' },
+    { title: 'Devops Engineer', company: 'Exampleco Albania', location: 'Albania', url: 'https://www.talenta.jobs/companies/exampleco-albania/devops-engineer-Ab3dEf9i' },
+    { title: 'Support Engineer Tirane Prishtine', company: 'Bigco', location: 'Kosovo or Albania', url: 'https://www.talenta.jobs/companies/bigco/support-engineer-tirane-prishtine-Ab3dEf9j' },
+  ]);
+  assert.deepEqual(parseTalentaSitemap('<urlset></urlset>'), []);
+  assert.deepEqual(parseTalentaSitemap(''), []);
+  assert.throws(() => parseTalentaSitemap('<!DOCTYPE html><title>Vercel Security Checkpoint</title>'), /not a sitemap/);
+});
+
 console.log('\n▸ filters + dedup (lib/filter.mjs, the code scan.mjs runs)');
 
 const { makeKeep, dedupKey, titleKey, locationMatches, normalizeTitle } = await import('./lib/filter.mjs');
@@ -278,8 +403,73 @@ await test('fetch-jd row selection matches jobs.md numbering (1-based) and --sin
   assert.deepEqual(selectRows(jobs, { since: 7 }).map((r) => r.url), ['a', 'd'], 'undated rows count from when the scan first saw them');
   assert.deepEqual(selectRows(jobs, { all: true }).length, 4);
   assert.deepEqual(selectRows(jobs, {}).length, 0, 'no selector selects nothing');
+  const walled = [...jobs, { url: 'e', source: 'talenta', firstSeen: now }];
+  assert.deepEqual(selectRows(walled, { all: true }).length, 4, 'a sweep leaves alone a source whose pages are behind a checkpoint');
+  assert.deepEqual(selectRows(walled, { since: 7 }).map((r) => r.url), ['a', 'd']);
+  assert.deepEqual(selectRows(walled, { ids: [5] }).map((r) => r.url), ['e'], 'asking for the row by number still tries it');
   assert.equal(urlKey(' https://x.y/z '), urlKey('https://x.y/z'), 'key ignores surrounding whitespace');
   assert.equal(urlKey('https://x.y/z').length, 16);
+});
+
+console.log('\n▸ postings added by hand (lib/manual.mjs, lib/render.mjs)');
+const { mergeManual, upsertManual, removeManual, manualKey } = await import('./lib/manual.mjs');
+const { renderMarkdown } = await import('./lib/render.mjs');
+
+await test('manual: a hand-added posting is a row of its own; when a board lists the same opening it absorbs that row', () => {
+  const board = { title: 'Backend Developer (m/w/d)', company: 'Acme GmbH', location: 'Remote', url: 'https://boards.example/acme/1', source: 'remotive', postedAt: 5, salary: null, description: 'the body the feed shipped' };
+  const seen = new Map([['boards.example/acme/1', board]]);
+  const byTitle = new Map([[titleKey(board, 'Remotive'), 'boards.example/acme/1']]);
+  const r = mergeManual(seen, byTitle, [
+    { title: 'C# Developer', company: 'Vexcash AG', location: 'Remote', url: 'https://join.com/companies/vexcash/1?utm_source=x' },
+    { title: 'Backend Developer', company: 'Acme', url: 'https://acme.example/careers/backend' },
+    { title: 'Backend Developer', company: 'Acme', url: 'https://acme.example/careers/backend-again' },
+  ]);
+  assert.deepEqual(r, { kept: 2, merged: 1, absorbed: ['boards.example/acme/1'] });
+  assert.deepEqual([...seen.keys()].sort(), ['acme.example/careers/backend', 'join.com/companies/vexcash/1'], 'one row per opening, under the hand-added link');
+  const own = seen.get('join.com/companies/vexcash/1');
+  assert.equal(own.source, 'manual');
+  assert.equal(own.postedAt, null);
+  const merged = seen.get('acme.example/careers/backend');
+  assert.equal(merged.url, 'https://acme.example/careers/backend');
+  assert.deepEqual(merged.alsoAt, [{ url: 'https://boards.example/acme/1', source: 'remotive' }]);
+  assert.equal(merged.description, 'the body the feed shipped');
+  assert.equal(merged.postedAt, 5);
+});
+
+await test('manual: the same URL replaces its entry and keeps when it was added; remove takes it out', () => {
+  let list = upsertManual([], { title: 'A', company: 'X', url: 'https://x.example/job/1', addedAt: '2026-11-01T00:00:00.000Z' });
+  list = upsertManual(list, { title: 'A (m/f/d)', company: 'X', url: 'https://x.example/job/1/?ref=mail', addedAt: '2026-11-05T00:00:00.000Z' });
+  assert.equal(list.length, 1);
+  assert.equal(list[0].title, 'A (m/f/d)');
+  assert.equal(list[0].addedAt, '2026-11-01T00:00:00.000Z');
+  assert.equal(manualKey(list[0]), 'x.example/job/1');
+  assert.deepEqual(removeManual(list, 'https://x.example/job/1'), []);
+});
+
+await test('render: jobs.md comes out of the jobs.json document, numbered like its rows', () => {
+  const scannedAt = '2026-11-05T05:00:00.000Z'; const t = Date.parse(scannedAt);
+  const md = renderMarkdown({
+    scannedAt,
+    summary: { newToday: 1, carried: 1, retainDays: 7, raw: 9, dropped: 6, merged: 0, seededDescriptions: 1, sources: 2 },
+    stats: [{ name: 'Remotive', status: 'ok', count: 2, raw: 9, dropped: { title: 6 } }, { name: 'Added by hand', status: 'ok', count: 1, raw: 1, dropped: {} }],
+    jobs: [
+      { title: 'A | B', company: 'X', location: '', url: 'https://x/1', source: 'remotive', postedAt: t, firstSeen: t, lastSeen: t, seenToday: true },
+      { title: 'Old', company: 'Y', location: 'Remote', url: 'https://y/2', source: 'remotive', postedAt: null, firstSeen: t - 3 * 86400000, lastSeen: t - 86400000, seenToday: false },
+      { title: 'By hand', company: 'Z', location: 'Remote', url: 'https://z/3', source: 'manual', postedAt: null, firstSeen: t + 3600000, lastSeen: t + 3600000, seenToday: true },
+    ],
+  });
+  assert.match(md, /3 unique postings from 2\/2 sources: 1 new today, 1 carried/);
+  assert.match(md, /\| 1 \| \[A \\\| B\]\(https:\/\/x\/1\) \| X \| — \| 2026-11-05 \| \*\*new\*\* \|/);
+  assert.match(md, /\| 2 \| .* \| gone since 2026-11-04 \|/);
+  assert.match(md, /\| 3 \| \[By hand\]\(https:\/\/z\/3\) \| Z \| Remote \| — \| 2026-11-05 \| — \| manual \|/);
+  assert.match(md, /\| Remotive \| ok \| 2 \| 9 \| title 6 \|/);
+});
+
+await test('fetch-jd reports what a JobPosting states about itself, for add-job.mjs', () => {
+  const ld = JSON.stringify({ '@type': 'JobPosting', title: 'Developer C# / .NET', hiringOrganization: { name: 'Vexcash AG' }, jobLocation: { address: { addressLocality: 'Berlin' } }, description: '<p>' + 'You will maintain .NET services. '.repeat(12) + '</p>' });
+  const r = extractJobText(`<html><head><title>Job | JOIN</title><script type="application/ld+json">${ld}</script></head><body></body></html>`);
+  assert.deepEqual(r.posting, { title: 'Developer C# / .NET', company: 'Vexcash AG', location: 'Berlin' });
+  assert.equal(extractJobText('<html><body><main>' + 'plain page. '.repeat(60) + '</main></body></html>').posting, undefined);
 });
 
 console.log(`\n${fail.length ? '✖' : '▸'} ${pass} passed, ${fail.length} failed\n`);

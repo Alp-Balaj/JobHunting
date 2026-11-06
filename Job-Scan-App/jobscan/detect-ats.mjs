@@ -48,6 +48,7 @@ const FINGERPRINTS = [
   [/([a-z0-9_-]+)\.teamtailor\.com/i, 'teamtailor'],
   [/([a-z0-9_-]+)\.breezy\.hr/i, 'breezy'],
   [/careers\.smartrecruiters\.com\/([a-z0-9_-]+)|api\.smartrecruiters\.com/i, 'smartrecruiters'],
+  [/ats\.rippling\.com\/(?:[a-z]{2}-[a-z]{2}\/)?([a-z0-9_-]+)\/jobs/i, 'rippling'],
   [/([a-z0-9_-]+)\.bamboohr\.com/i, 'bamboohr (not vendored — add from upstream)'],
   [/myworkdayjobs\.com/i, 'workday (not vendored — add from upstream)'],
 ];
