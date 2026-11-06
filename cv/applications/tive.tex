@@ -1,0 +1,66 @@
+% =================================================================
+% ONE FILE PER APPLICATION. Not per role type.
+% Rebuilt by hand on 2026-11-06 from tive.pdf, whose source was not in this repo.
+% Not written by profile/tailor.mjs, and the posting is not in the jobscan data.
+% Never edit content/ to suit one application. Content is shared.
+% =================================================================
+% Software Engineer -- Tive (Prishtina)
+% https://jobs.sjfventures.com/companies/tive/jobs/68345133-software-engineer
+% https://jobs.fifthwall.com/companies/tive/jobs/68393758-software-engineer
+%   (this copy said "no longer accepting applications" on 2026-11-06)
+% The posting asks for: BSc CS, web application development, distributed systems,
+% one general purpose language (C#, Python and Node are on its list), code and design reviews.
+\documentclass[10pt,a4paper]{article}
+\input{preamble}
+
+\begin{document}
+
+\input{content/header}
+
+% ---- The only per-application prose. Rewrite it every time. -------
+% Two lines max. Say what you are and what you want, in their words.
+\section{Summary}
+Software engineer with 4+ years of C\# and .NET web development, building microservices with Kafka, Redis and AWS and running code reviews. Looking to design and improve the distributed systems behind Tive's shipment visibility.
+
+% Keeps the bullets tive.pdf printed: Moveo 4 of 6, InterAdria 2 of 4.
+\wanted{mssql,rest,css,mentoring}
+\trimbullets
+
+\section{Experience}
+% Darn comes from tive.pdf only: there is no content/experience block for it yet.
+\cventry{Software Developer (.NET), part-time}{Darn}{Apr 2026 -- Present}{Prishtinë, remote}
+\begin{bullets}
+  \tb{mssql,postgres,mongodb,redis,docker,kafka,aws,microservices}{Built and maintained backend microservices using .NET Core, ASP.NET, SQL Server, PostgreSQL, MongoDB, Redis, Docker, Kafka and AWS; collaborated on clean architecture design and implementation.}
+\end{bullets}
+\input{content/experience/moveo}
+\input{content/experience/interadria}
+
+\allbullets
+% Orca and Cooked carry tive.pdf's title, link and description, which differ from the shared blocks.
+\section{Projects}
+\project{Orca -- AI Agent Orchestrator}{github.com/Alp-Balaj/Orca}{C\# tool that runs Claude Code through human-approved, checkpointed plans, from a CLI and a terminal UI.}
+\begin{bullets}
+  \tb{cli-tooling,csharp,dotnet,unit-testing}{.NET 10 global tool with 600+ xUnit tests, plus a contract test that fails loudly when the Claude Code CLI changes.}
+\end{bullets}
+\project{Cooked}{cooked.up.railway.app/discover}{Meal-planning app featuring Gemini-powered recipe chat, URL/photo recipe import, and pantry and receipt scanning with per-user daily AI quotas.}
+\begin{bullets}
+  \tb{csharp,dotnet,rest,postgres,react,typescript,unit-testing,cicd,docker}{ASP.NET Core (.NET 10) REST API on clean architecture with EF Core and PostgreSQL, and a React and TypeScript front end; 1,300+ xUnit unit and integration tests; Docker images deployed through GitHub Actions.}
+\end{bullets}
+\maxbullets{1}
+\input{content/projects/expense-tracker}
+\maxbullets{0}
+
+% Hand-written from tive.pdf. Kubernetes is left off: it is not-yet in skills.yml with no
+% evidence, and the posting does not name it.
+\section{Skills}
+\skillrow{Languages}{C\#, SQL, TypeScript, JavaScript, Python}
+\skillrow{Backend}{PostgreSQL, MSSQL, Kafka, .NET, REST APIs, Node.js, Redis, Elasticsearch, MongoDB}
+\skillrow{Frontend}{Angular, React, HTML/CSS}
+\skillrow{Cloud and DevOps}{AWS, Azure, Docker, CI/CD}
+\skillrow{AI}{LLM API integration, AI agents}
+\skillrow{Practices}{Microservices, E2E / browser automation, Unit testing}
+\skillrow{Tooling}{Linux, Git}
+
+\input{content/education}
+
+\end{document}
