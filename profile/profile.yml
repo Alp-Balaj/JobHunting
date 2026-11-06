@@ -21,7 +21,7 @@ candidate:
 languages:
   - Albanian (native)
   - English (fluent)
-  - German (A2, studying for B1)
+  - German (B1)
 
 # Work history, newest first. `block` points at the cv content file that
 # describes it. `skills` are skill ids from skills.yml that this role is
