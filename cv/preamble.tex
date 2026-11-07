@@ -149,7 +149,10 @@
     \edef\cv@probe{\noexpand\in@{,\the\cv@idx,}{\cv@keep}}\cv@probe
     \ifin@\global\cv@anytrue\item #2\fi
   \fi}
+% Inside the box, a plain \item (an untagged bullet written in the application file itself) counts as
+% printed, so the list is kept; the dummy item that keeps an empty itemize valid uses the original \item.
 \newenvironment{bullets}
-  {\global\cv@anyfalse\global\cv@printed=0 \global\cv@idx=0 \setbox\cv@bulletbox=\vbox\bgroup\begin{itemize}[leftmargin=1.2em,itemsep=\bulletgap,topsep=3pt,parsep=0pt]}
-  {\ifcv@any\else\item\relax\fi\end{itemize}\egroup\ifcv@any\unvbox\cv@bulletbox\fi\gdef\cv@keep{}}
+  {\global\cv@anyfalse\global\cv@printed=0 \global\cv@idx=0 \setbox\cv@bulletbox=\vbox\bgroup\begin{itemize}[leftmargin=1.2em,itemsep=\bulletgap,topsep=3pt,parsep=0pt]%
+   \let\cv@olditem\item\def\item{\global\cv@anytrue\cv@olditem}}
+  {\ifcv@any\else\cv@olditem\relax\fi\end{itemize}\egroup\ifcv@any\unvbox\cv@bulletbox\fi\gdef\cv@keep{}}
 \makeatother
