@@ -71,7 +71,11 @@ projects:
   - name: EasyTrack - EZT
     block: content/projects/expense-tracker.tex
     url: "https://easytrack.up.railway.app"
-    skills: [typescript, react, rest, javascript, css]
+    skills: [typescript, react, rest, javascript, css, ai-agents, auth]
+  - name: Brian Tasks
+    block: content/projects/brian-tasks.tex
+    url: "https://github.com/Alp-Balaj/brian-tasks"
+    skills: [typescript, nodejs, react, postgres, ai-agents, system-design]
   - name: Dotfiles
     block: content/projects/dotfiles.tex
     url: "https://github.com/Alp-Balaj/Dotfiles"   # private at the moment

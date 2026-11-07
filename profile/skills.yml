@@ -35,7 +35,8 @@ skills:
     category: languages
     aliases: [typescript]
     state: have
-    evidence: [content/projects/expense-tracker.tex]
+    evidence: [content/projects/expense-tracker.tex, content/projects/brian-tasks.tex]
+    since: 2026-11
   - id: javascript
     name: JavaScript
     category: languages
@@ -60,8 +61,9 @@ skills:
     category: languages
     aliases: []
     patterns: ["\\bJava\\b(?!Script)"]
-    state: not-yet
+    state: learning
     evidence: []
+    tier: java
   - id: go
     name: Go
     category: languages
@@ -150,7 +152,7 @@ skills:
     aliases: ["node.js", nodejs, "node js"]
     patterns: ["\\bNode\\b"]
     state: have
-    evidence: ["https://github.com/Alp-Balaj/JobHunting"]
+    evidence: ["https://github.com/Alp-Balaj/JobHunting", content/projects/brian-tasks.tex]
     since: 2026-11
   - id: nestjs
     name: NestJS
@@ -328,8 +330,9 @@ skills:
     name: Google Cloud
     category: cloud
     aliases: [gcp, "google cloud", "cloud run", "gke", bigquery, firebase]
-    state: not-yet
+    state: learning
     evidence: []
+    tier: gcp
   - id: serverless
     name: Serverless
     category: cloud
@@ -411,8 +414,10 @@ skills:
     category: ai
     aliases: ["ai agent", "ai agents", "agentic", "multi-agent", "autonomous agents", "tool calling", "function calling", "mcp", "model context protocol"]
     state: have
-    evidence: [content/projects/orchestrator.tex, content/experience/moveo.tex]
+    evidence: [content/projects/orchestrator.tex, content/experience/moveo.tex, content/projects/brian-tasks.tex, content/projects/expense-tracker.tex]
     tier: agentic
+    hearing: "skipped 2026-11-08"
+    since: 2026-11
   - id: rag
     name: RAG
     category: ai

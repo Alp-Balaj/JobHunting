@@ -5,6 +5,85 @@
 # unlisted: skills the posting names that Alp lacks and a shared CV does not list, so nothing is claimed and nothing is owed.
 # Edit by hand or with: node track.mjs <slug> --status sent --interview 2026-11-20
 applications:
+  - slug: jobgether
+    company: Jobgether
+    title: Applied AI Engineer
+    url: https://www.arbeitnow.com/jobs/companies/jobgether/applied-ai-engineer-germany-316718
+    source: arbeitnow
+    posting: 7
+    created: '2026-11-07'
+    status: drafted
+    interview: null
+    coverage: 79
+    have:
+      - typescript
+      - python
+      - nodejs
+      - llm-integration
+      - ai-agents
+    committed: []
+    unlisted:
+      - security
+      - observability
+  - slug: test-gent
+    company: K-tronik GmbH
+    title: Full Stack Developer (m/w/x)
+    url: https://www.arbeitnow.com/jobs/companies/k-tronik-gmbh/full-stack-developer-nuremberg-35031
+    source: arbeitnow
+    posting: 163
+    created: '2026-11-07'
+    status: drafted
+    interview: null
+    coverage: 92
+    have:
+      - typescript
+      - python
+      - microservices
+      - react
+      - docker
+      - cicd
+      - linux
+      - git
+      - ai-agents
+      - agile
+      - mentoring
+    committed:
+      - java
+  - slug: tive-2
+    company: Tive
+    title: Senior AI Software Engineer
+    url: https://ats.rippling.com/tive-careers/jobs/4f7004f4-e1cf-41ed-aafa-f5cce52b7e77
+    source: rippling
+    posting: 49
+    created: '2026-11-06'
+    status: sent
+    interview: null
+    coverage: 61
+    cv: tive
+    have:
+      - csharp
+      - python
+      - nodejs
+      - auth
+      - aws
+      - llm-integration
+      - ai-agents
+      - system-design
+      - mentoring
+      - cli-tooling
+    committed: []
+    unlisted:
+      - go
+      - rag
+      - evals
+      - java
+      - ruby
+      - cpp
+      - data-pipelines
+      - observability
+      - embedded
+    sent: '2026-11-06'
+    pdf: sent/tive-2-2026-11-06.pdf
   - slug: tive
     company: Tive
     title: Software Engineer
@@ -12,7 +91,7 @@ applications:
     source: rippling
     posting: 44
     created: '2026-11-06'
-    status: drafted
+    status: sent
     interview: null
     coverage: 90
     have:
@@ -27,6 +106,8 @@ applications:
       - mentoring
     committed:
       - kubernetes
+    sent: '2026-11-06'
+    pdf: sent/tive-2026-11-06.pdf
   - slug: lateral-group
     company: Lateral Group
     title: Senior .NET Engineer (Benelux)
@@ -60,7 +141,7 @@ applications:
     posting: 1
     created: '2026-11-05'
     status: sent
-    interview: '2026-11-05'
+    interview: null
     coverage: 100
     have:
       - csharp

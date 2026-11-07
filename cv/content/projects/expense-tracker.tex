@@ -1,5 +1,8 @@
+% Source: github.com/Alp-Balaj/ExpenseTracker, read 2026-11-08 (README "MCP server", API/Mcp/ExpenseTrackerTools.cs,
+% Infrastructure/Security/McpTokenAuthenticationHandler.cs, Tests/IntegrationTests/McpServerTests.cs).
 \project{EasyTrack -- EZT}{easytrack.up.railway.app}{Deployed personal finance app, publicly available and in daily personal use.}
 \begin{bullets}
   \tb{csharp,dotnet,rest,auth,postgres,system-design}{ASP.NET Core (.NET 8) Web API with EF Core on PostgreSQL in a layered architecture; ASP.NET Core Identity with JWT access and refresh tokens.}
+  \tb{ai-agents,csharp,dotnet,auth,unit-testing}{MCP server at /api/mcp (ModelContextProtocol for ASP.NET Core, Streamable HTTP, stateless): 7 read and 2 write tools with honest annotations, per-user hashed tokens valid on the MCP path only with a separate write claim, and idempotency keys on writes so a retry cannot debit twice; 20+ integration tests against a real PostgreSQL.}
   \tb{typescript,javascript,react,css,unit-testing,cicd}{React and TypeScript front end with Tailwind CSS; 360+ xUnit unit and integration tests against a real PostgreSQL through Testcontainers, run in GitHub Actions CI.}
 \end{bullets}
