@@ -212,8 +212,9 @@ async function action(body) {
         if (!existsSync(path.join(P.cv, 'applications', `${cv}.tex`))) throw fail(404, `no CV named ${cv}`);
         return run(`Record the ${slug} application with the ${cv} CV`, [node(ROOT, 'tailor.mjs', String(idx), '--slug', slug, '--cv', cv)]);
       }
-      const args = ['tailor.mjs', String(idx), '--slug', slug]; if (body.force) args.push('--force');
-      return run(`Generate CV ${slug} from #${idx}`, [node(ROOT, ...args), { cmd: 'bash', args: ['./build.sh', slug], cwd: P.cv, show: `./build.sh ${slug}`, optional: true }]);
+      // --fit: tailor builds the PDF itself and shrinks the page step by step until it is one page.
+      const args = ['tailor.mjs', String(idx), '--slug', slug, '--fit']; if (body.force) args.push('--force');
+      return run(`Generate CV ${slug} from #${idx}`, [node(ROOT, ...args)]);
     }
     case 'build': {
       const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw Object.assign(new Error('bad slug'), { code: 400 });

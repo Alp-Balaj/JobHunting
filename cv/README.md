@@ -26,11 +26,18 @@ The faster start is `../profile`, which knows what each scanned posting asks for
 cd ../profile && node tailor.mjs 12 --slug acme-corp   # posting #12 from jobscan → applications/acme-corp.tex
 ```
 
-The file it writes is the template with the blocks ordered by overlap with the
-posting, a `\wanted{...}` line naming the posting's skills, a `matches:` and
-`trimmed:` comment on each `\input` so you know what to cut, and a header
-comment listing what the posting wants that you have, are learning, or do not
-have yet. The summary is still yours to write.
+The file it writes is sendable as it is: a `\headline{...}` under the name that
+mirrors the posting's title (seniority words dropped) and the stack it asks for,
+a two-sentence Summary written from `profile.yml` facts in the posting's
+vocabulary, a `\wanted{...}` line naming the posting's skills, a
+`\keepbullets{...}` before each block naming the bullets that carry the most of
+them (with a `matches:` comment saying why), the projects that overlap the
+posting most, and a Skills section in the posting's own words ("SQL Server
+(MSSQL)" when the posting says SQL Server). With `--fit` (what the desk passes)
+it builds the PDF and, while it runs past one page, cuts bullets and project
+slots in a fixed order and builds again; the header comment names the fit level
+it landed on. Reword the headline and Summary if you like; add nothing you
+cannot defend from the blocks below them.
 
 ## What build.sh checks
 
@@ -63,12 +70,16 @@ An application file says what the posting wants and, optionally, trims:
 A block whose bullets all trim away drops its list rather than leaving an
 empty bullet. `\maxbullets{4}` is the milder knob: every block prints at most
 its first four bullets (bullets in `content/` are ordered most important first),
-and `\maxbullets{0}` lifts the cap. The two combine. `tailor.mjs` writes
-`\wanted` from the posting and switches `\trimbullets` on when every block
-keeps at least one bullet and at least half survive overall; otherwise it
-writes `\maxbullets{4}` on and leaves `\trimbullets` commented out with the
-numbers. The order to cut in: lower `\maxbullets`, enable `\trimbullets`,
-then a project slot, then a block.
+and `\maxbullets{0}` lifts the cap. The two combine. `\keepbullets{1,3}` right
+before an `\input` is the precise one and the one `tailor.mjs` writes: that
+block prints exactly its 1st and 3rd tagged bullets, whatever the other two
+knobs say, and the list clears when the block ends. `tailor.mjs` picks, per
+block, the bullets that carry the most of the posting's skills, keeps at least
+one so no role goes bare, and with `--fit` lowers the counts level by level
+(`profile/lib/tailoring.mjs FIT_LEVELS`: bullets per current role, per earlier
+role, project slots, then the Skills rows the posting does not touch) until the
+PDF is one page. By hand, the order to cut in is the same: a bullet from a
+`\keepbullets` list, a project slot, a Skills row, then a block.
 
 Project links are written without the scheme, `github.com/user/repo`: that is
 what prints, and it links to `https://`. Entries with no bullets under them

@@ -24,6 +24,16 @@ skeleton pack if the game does not teach it yet, and is recorded against the
 application in `applications.yml`. brian-brennt shows those as "Before the
 interview" and sprints toward the nearest interview date (`track.mjs`).
 
+The CV it writes is meant to go out as it is. The headline under the name
+mirrors the posting's title and stack, the Summary is two sentences of
+`profile.yml` facts in the posting's vocabulary, every block keeps the bullets
+that carry the most of the posting's skills (`\keepbullets`), the projects are
+the ones that overlap it, and the Skills rows spell a skill the way the posting
+does ("SQL Server (MSSQL)"). `--fit` (the desk's default) builds the PDF and
+shrinks it level by level until it is one page (`lib/tailoring.mjs`). Nothing
+on the page is written from the posting itself: its text is matched and
+escaped, never copied.
+
 Two things stay strict:
 
 - The **shared** skills block (`cv/content/skills.tex`, used by the plain
@@ -105,7 +115,7 @@ In Claude Code, from this folder: `/daily` does the above and shortlists;
 ```bash
 node gaps.mjs [--since N] [--job <n|text>] [--all] [--push]
 node render-skills.mjs [--dry]                      # skills.yml → cv/content/skills.tex
-node tailor.mjs <n|text> [--slug name] [--force] [--no-commit]   # one posting → application CV + learning commitments
+node tailor.mjs <n|text> [--slug name] [--force] [--no-commit] [--fit]   # one posting → application CV + learning commitments; --fit builds and shrinks to one page
 node tailor.mjs <n|text> --slug name --cv other                  # the same posting, sent with a CV that exists: no file written
 node track.mjs [<slug> --status sent|interview|rejected... --interview YYYY-MM-DD]   # list / update applications; sent freezes the PDF into cv/sent/
 node track.mjs <slug> --cv other|none                            # change the CV an application goes out with
@@ -127,11 +137,12 @@ Row numbers (`#`) are the same as in `jobscan/data/jobs.md`.
    wanted it, in what words); the application is in `applications.yml`.
 2. Write the pack (`/learn kubernetes`), then `node learn.mjs kubernetes --register`.
    The tier is in the game, under "Before the interview · Acme".
-3. Write the Summary, `./build.sh acme`. It reports lines over one page and exits 1 while a
-   placeholder (TODO, YOURHANDLE) is in the PDF. Over a page: `	rimbullets` in the .tex keeps only
-   the bullets tagged with a skill the posting names (tailor turns it on when enough survive), then
-   cut a block. Send it. `node track.mjs acme --status sent` freezes the PDF as `cv/sent/acme-<date>.pdf`;
-   commit that file.
+3. Read the headline and Summary against the posting once; reword them if you like. With `--fit`
+   the PDF is already built and one page; otherwise `./build.sh acme` in `cv/` builds it and reports
+   lines over a page (cut a bullet from a `\keepbullets` list, then a project slot, then a block) and
+   exits 1 while a placeholder (TODO, YOURHANDLE) is in the PDF. Send it. `node track.mjs acme --status sent`
+   freezes the PDF as `cv/sent/acme-<date>.pdf`; commit that file.
+
 4. They call: `node track.mjs acme --interview 2026-11-20`. brian-brennt now
    counts down to that date and caps review intervals to fit.
 5. Drill daily. Build something small and real with it. Beat the hearing.

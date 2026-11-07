@@ -116,9 +116,9 @@ scan.mjs           the scanner — config in, data/jobs.md out
 fetch-jd.mjs       shortlisted rows → full posting text in data/jd/ (untrusted, see above)
 add-job.mjs        one posting added by hand → data/manual.json, its text in data/jd/, a row in jobs.json / jobs.md
 detect-ats.mjs     careers URL → which provider handles it → portals.yml stanza
-smoke-test.mjs     offline pipeline verification (37 checks, no network)
+smoke-test.mjs     offline pipeline verification (38 checks, no network)
 lib/filter.mjs     the profile filters and dedup keys scan.mjs applies (pure; the tests import it)
-lib/ledger.mjs     data/seen.json — first/last seen per posting, carries rows that left a board for retain_days
+lib/ledger.mjs     data/seen.json — first/last seen per posting; a row that left its board is dropped unless an application for it is open
 lib/manual.mjs     data/manual.json — hand-added postings, folded into every scan unfiltered; never marked gone
 lib/render.mjs     jobs.md from the jobs.json document (scan.mjs and add-job.mjs both write it)
 recon.mjs          board URL → what shape it is (API / feed / HTML / SPA) + robots.txt
@@ -127,7 +127,8 @@ providers/         23 source adapters (20 vendored, plus rippling, telegrafi and
 config/portals.yml what to scan
 config/profile.yml who he is, and the pre-filters
 data/jobs.md       scan output — untrusted, see above. "Seen" column: **new** = first seen
-                   this scan; "gone since <date>" = carried, its board no longer lists it.
+                   this scan; "gone since <date>" = its board no longer lists it, kept only
+                   because an application for it is open (profile/applications.yml).
                    Source health lists why each board's rows were dropped (title, location, …).
 data/seen.json     the ledger behind "new" and "--since" for undated boards; never edit by hand
 data/manual.json   postings added by hand (source `manual`); change it with add-job.mjs, `--remove` to drop one

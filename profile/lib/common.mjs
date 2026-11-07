@@ -201,12 +201,14 @@ export const inRowWhenWanted = (s) => s.cv === 'wanted';
  * plus, for an application, everything the posting names). Inside a row the skills the posting
  * asks for come first, so the first words of every row are the ones the reader is scanning for.
  * Rows with a committed skill carry a comment naming it. Spoken languages are in the header.
+ * `labels` (id → text) prints a skill in the posting's own words (lib/tailoring.mjs postingLabel);
+ * the row's comment says which name it stands for.
  *
  * A row holds at most CV_ROW_MAX skills. What the posting asks for always prints, however many
  * that is; the rest fill the row in skills.yml order, so that order is the priority. Anything
  * left out is named in the row's comment: nothing drops off a CV without a trace in its source.
  */
-export function skillRows(skills, { wantedIds = new Set(), committedIds = new Set() } = {}) {
+export function skillRows(skills, { wantedIds = new Set(), committedIds = new Set(), labels = new Map() } = {}) {
   const rows = [];
   for (const row of CV_ROW_ORDER) {
     const inRow = skills.filter((s) => (CV_ROW_OF[s.category] ?? s.category) === row);
@@ -215,11 +217,13 @@ export function skillRows(skills, { wantedIds = new Set(), committedIds = new Se
     const rest = inRow.filter((s) => !wantedIds.has(s.id));
     const room = Math.max(0, CV_ROW_MAX - wanted.length);
     const ordered = [...wanted, ...rest.slice(0, room)];
-    const names = ordered.map((s) => tex(s.label ?? s.name)).join(', ');
+    const names = ordered.map((s) => tex(labels.get(s.id) ?? s.label ?? s.name)).join(', ');
     const learn = ordered.filter((s) => committedIds.has(s.id)).map((s) => s.name);
     const cut = rest.slice(room).map((s) => s.name);
+    const worded = ordered.filter((s) => labels.has(s.id) && labels.get(s.id) !== (s.label ?? s.name)).map((s) => `${labels.get(s.id)} for ${s.name}`);
     const notes = [
       learn.length ? `committed, learn before the interview: ${learn.join(', ')}` : '',
+      worded.length ? `the posting's words: ${worded.join(', ')}` : '',
       cut.length ? `left out, row holds ${CV_ROW_MAX}: ${cut.join(', ')}` : '',
     ].filter(Boolean);
     rows.push(`\\skillrow{${CATEGORY_LABEL[row]}}{${names}}${notes.length ? `   % ${notes.join(' · ')}` : ''}`);

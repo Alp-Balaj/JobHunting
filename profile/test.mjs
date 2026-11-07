@@ -8,6 +8,7 @@ import path from 'node:path';
 import { compare, allowed, hashes, subset, deletable, unbundle } from './lib/state.mjs';
 import { wantedIds, attachCv, cvOf } from './lib/applications.mjs';
 import { loadSkills, loadProfile, loadPipeline, buildMatchers, detectSkills, hasEvidence, repoPath, tex, urlKey, slugify, companyKey, inKosovo, skillRows, bulletTags, inSharedRow, inRowWhenWanted, CV_ROW_MAX, CV_ROW_OF } from './lib/common.mjs';
+import { safeText, roleTitle, postingLabel, pickBullets, yearsOfExperience, writeSummary, FIT_LEVELS } from './lib/tailoring.mjs';
 
 let pass = 0; const fail = [];
 const test = (name, fn) => { try { fn(); pass++; console.log(`  ✓ ${name}`); } catch (e) { fail.push(name); console.log(`  ✖ ${name}\n      ${e.message}`); } };
@@ -83,6 +84,57 @@ test('every \\tb tag in cv/content resolves to a skills.yml id', () => {
   for (const f of walk(path.join(cv, 'content'))) for (const tags of bulletTags(f)) { tagged++; for (const id of tags) if (!known.has(id)) bad.push(`${path.relative(cv, f)}: ${id}`); }
   assert.ok(tagged >= 8, 'experience and project bullets are tagged');
   assert.deepEqual(bad, []);
+});
+
+test('tailoring: the headline mirrors the posting title without seniority or qualifiers, and falls back when it is not a role', () => {
+  assert.equal(roleTitle('Senior .NET Engineer (Benelux)', 'Software Developer'), '.NET Engineer');
+  assert.equal(roleTitle('Software Developer .NET C# (all genders)', 'x'), 'Software Developer .NET C#');
+  assert.equal(roleTitle('Senior Software Engineer', 'x'), 'Software Engineer');
+  assert.equal(roleTitle('Lead Backend Developer - Contract | Remote', 'x'), 'Backend Developer');
+  assert.equal(roleTitle('Head of Marketing', 'Software Developer (.NET)'), 'Software Developer (.NET)');
+  assert.equal(roleTitle('Engineer \\input{x} \\x', 'x'), 'Engineer input x', 'nothing TeX could execute survives');
+  assert.equal(safeText('a\\b\u0007c   d'), 'a b c d');
+});
+
+test("tailoring: a skill prints in the posting's words only when the posting never used its CV name", () => {
+  const mssql = { id: 'mssql', name: 'MSSQL', category: 'backend' };
+  assert.equal(postingLabel(mssql, ['SQL Server', 'T-SQL']), 'SQL Server (MSSQL)');
+  assert.equal(postingLabel(mssql, ['SQL Server', 'MSSQL']), 'MSSQL', 'the posting used the name itself');
+  assert.equal(postingLabel({ id: 'postgres', name: 'PostgreSQL', category: 'backend' }, ['Postgres']), 'PostgreSQL');
+  assert.equal(postingLabel({ id: 'rest', name: 'REST APIs', category: 'backend' }, ['RESTful']), 'REST APIs');
+  assert.equal(postingLabel({ id: 'dotnet', name: '.NET', category: 'backend' }, ['Entity Framework', '.NET Core']), '.NET');
+  assert.equal(postingLabel({ id: 'auth', name: 'AuthN/AuthZ', category: 'backend' }, ['JWT', 'OAuth2']), 'JWT (AuthN/AuthZ)');
+  assert.equal(postingLabel({ id: 'cicd', name: 'CI/CD', category: 'devops' }, ['continuous integration']), 'CI/CD', 'a lower-case phrase is prose, not a product name');
+  assert.equal(postingLabel({ id: 'mentoring', name: 'Mentoring', category: 'practices' }, ['code reviews']), 'Mentoring');
+});
+
+test('tailoring: bullets are picked by how many wanted ids they carry, in page order, never leaving a block bare', () => {
+  const tags = [['a', 'b'], ['c'], ['a', 'c', 'd'], ['e']];
+  assert.deepEqual(pickBullets(tags, new Set(['a', 'c']), { min: 1, max: 2 }), { keep: [1, 3], answering: 2 });
+  assert.deepEqual(pickBullets(tags, new Set(['e']), { min: 2, max: 4 }), { keep: [1, 4], answering: 1 }, 'the first bullet fills in to reach the minimum');
+  assert.deepEqual(pickBullets(tags, new Set(['zz']), { min: 1, max: 4 }), { keep: [1], answering: 0 });
+  assert.deepEqual(pickBullets([], new Set(['a'])), { keep: [], answering: 0 });
+  for (const L of FIT_LEVELS) assert.ok(L.current >= 1 && L.earlier >= 1 && L.projects >= 1 && L.projectBullets >= 1, 'every level keeps something');
+});
+
+test('tailoring: the summary is built from facts and the posting vocabulary', () => {
+  const history = [{ employer: 'Darn', from: '2026-04-26', to: 'present' }, { employer: 'Moveo', from: new Date('2024-08-01'), to: 'present' }, { employer: 'InterAdria', from: '2022-03', to: '2024-08' }];
+  assert.equal(yearsOfExperience(history, new Date('2026-11-07')), 4);
+  const skills = [
+    { id: 'csharp', name: 'C#', label: 'C#', category: 'languages' }, { id: 'angular', name: 'Angular', label: 'Angular', category: 'frontend' },
+    { id: 'mssql', name: 'MSSQL', label: 'SQL Server (MSSQL)', category: 'backend' }, { id: 'aws', name: 'AWS', label: 'AWS', category: 'cloud' },
+    { id: 'mentoring', name: 'Mentoring', label: 'Mentoring', category: 'practices' },
+  ];
+  const text = writeSummary({ role: 'Software Engineer', years: 4, skills, history });
+  assert.equal(text, 'Software Engineer with 4+ years of C# and Angular development, working with SQL Server (MSSQL) and AWS. Currently at Darn and Moveo, with mentoring and code reviews as everyday work.');
+  const thin = writeSummary({ role: 'Software Engineer', years: 4, skills: [], fallback: skills.slice(0, 2), history });
+  assert.match(thin, /^Software Engineer with 4\+ years of C# and Angular development\. Currently at Darn and Moveo\.$/);
+});
+
+test('skillRows: a posting label prints in place of the name and the row comment says which name it stands for', () => {
+  const rows = skillRows([{ id: 'mssql', name: 'MSSQL', category: 'backend', state: 'have' }, { id: 'postgres', name: 'PostgreSQL', category: 'backend', state: 'have' }],
+    { wantedIds: new Set(['mssql']), labels: new Map([['mssql', 'SQL Server (MSSQL)']]) });
+  assert.equal(rows[0], "\\skillrow{Backend}{SQL Server (MSSQL), PostgreSQL}   % the posting's words: SQL Server (MSSQL) for MSSQL");
 });
 
 test('skillRows: wanted first in a row, Data folded into Backend, committed named in a comment', () => {

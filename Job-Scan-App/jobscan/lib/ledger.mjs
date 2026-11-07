@@ -6,8 +6,10 @@
  * them carry no posting date, so without a ledger the scanner cannot say what
  * is new today, and a row vanishes the morning it falls out of the window.
  * The ledger gives every kept posting a `firstSeen`, lets `--since` work for
- * undated boards, and carries a recently seen posting for `retain_days` after
- * its board stopped listing it (marked, so nobody mistakes it for fresh).
+ * undated boards, and carries a posting its board stopped listing while
+ * `keep(job)` says so (an application for it is open) or, when `retain_days`
+ * is set, for that many days. Either way the row is marked, so nobody mistakes
+ * it for fresh. The default is to carry nothing: a posting that is gone is gone.
  *
  * Shape: { version: 1, entries: { [dedupKey]: { firstSeen, lastSeen, job } } }
  * where `job` is the normalized posting as last seen. Entries not seen for
@@ -17,7 +19,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 
 export const PRUNE_DAYS = 90;
-export const DEFAULT_RETAIN_DAYS = 7;
+export const DEFAULT_RETAIN_DAYS = 0;
 const DAY = 86_400_000;
 
 export function loadLedger(file) {
@@ -39,13 +41,16 @@ export function saveLedger(file, ledger) {
  *
  * @param {{version:number, entries:Record<string, any>}} ledger - mutated in place
  * @param {Map<string, any>} seen - dedupKey → normalized job, from this scan
- * @param {{ now?: number, retainDays?: number, pruneDays?: number }} [opts]
+ * @param {{ now?: number, retainDays?: number, pruneDays?: number, keep?: (job: any) => boolean }} [opts]
+ *   `keep`: a posting its board no longer lists is still emitted (marked gone) while this says so,
+ *   whatever `retainDays` is. scan.mjs passes the open applications.
  * @returns {{ jobs: any[], newCount: number, carried: number, pruned: number }}
  */
 export function applyLedger(ledger, seen, opts = {}) {
   const now = opts.now ?? Date.now();
   const retainDays = Number.isFinite(opts.retainDays) ? Number(opts.retainDays) : DEFAULT_RETAIN_DAYS;
   const pruneDays = opts.pruneDays ?? PRUNE_DAYS;
+  const keep = typeof opts.keep === 'function' ? opts.keep : () => false;
   const entries = ledger.entries;
   const jobs = [];
   let newCount = 0;
@@ -66,7 +71,8 @@ export function applyLedger(ledger, seen, opts = {}) {
     if (!e || !Number.isFinite(e.lastSeen)) { delete entries[key]; pruned++; continue; }
     const age = now - e.lastSeen;
     if (age > pruneDays * DAY) { delete entries[key]; pruned++; continue; }
-    if (retainDays > 0 && age <= retainDays * DAY && e.job?.url && e.job?.title) {
+    if (!e.job?.url || !e.job?.title) continue;
+    if (keep(e.job) || (retainDays > 0 && age <= retainDays * DAY)) {
       jobs.push({ ...e.job, firstSeen: e.firstSeen ?? e.lastSeen, lastSeen: e.lastSeen, seenToday: false });
       carried++;
     }

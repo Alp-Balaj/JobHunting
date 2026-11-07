@@ -24,7 +24,7 @@ export function renderMarkdown({ scannedAt, summary, stats, jobs }) {
   return [
     `# Job scan — ${scannedAt.slice(0, 16).replace('T', ' ')}`,
     ``,
-    `${jobs.length} unique postings from ${stats.filter((s) => s.status === 'ok').length}/${summary.sources ?? stats.length} sources: ${summary.newToday} new today, ${summary.carried} carried from earlier scans (no longer listed, kept ${summary.retainDays} days). ${summary.raw} rows fetched, ${summary.dropped} dropped by the profile filters, ${summary.merged} duplicates merged, ${summary.seededDescriptions} descriptions taken from the feeds.`,
+    `${jobs.length} unique postings from ${stats.filter((s) => s.status === 'ok').length}/${summary.sources ?? stats.length} sources: ${summary.newToday} new today, ${summary.carried} no longer listed but kept (an application is open${summary.retainDays ? `, or seen in the last ${summary.retainDays} days` : ''}). ${summary.raw} rows fetched, ${summary.dropped} dropped by the profile filters, ${summary.merged} duplicates merged, ${summary.seededDescriptions} descriptions taken from the feeds.`,
     ``,
     `| # | Role | Company | Location | Posted | Seen | Comp | Source |`,
     `|---|------|---------|----------|--------|------|------|--------|`,

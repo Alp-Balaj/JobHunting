@@ -365,6 +365,24 @@ await test('ledger: firstSeen sticks, gone rows are carried for retain_days then
   assert.equal(ledger.entries.b, undefined, 'pruned after PRUNE_DAYS');
 });
 
+await test('ledger: by default a vanished row is dropped at once; `keep` carries it while its application is open', () => {
+  const t0 = Date.UTC(2026, 0, 1); const day = 86_400_000;
+  const ledger = { version: 1, entries: {} };
+  const a = { title: 'A', company: 'X', url: 'https://x/a' };
+  const b = { title: 'B', company: 'Y', url: 'https://y/b' };
+  applyLedger(ledger, new Map([['a', a], ['b', b]]), { now: t0 });
+  let r = applyLedger(ledger, new Map([['a', a]]), { now: t0 + day });
+  assert.equal(r.carried, 0, 'retain_days defaults to 0: b is gone the scan it vanishes');
+  assert.ok(ledger.entries.b, 'but remembered, so it is not new if it comes back');
+  const open = new Set([b.url]);
+  r = applyLedger(ledger, new Map([['a', a]]), { now: t0 + 30 * day, keep: (j) => open.has(j.url) });
+  assert.equal(r.carried, 1, 'an open application keeps b past any retain window');
+  assert.equal(r.jobs.find((j) => j.url === b.url).seenToday, false, 'and it is marked gone');
+  open.clear();
+  r = applyLedger(ledger, new Map([['a', a]]), { now: t0 + 31 * day, keep: (j) => open.has(j.url) });
+  assert.equal(r.carried, 0, 'closing the application drops the row at the next scan');
+});
+
 // ───────────────────────── fetch-jd: posting page → readable text ─────────────────────────
 const { extractJobText, looksLikeChallenge, selectRows, urlKey } = await import('./fetch-jd.mjs');
 
@@ -458,7 +476,7 @@ await test('render: jobs.md comes out of the jobs.json document, numbered like i
       { title: 'By hand', company: 'Z', location: 'Remote', url: 'https://z/3', source: 'manual', postedAt: null, firstSeen: t + 3600000, lastSeen: t + 3600000, seenToday: true },
     ],
   });
-  assert.match(md, /3 unique postings from 2\/2 sources: 1 new today, 1 carried/);
+  assert.match(md, /3 unique postings from 2\/2 sources: 1 new today, 1 no longer listed but kept/);
   assert.match(md, /\| 1 \| \[A \\\| B\]\(https:\/\/x\/1\) \| X \| — \| 2026-11-05 \| \*\*new\*\* \|/);
   assert.match(md, /\| 2 \| .* \| gone since 2026-11-04 \|/);
   assert.match(md, /\| 3 \| \[By hand\]\(https:\/\/z\/3\) \| Z \| Remote \| — \| 2026-11-05 \| — \| manual \|/);

@@ -19,6 +19,18 @@
 \urlstyle{same}   % links in the body font, not monospace
 \hypersetup{pdftitle={Alp Balaj -- CV},pdfauthor={Alp Balaj},pdflang={en}}
 
+% ---- Headline ---------------------------------------------------
+% \headline{Software Engineer · C\#, Angular, AWS} before \input{content/header} puts a
+% line under the name: the role the posting names (tailor.mjs writes it from the
+% posting's title) and the stack it asks for. It is the first thing a recruiter or
+% an ATS matches against the job title, so an application should always have one.
+% The PDF title carries it too. Without \headline the header prints as before.
+\makeatletter
+\def\cv@headline{}
+\newcommand{\headline}[1]{\def\cv@headline{#1}\hypersetup{pdftitle={Alp Balaj -- #1}}}
+\newcommand{\printheadline}{\ifx\cv@headline\@empty\else{\large\cv@headline}\\[3pt]\fi}
+\makeatother
+
 % Heros reads large for its size: 9.5pt body on a slightly tighter baseline.
 \linespread{0.97}
 % No hyphenation: a split skill name (Post-greSQL) is a keyword an ATS no longer finds.
@@ -100,8 +112,18 @@
 % bullets (content blocks list bullets most important first). \maxbullets{0} lifts
 % it. The two combine: a bullet prints when it passes the trim filter and the block
 % has not yet printed N. Use \maxbullets when \trimbullets would strip a block bare.
+%
+% \keepbullets{1,3,4} right before an \input is the precise knob, and the one
+% tailor.mjs writes: that block prints exactly its 1st, 3rd and 4th tagged bullets
+% (page order), whatever \trimbullets and \maxbullets say, and the list is cleared
+% when the block ends, so it never leaks into the next one. tailor.mjs picks the
+% bullets that carry the most of the posting's skills and fills up to a minimum
+% so no role goes bare; the comment on the line says which and why.
 \makeatletter
 \def\cv@wanted{,}
+\def\cv@keep{}
+\newcommand{\keepbullets}[1]{\gdef\cv@keep{,#1,}}
+\newcount\cv@idx
 \newcommand{\wanted}[1]{\def\cv@wanted{,#1,}}
 \newif\ifcv@trim
 \newcommand{\trimbullets}{\cv@trimtrue}
@@ -116,12 +138,18 @@
   \ifnum\cv@max=0 \global\cv@anytrue\item #1%
   \else\ifnum\cv@printed<\cv@max \global\advance\cv@printed by 1 \global\cv@anytrue\item #1\fi\fi}
 \newcommand{\tb}[2]{%
-  \ifcv@trim
-    \cv@hitfalse
-    \@for\cv@id:=#1\do{\edef\cv@probe{\noexpand\in@{,\cv@id,}{\cv@wanted}}\cv@probe\ifin@\cv@hittrue\fi}%
-    \ifcv@hit\cv@emit{#2}\fi
-  \else\cv@emit{#2}\fi}
+  \global\advance\cv@idx by 1
+  \ifx\cv@keep\@empty
+    \ifcv@trim
+      \cv@hitfalse
+      \@for\cv@id:=#1\do{\edef\cv@probe{\noexpand\in@{,\cv@id,}{\cv@wanted}}\cv@probe\ifin@\cv@hittrue\fi}%
+      \ifcv@hit\cv@emit{#2}\fi
+    \else\cv@emit{#2}\fi
+  \else
+    \edef\cv@probe{\noexpand\in@{,\the\cv@idx,}{\cv@keep}}\cv@probe
+    \ifin@\global\cv@anytrue\item #2\fi
+  \fi}
 \newenvironment{bullets}
-  {\global\cv@anyfalse\global\cv@printed=0 \setbox\cv@bulletbox=\vbox\bgroup\begin{itemize}[leftmargin=1.2em,itemsep=\bulletgap,topsep=3pt,parsep=0pt]}
-  {\ifcv@any\else\item\relax\fi\end{itemize}\egroup\ifcv@any\unvbox\cv@bulletbox\fi}
+  {\global\cv@anyfalse\global\cv@printed=0 \global\cv@idx=0 \setbox\cv@bulletbox=\vbox\bgroup\begin{itemize}[leftmargin=1.2em,itemsep=\bulletgap,topsep=3pt,parsep=0pt]}
+  {\ifcv@any\else\item\relax\fi\end{itemize}\egroup\ifcv@any\unvbox\cv@bulletbox\fi\gdef\cv@keep{}}
 \makeatother

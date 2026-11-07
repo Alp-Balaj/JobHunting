@@ -8,9 +8,11 @@
  * and writes data/jobs.md (human + agent readable) plus data/jobs.json.
  *
  * data/seen.json remembers when each posting was first and last seen, so the
- * output can say what is new today, `--since` works for boards that carry no
- * posting date, and a posting that drops out of a board's window is carried
- * for `retain_days` (portals.yml, default 7) instead of vanishing overnight.
+ * output can say what is new today and `--since` works for boards that carry no
+ * posting date. A posting that drops off its board drops out of the output the
+ * same scan, marked gone only while an application for it is open
+ * (`keep_applied` in portals.yml names the applications file) or, if
+ * `retain_days` is set, for that many days.
  *
  * Boards whose list API ships the posting body get it stored straight into
  * data/jd/ (method "feed"), so fetch-jd.mjs only has to visit the rest.
@@ -101,6 +103,21 @@ if (PROFILE_NAME && !existsSync(PROFILE)) {
 }
 const profile = loadYaml(PROFILE, {});
 const RETAIN_DAYS = Number.isFinite(Number(portals.retain_days)) ? Number(portals.retain_days) : DEFAULT_RETAIN_DAYS;
+
+/**
+ * URLs of the postings with an open application (profile/applications.yml, named by `keep_applied`
+ * in portals.yml, relative to this folder). A row that left its board stays in the output while it
+ * is on this list; every other vanished row is dropped the scan it vanishes.
+ */
+function openApplicationUrls() {
+  if (!portals.keep_applied) return new Set();
+  const file = path.resolve(ROOT, String(portals.keep_applied));
+  const doc = loadYaml(file, null);
+  const apps = Array.isArray(doc?.applications) ? doc.applications : [];
+  const closed = new Set(['rejected', 'withdrawn']);
+  return new Set(apps.filter((a) => a?.url && !closed.has(a.status)).map((a) => String(a.url).trim()));
+}
+const KEEP_URLS = openApplicationUrls();
 
 /** Entries from both sections; job_boards and tracked_companies route identically. */
 const entries = [...(portals.job_boards ?? []), ...(portals.tracked_companies ?? [])]
@@ -213,7 +230,7 @@ if (manual.length) {
 const now = Date.now();
 const ledger = loadLedger(LEDGER);
 for (const key of absorbed) delete ledger.entries[key]; // or the board's row would be carried as "gone" beside the hand-added one
-const applied = applyLedger(ledger, seen, { now, retainDays: ONLY ? 0 : RETAIN_DAYS });
+const applied = applyLedger(ledger, seen, { now, retainDays: ONLY ? 0 : RETAIN_DAYS, keep: ONLY ? () => false : (j) => KEEP_URLS.has(String(j.url).trim()) });
 mkdirSync(OUT_DIR, { recursive: true });
 if (!ONLY) saveLedger(LEDGER, ledger); // a partial scan must not mark everything else as gone
 

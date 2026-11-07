@@ -12,11 +12,14 @@
 # such as "USA" is still a candidate restriction and is checked). Without it,
 # RemoteOK lost a fifth of its engineering rows for having no location field.
 #
-# `retain_days`: a posting that drops out of a board's window is still listed
-# for this many days, marked "gone since", so a starred row does not vanish
-# overnight and row numbers stay put. data/seen.json holds the dates.
+# A posting that drops off its board drops out of jobs.md the same scan, except
+# the ones with an open application: `keep_applied` names profile/applications.yml
+# (relative to this folder) and a row on it stays, marked "gone since", until the
+# application is rejected or withdrawn. `retain_days` (default 0) would keep every
+# vanished row for that many days instead. data/seen.json holds the dates.
 
-retain_days: 7
+keep_applied: ../../profile/applications.yml
+retain_days: 0
 
 job_boards:
   # ── Remote-first feeds. These work from anywhere, including Kosovo. ────────
