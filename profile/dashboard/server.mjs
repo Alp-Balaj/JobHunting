@@ -8,7 +8,9 @@
  * Reads: jobscan/data (jobs.json, jd/), profile (skills, applications, companies, out/gaps.json), cv (applications/, out/).
  * Runs, one at a time: scan, fetch-jd, add-job, gaps, tailor, track, learn, build.sh. Every parameter that reaches a
  * command line is validated against a strict shape first; posting text is never passed to a shell.
- * Edits in place: applications.yml (status, CV, removal), shortlist.json, companies.json, and the files in cv/applications.
+ * Edits in place: applications.yml (status, CV, removal), shortlist.json, companies.json, the files in cv/applications,
+ * and the profile (profile.yml and the cv/content blocks, through lib/desk-files.mjs, which checks every write).
+ * /mcp is the same desk for Claude Code (dashboard/mcp.mjs), behind `Authorization: Bearer <MCP_TOKEN or PASSPHRASE>`.
  * No dependencies beyond js-yaml, which this repo already has.
  */
 import http from 'node:http';
@@ -22,12 +24,16 @@ import { ROOT, OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, urlKey,
 import { loadApplications, saveApplications, removeApplication, pushTargets, freezePdf, cvOf, attachCv, deleteCv, STATUSES } from '../lib/applications.mjs';
 import { hasPack, packPath, readManifest } from '../lib/packs.mjs';
 import { bundle, unbundle } from '../lib/state.mjs';
+import { readFile, writeFile, newBlock, profileFiles, hashOf } from '../lib/desk-files.mjs';
+import { createMcp } from './mcp.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(__dirname, 'public');
 const PORT = Number(process.env.PORT || 4100);
 const HOST = process.env.HOST || '127.0.0.1';
 const PASSPHRASE = process.env.PASSPHRASE || '';
+// The bearer token /mcp wants. Without MCP_TOKEN it is the desk passphrase; with neither (a desk on localhost) /mcp is open.
+const MCP_TOKEN = process.env.MCP_TOKEN || PASSPHRASE;
 // 'local': everything runs here. 'cloud' (the container): pack authoring is refused, since packs are
 // content that reaches the game through git, and the PC exchanges state with this desk via /api/sync.
 const DESK_MODE = process.env.DESK_MODE === 'cloud' ? 'cloud' : 'local';
@@ -76,7 +82,7 @@ function run(label, steps) {
   if (running && !running.done) throw Object.assign(new Error(`busy: ${running.label}`), { code: 409 });
   running = { id: randomBytes(4).toString('hex'), label, log: [], done: false, ok: null, startedAt: Date.now() };
   const job = running;
-  (async () => {
+  job.finished = (async () => {
     for (const s of steps) {
       job.log.push(`$ ${s.show}`);
       const ok = await new Promise((resolve) => {
@@ -90,9 +96,11 @@ function run(label, steps) {
       if (!ok && !s.optional) { job.ok = false; job.done = true; return; }
     }
     job.ok = true; job.done = true;
-  })();
+  })().then(() => job);
   return job;
 }
+// For a caller that needs the outcome (an MCP tool): the job once it is done, or as it stands after `ms`.
+const wait = (job, ms) => Promise.race([job.finished, new Promise((r) => setTimeout(() => r(job), ms).unref())]);
 const node = (cwd, script, ...args) => ({ cmd: process.execPath, args: [script, ...args], cwd, show: `node ${script} ${args.join(' ')}`.trim() });
 
 // ───────────────────────────── state ─────────────────────────────
@@ -162,6 +170,7 @@ function state() {
     jobs, applications, files, companies: cos,
     backlog: gaps.backlog || [],
     skills: skills.map((s) => ({ id: s.id, name: s.name, category: s.category, state: s.state, evidence: s.evidence, tier: s.tier ?? null, confirm: s.confirm ?? null, proven: hasEvidence(s), hasPack: hasPack(pipeline, s), pending: pendingPacks.includes(s.id) })),
+    profileFiles: profileFiles(),
     pendingPacks, statuses: STATUSES, mode: DESK_MODE, version: VERSION,
     running: running ? { id: running.id, label: running.label, done: running.done, ok: running.ok } : null,
   };
@@ -279,6 +288,12 @@ async function action(body) {
       copyFileSync(path.join(dir, `${from}.tex`), path.join(dir, `${to}.tex`));
       return { sync: true, state: st() };
     }
+    case 'block-new': {
+      // A new experience or project block for the Profile tab; profile.yml points at it once it is filled in.
+      idle();
+      let r; try { r = newBlock(String(body.kind || ''), String(body.name || '').trim()); } catch (e) { throw Object.assign(e, { code: e.code || 400 }); }
+      return { sync: true, state: st(), path: r.path };
+    }
     case 'company': {
       // One record per employer. `key` names an existing company (from a posting, an application or a record);
       // without it the key comes from the name, which is how a company the scan never saw gets added.
@@ -327,6 +342,23 @@ function authed(req) {
 }
 function safeEq(a, b) { const x = Buffer.from(String(a)); const y = Buffer.from(String(b)); return x.length === y.length && timingSafeEqual(x, y); }
 
+// ───────────────────────────── MCP (dashboard/mcp.mjs) ─────────────────────────────
+const mcp = createMcp({ state, action, P, wait, version: VERSION.short });
+async function mcpRoute(req, res, url) {
+  // A browser page on another site must not drive a desk that has no token (localhost): refuse foreign origins.
+  const origin = req.headers.origin;
+  if (origin && origin !== `${url.protocol}//${req.headers.host}` && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return json(res, 403, { error: 'origin not allowed' });
+  if (MCP_TOKEN) {
+    const m = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '');
+    if (!m || !safeEq(m[1].trim(), MCP_TOKEN)) { res.setHeader('www-authenticate', 'Bearer realm="desk"'); return json(res, 401, { error: 'Authorization: Bearer <desk passphrase> required' }); }
+  }
+  if (req.method !== 'POST') { res.setHeader('allow', 'POST'); return json(res, 405, { error: 'POST JSON-RPC messages here; this server keeps no sessions and sends no streams' }); }
+  let msg; try { msg = JSON.parse(await readBody(req, 4e6)); } catch { return json(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } }); }
+  const out = Array.isArray(msg) ? (await Promise.all(msg.map(mcp))).filter(Boolean) : await mcp(msg);
+  if (out === null || (Array.isArray(out) && !out.length)) { res.writeHead(202); return res.end(); }
+  return json(res, 200, out);
+}
+
 // ───────────────────────────── server ─────────────────────────────
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
@@ -340,6 +372,7 @@ const server = http.createServer(async (req, res) => {
     }
     // No login: a commit hash is all it says, and `sync.mjs status` and a plain curl can ask after a deploy.
     if (url.pathname === '/api/version') return json(res, 200, VERSION);
+    if (url.pathname === '/mcp') return mcpRoute(req, res, url);
     if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/pdf/')) {
       if (!authed(req)) return json(res, 401, { error: 'login required', needsPassphrase: true });
     }
@@ -353,8 +386,26 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/tex') {
       const slug = url.searchParams.get('slug') || ''; if (!SLUG.test(slug)) return json(res, 400, { error: 'bad slug' });
       const f = path.join(P.cv, 'applications', `${slug}.tex`);
-      if (req.method === 'GET') { if (!existsSync(f)) return json(res, 404, { error: 'no such file' }); return json(res, 200, { slug, text: readFileSync(f, 'utf8') }); }
-      if (req.method === 'PUT') { const body = await readBody(req); if (!existsSync(f)) return json(res, 404, { error: 'no such file; generate it first' }); writeFileSync(f, body); return json(res, 200, { ok: true, saved: new Date().toISOString() }); }
+      if (req.method === 'GET') { if (!existsSync(f)) return json(res, 404, { error: 'no such file' }); const t = readFileSync(f, 'utf8'); return json(res, 200, { slug, text: t, hash: hashOf(t) }); }
+      if (req.method === 'PUT') {
+        const body = await readBody(req); if (!existsSync(f)) return json(res, 404, { error: 'no such file; generate it first' });
+        // x-base: the hash the page read. Another writer since (Claude through /mcp) is not overwritten unasked.
+        const base = req.headers['x-base']; const cur = hashOf(readFileSync(f, 'utf8'));
+        if (base && base !== cur) return json(res, 409, { error: `${slug}.tex was changed since you opened it`, conflict: true });
+        writeFileSync(f, body); return json(res, 200, { ok: true, saved: new Date().toISOString(), hash: hashOf(body) });
+      }
+    }
+    // The Profile tab: profile.yml and the cv/content blocks, read and written through lib/desk-files.mjs.
+    if (url.pathname === '/api/file') {
+      const rel = url.searchParams.get('path') || '';
+      try {
+        if (req.method === 'GET') return json(res, 200, readFile(rel));
+        if (req.method === 'PUT') {
+          if (!['profile', 'block'].includes(readFile(rel).kind)) return json(res, 400, { error: `${rel} is not edited here` });
+          idle();
+          return json(res, 200, { ok: true, saved: new Date().toISOString(), ...writeFile(rel, await readBody(req), { base: req.headers['x-base'] || undefined }) });
+        }
+      } catch (e) { return json(res, e.code || 500, { error: e.message, conflict: e.conflict || undefined, warnings: e.warnings }); }
     }
     if (url.pathname === '/api/action' && req.method === 'POST') {
       const body = JSON.parse(await readBody(req) || '{}');

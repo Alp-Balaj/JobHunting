@@ -13,12 +13,12 @@ const TEXT = /\.(json|md|ya?ml|tex|txt)$/i;
 const BINARY = /^cv\/sent\/[^/]+\.pdf$/i;
 const MAX_FILE = 4 * 1024 * 1024;
 
-/** [{ rel, dir }] from deploy/state-paths.txt, rel with forward slashes and no trailing slash. */
+/** [{ rel, dir, seedNew }] from deploy/state-paths.txt, rel with forward slashes and no trailing slash. */
 export function statePaths() {
   const f = path.join(MONO, 'deploy', 'state-paths.txt');
   return readFileSync(f, 'utf8').split(/\r?\n/)
     .map((l) => l.replace(/#.*/, '').trim()).filter(Boolean)
-    .map((p) => ({ rel: p.replace(/\/+$/, ''), dir: p.endsWith('/') }));
+    .map((l) => { const [p, ...flags] = l.split(/\s+/); return { rel: p.replace(/\/+$/, ''), dir: p.endsWith('/'), seedNew: flags.includes('seed-new') }; });
 }
 
 function walk(abs, rel, out) {

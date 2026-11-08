@@ -1,14 +1,21 @@
-# Pipeline state the desk writes at runtime, relative to the repo root.
-# A trailing slash marks a directory. Read by deploy/entrypoint.sh (moved onto the
-# /data volume in the container) and by profile/lib/state.mjs (sync between PC and desk).
-# Code and authored content (packs, experience blocks, profile.yml) are NOT here: they come from git.
+# State the desk owns at runtime, relative to the repo root. One path per line; a trailing slash
+# marks a directory. Read by deploy/entrypoint.sh (moved onto the /data volume in the container) and
+# by profile/lib/state.mjs (sync between PC and desk).
+#
+# `seed-new` after a directory: at every start, files the image has and the volume lacks are copied
+# onto the volume; files already there are never overwritten. That is how a block committed to git
+# reaches a desk that already owns the folder. Not for a folder whose files the desk deletes.
+#
+# Code and lesson packs are NOT here: they come from git. The profile and the CV blocks are, since
+# the desk's Profile tab and its MCP endpoint edit them.
 Job-Scan-App/jobscan/data/
 profile/out/
 profile/applications.yml
 profile/shortlist.json
 profile/companies.json
 profile/skills.yml
+profile/profile.yml
 cv/applications/
-cv/content/skills.tex
+cv/content/   seed-new
 cv/out/
 cv/sent/

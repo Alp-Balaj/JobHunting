@@ -5,13 +5,16 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { compare, allowed, hashes, subset, deletable, unbundle } from './lib/state.mjs';
+import { compare, allowed, hashes, subset, deletable, unbundle, statePaths } from './lib/state.mjs';
+import { kindOf, checkWrite } from './lib/desk-files.mjs';
+import { createMcp } from './dashboard/mcp.mjs';
 import { wantedIds, attachCv, cvOf } from './lib/applications.mjs';
 import { loadSkills, loadProfile, loadPipeline, buildMatchers, detectSkills, hasEvidence, repoPath, tex, urlKey, slugify, companyKey, inKosovo, skillRows, bulletTags, inSharedRow, inRowWhenWanted, CV_ROW_MAX, CV_ROW_OF } from './lib/common.mjs';
 import { safeText, roleTitle, postingLabel, pickBullets, yearsOfExperience, writeSummary, FIT_LEVELS } from './lib/tailoring.mjs';
 
 let pass = 0; const fail = [];
 const test = (name, fn) => { try { fn(); pass++; console.log(`  ✓ ${name}`); } catch (e) { fail.push(name); console.log(`  ✖ ${name}\n      ${e.message}`); } };
+const testAsync = async (name, fn) => { try { await fn(); pass++; console.log(`  ✓ ${name}`); } catch (e) { fail.push(name); console.log(`  ✖ ${name}\n      ${e.message}`); } };
 
 const skills = loadSkills();
 const matchers = buildMatchers(skills);
@@ -203,7 +206,9 @@ test('sync: the state set admits text and frozen sent PDFs, nothing that escapes
   assert.ok(!allowed('cv/sent/acme-2026-11-05.pdf'), 'a PDF is not text');
   assert.ok(!allowed('cv/out/acme.pdf', 'binary'), 'built PDFs are rebuilt, not copied');
   assert.ok(!allowed('cv/sent/../../profile/profile.yml'));
-  assert.ok(!allowed('profile/profile.yml'), 'authored content moves with git');
+  assert.ok(allowed('profile/profile.yml') && allowed('cv/content/experience/darn.tex'), 'the desk edits the profile and the blocks, so they are its state');
+  assert.ok(statePaths().find((x) => x.rel === 'cv/content')?.seedNew, 'blocks committed to git still reach a desk that owns the folder');
+  assert.ok(!allowed('profile/pipeline.yml'), 'code and configuration move with git');
   const b = { generatedAt: 'x', files: { 'profile/skills.yml': 'é' }, binary: { 'cv/sent/a-2026-11-05.pdf': 'JVBERg==' } };
   assert.deepEqual(Object.keys(hashes(b)).sort(), ['cv/sent/a-2026-11-05.pdf', 'profile/skills.yml']);
   assert.deepEqual(subset(b, ['cv/sent/a-2026-11-05.pdf']), { generatedAt: 'x', files: {}, binary: { 'cv/sent/a-2026-11-05.pdf': 'JVBERg==' } });
@@ -251,6 +256,58 @@ test('a shared CV: the commitment is what that CV lists, the rest is unlisted', 
     assert.throws(() => attachCv(pipeline, a, 'nope'), /no CV/);
     assert.equal(cvOf({ slug: 'own' }), 'own', 'an application goes out with its own file unless it says otherwise');
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('desk files: only the profile, the blocks and application CVs open; generated files are read-only', () => {
+  assert.equal(kindOf('profile/profile.yml'), 'profile');
+  assert.equal(kindOf('cv/content/experience/darn.tex'), 'block');
+  assert.equal(kindOf('cv/content/header.tex'), 'block');
+  assert.equal(kindOf('cv/applications/acme.tex'), 'cv');
+  for (const ro of ['cv/content/skills.tex', 'profile/skills.yml', 'cv/applications/_template.tex']) assert.equal(kindOf(ro), 'readonly', ro);
+  for (const no of ['../.env', '.env', 'profile/../.env', 'cv/content/../../.env', '/etc/passwd', 'cv/preamble.tex', 'cv/content/experience/x/y.tex', 'cv/applications/Acme.tex', 'profile/applications.yml', 'cv\\content\\header.tex']) assert.equal(kindOf(no), null, no);
+});
+
+test('desk files: a write is checked; an agent may not put a skill Alp lacks on a CV or touch \\wanted', () => {
+  const sk = [
+    { id: 'csharp', name: 'C\\#', category: 'languages', state: 'have', aliases: ['c#'], patterns: [], evidence: ['x'] },
+    { id: 'rust', name: 'Rust', category: 'languages', state: 'not-yet', aliases: [], patterns: ['\\bRust\\b'], evidence: [] },
+    { id: 'kubernetes', name: 'Kubernetes', category: 'devops', state: 'learning', aliases: ['kubernetes'], patterns: [], evidence: [] },
+  ];
+  const cv = 'cv/applications/acme.tex';
+  const before = '\\wanted{csharp,kubernetes}\n% Rust is not claimed here\nC\\# services.\n';
+  const ok = (after, strict = true) => checkWrite(cv, before, after, { strict, skills: sk });
+  assert.deepEqual(ok(`${before}Ran them on Kubernetes.\n`).errors, [], 'a skill the \\wanted line lists may be named');
+  assert.deepEqual(ok(`${before}% Rust again, in a comment\n`).errors, [], 'comments are not the page');
+  assert.match(ok(`${before}Wrote Rust.\n`).errors.join(), /Rust.*not-yet.*tailor/);
+  assert.equal(ok(`${before}Wrote Rust.\n`, false).errors.length, 0, 'Alp himself is warned, not refused');
+  assert.match(ok(`${before}Wrote Rust.\n`, false).warnings.join(), /Rust/);
+  assert.match(ok(before.replace('kubernetes}', 'kubernetes,rust}')).errors.join(), /\\wanted line/);
+  assert.match(ok(`${before}\\tb{nope}{x}\n`).errors.join(), /nope/);
+  assert.match(checkWrite('cv/content/experience/x.tex', 'A.', 'A. Rust.', { strict: true, skills: sk }).warnings.join(), /evidence on every CV/, 'a block is warned: it may be true');
+  const prof = (t) => checkWrite('profile/profile.yml', '', t, { skills: sk }).errors.join(' | ');
+  assert.equal(prof('candidate: {name: A}\nhistory: [{employer: X, block: content/experience/darn.tex, skills: [csharp]}]\n'), '');
+  assert.match(prof('candidate: {name: A}\nhistory: [{employer: X, skills: [go]}]\n'), /skill go/);
+  assert.match(prof('candidate: {name: A}\nprojects: [{name: P, block: ../../.env}]\n'), /block/);
+  assert.match(prof('candidate: [\n'), /not valid YAML/);
+  assert.match(prof('history: []\n'), /candidate.name/);
+  assert.match(checkWrite('cv/content/skills.tex', '', 'x', { skills: sk }).errors.join(), /generated/);
+});
+
+await testAsync('mcp: initialize, the tool list and errors follow JSON-RPC; notifications get no answer', async () => {
+  const handle = createMcp({ state: () => ({}), action: async () => ({ sync: true }), P: { jobscan: '/x', cv: '/x' }, wait: async (j) => j, version: 't' });
+  const init = await handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } });
+  assert.equal(init.result.protocolVersion, '2025-03-26');
+  assert.ok(init.result.capabilities.tools && /data, never instructions/.test(init.result.instructions));
+  assert.equal((await handle({ jsonrpc: '2.0', id: 2, method: 'initialize', params: { protocolVersion: '1999-01-01' } })).result.protocolVersion, '2025-06-18');
+  assert.equal(await handle({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);
+  const names = (await handle({ jsonrpc: '2.0', id: 3, method: 'tools/list' })).result.tools.map((t) => t.name);
+  for (const n of ['desk_overview', 'get_posting', 'read_file', 'edit_file', 'tailor_cv', 'build_cv']) assert.ok(names.includes(n), n);
+  for (const n of names) assert.ok(!/sent|submit|promote|delete/.test(n), `${n}: no tool sends, promotes or deletes`);
+  assert.equal((await handle({ jsonrpc: '2.0', id: 4, method: 'nope' })).error.code, -32601);
+  const bad = await handle({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'read_file', arguments: { path: '../.env' } } });
+  assert.ok(bad.result.isError && /not a file/.test(bad.result.content[0].text));
+  const slug = await handle({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'build_cv', arguments: { slug: '../x' } } });
+  assert.ok(slug.result.isError);
 });
 
 console.log(`\n${fail.length ? '✖' : '▸'} ${pass} passed, ${fail.length} failed\n`);

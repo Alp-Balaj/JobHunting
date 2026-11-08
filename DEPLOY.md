@@ -4,17 +4,30 @@ Two services, one repository:
 
 | service | what | source | writable state |
 |---------|------|--------|----------------|
-| **desk** | `profile/dashboard` over jobscan, profile and cv, with tectonic for the PDFs | root `Dockerfile` | volume at `/data`: everything in `deploy/state-paths.txt` |
+| **desk** | `profile/dashboard` over jobscan, profile and cv, with tectonic for the PDFs; `/mcp` for Claude Code | root `Dockerfile` | volume at `/data`: everything in `deploy/state-paths.txt` |
 | **game** | brian-brennt (`Int-Prep/server.js`) | `deploy/game.Dockerfile`, selected with the service variable `RAILWAY_DOCKERFILE_PATH` | volume: progress docs and the two feeds |
 
 Where each kind of state lives, and how it moves:
 
-- **Code and authored content** (scripts, experience blocks, `profile.yml`, content packs, `packs.json`): git. A push to `main` redeploys both services.
-- **Pipeline state** (scan data, gap reports, `applications.yml`, `shortlist.json`, `companies.json`, `skills.yml`, application CVs, built PDFs): the desk's volume. The PC exchanges it with `cd profile && node sync.mjs status|pull|push`. `status` lists what differs and writes nothing. `pull` and `push` move the files only one side changed since the last sync (`profile/.sync-base.json` remembers it); a file both sides changed stays put until `--force` says whose copy wins. An application CV deleted on one side, and unchanged on the other since the last sync, is deleted there too; nothing else is ever deleted. The PDFs frozen in `cv/sent/` travel too; commit them after a pull.
+- **Code and lesson packs** (scripts, the CV preamble and template, content packs, `packs.json`): git. A push to `main` redeploys both services.
+- **Pipeline state and the profile** (scan data, gap reports, `applications.yml`, `shortlist.json`, `companies.json`, `skills.yml`, `profile.yml`, the CV blocks in `cv/content/`, application CVs, built PDFs): the desk's volume. The desk edits `profile.yml` and the blocks (Profile tab, `/mcp`), so its copy is the real one; a block file committed to git that the volume does not have yet is copied onto it at the next start (`seed-new` in `deploy/state-paths.txt`), but a change to a file the volume already has does not travel by git. Edit those on the desk, or `sync.mjs push` them. The PC exchanges it with `cd profile && node sync.mjs status|pull|push`. `status` lists what differs and writes nothing. `pull` and `push` move the files only one side changed since the last sync (`profile/.sync-base.json` remembers it); a file both sides changed stays put until `--force` says whose copy wins. An application CV deleted on one side, and unchanged on the other since the last sync, is deleted there too; nothing else is ever deleted. The PDFs frozen in `cv/sent/` travel too; commit them after a pull.
 - **Feeds for the game** (`today.json`, `targets.json`): computed by `gaps.mjs --push` and `tailor.mjs`, written to the local game folder and, when `BRENNT_URL` + `BRENNT_PASSPHRASE` are set, PUT to the running game, which serves them from its volume.
 - **Learning progress**: the game's volume, behind `APP_PASSPHRASE`.
 
 In the cloud the desk refuses the two pack-authoring actions (learn, register): packs are written on the PC with `/learn`, committed and pushed.
+
+## Claude Code on the desk (MCP)
+
+The desk serves an MCP endpoint at `/mcp` (`profile/dashboard/mcp.mjs`: Streamable HTTP, stateless, JSON responses), so Claude Code works on the desk's own files: read postings and applications, run tailor, edit an application CV, the blocks or `profile.yml`, build and read the PDF. Writes pass the same checks as the Profile and CVs tabs, and stricter ones for a CV: an agent cannot change its `\wanted` line or make it name a skill Alp lacks that the line does not list. There is no tool that sends, marks sent, deletes, or changes a skill's state.
+
+The bearer token is `MCP_TOKEN` when the service sets it, otherwise the desk `PASSPHRASE`. Once per machine:
+
+```bash
+claude mcp add --scope user --transport http desk https://vesa.up.railway.app/mcp \
+  --header "Authorization: Bearer <the desk passphrase>"
+```
+
+`claude mcp list` should show `desk` connected. A desk on localhost without a passphrase serves `/mcp` with no token, and refuses requests from another site's page (Origin check).
 
 ## Run it locally first
 
@@ -41,6 +54,7 @@ One project, two services from the same GitHub repository.
    - `PASSPHRASE` – the desk login
    - `BRENNT_URL` – the game's public URL, `https://brian-brennt.up.railway.app`
    - `BRENNT_PASSPHRASE` – the game's `APP_PASSPHRASE`
+   - `MCP_TOKEN` – optional: the bearer token for `/mcp`, when it should differ from the passphrase
    - `PORT` is set by Railway; `HOST`, `DESK_MODE=cloud`, `DATA_DIR=/data` come from the Dockerfile.
    Generate a public domain for it.
 

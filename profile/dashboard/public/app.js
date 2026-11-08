@@ -47,11 +47,12 @@ const ICONS = {
   building: '<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/>',
   trash: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/>',
   left: '<path d="m15 18-6-6 6-6"/>',
+  user: '<circle cx="12" cy="8" r="4.5"/><path d="M20 21a8 8 0 0 0-16 0"/>',
   inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
 };
 const I = (name, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 const CHEV = '<svg class="chev" viewBox="0 0 13 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0.5 0 12.5 50 0.5 100" vector-effect="non-scaling-stroke"/></svg>';
-const TABS = [['overview', 'Overview', 'grid'], ['jobs', 'Jobs', 'briefcase'], ['companies', 'Companies', 'building', 'Firms'], ['applications', 'Applications', 'send', 'Applied'], ['cvs', 'CVs', 'file'], ['learning', 'Learning', 'cap'], ['skills', 'Skills', 'layers']];
+const TABS = [['overview', 'Overview', 'grid', 'Home'], ['jobs', 'Jobs', 'briefcase'], ['companies', 'Companies', 'building', 'Firms'], ['applications', 'Applications', 'send', 'Applied'], ['cvs', 'CVs', 'file'], ['profile', 'Profile', 'user'], ['learning', 'Learning', 'cap', 'Learn'], ['skills', 'Skills', 'layers']];
 
 let S = null;                 // server state
 let sel = null;               // the posting open in the inspector (job key)
@@ -60,7 +61,9 @@ let filters = { q: '', scope: 'all', source: '', minCov: 0, showHidden: false, s
 let coFilters = { q: '', scope: 'all', sort: 'jobs' };
 let skillQ = '';
 let cvSel = null; let cvPane = 'editor';
-const docs = new Map();       // slug → { text: as saved, draft: as typed, mtime: the file's when it was read, saved }
+let pfSel = null; let pfPane = 'editor';   // the Profile tab: the open file (repo-relative path) and, on a narrow screen, the pane
+const docs = new Map();       // CV slug, or 'p:<path>' for a profile file → { text: as saved, draft: as typed, hash, mtime: the file's when it was read, saved }
+const pfNotes = new Map();    // profile path → warnings from its last save
 const jds = new Map();        // job key → { at: fetchedAt, text }
 let busy = false; let logFrom = 0; let logTimer = null; let hideTimer = null;
 let lastTab = null; let inspKey = null; let dateTimer = null;
@@ -76,7 +79,7 @@ async function api(path, opts) {
   const r = await fetch(path, { headers: { 'content-type': 'application/json' }, ...opts });
   const body = await r.json().catch(() => ({}));
   if (r.status === 401 && body.needsPassphrase) { await login(); return api(path, opts); }
-  if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`);
+  if (!r.ok) throw Object.assign(new Error(body.error || `HTTP ${r.status}`), { status: r.status, body });
   return body;
 }
 async function load() { S = await api('/api/state'); render(); }
@@ -283,9 +286,10 @@ function render() {
   const name = TABS.some(([id]) => id === tab) ? tab : 'overview';
   const view = $('#view');
   paintNav(name); paintScan(); paintAbout();
-  const fn = { overview: viewOverview, jobs: viewJobs, companies: viewCompanies, applications: viewApplications, cvs: viewCvs, learning: viewLearning, skills: viewSkills }[name];
-  keepFocus(view, () => { view.innerHTML = fn(arg); if (name === 'cvs') fillCv(); });
+  const fn = { overview: viewOverview, jobs: viewJobs, companies: viewCompanies, applications: viewApplications, cvs: viewCvs, profile: viewProfile, learning: viewLearning, skills: viewSkills }[name];
+  keepFocus(view, () => { view.innerHTML = fn(arg); if (name === 'cvs') fillCv(); if (name === 'profile') fillPf(); });
   if (name === 'cvs') loadCv();
+  if (name === 'profile') loadPf();
   if (name !== lastTab) { lastTab = name; window.scrollTo(0, 0); view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter'); }
   renderInspector();
 }
@@ -756,7 +760,7 @@ async function loadCv() {
   if (!f || (d && (d.mtime === f.updated || d.draft !== d.text))) return;   // read already, or being edited: the typed text wins until it is saved
   try {
     const r = await api(`/api/tex?slug=${encodeURIComponent(slug)}`);
-    docs.set(slug, { text: r.text, draft: r.text, mtime: f.updated, saved: d?.saved });
+    docs.set(slug, { text: r.text, draft: r.text, hash: r.hash, mtime: f.updated, saved: d?.saved });
     const ta = $('#cv-tex');
     if (ta && cvSel === slug) { if (!d || ta.value !== r.text) ta.value = r.text; ta.disabled = false; cvMark(); }
   } catch (e) { toast(e.message, { error: true }); const ta = $('#cv-tex'); if (ta && cvSel === slug) ta.placeholder = 'Could not read this file. Select it again to retry.'; }
@@ -764,9 +768,19 @@ async function loadCv() {
 async function cvSave() {
   const slug = cvSel; const d = docs.get(slug); if (!d) return false;
   const body = d.draft;
-  await api(`/api/tex?slug=${encodeURIComponent(slug)}`, { method: 'PUT', headers: { 'content-type': 'text/plain' }, body });
-  d.text = body; d.saved = new Date().toISOString(); cvMark();
+  const r = await putChecked(`/api/tex?slug=${encodeURIComponent(slug)}`, body, d, `${slug}.tex`); if (!r) return false;
+  d.text = body; d.hash = r.hash; d.saved = new Date().toISOString(); cvMark();
   return true;
+}
+// A save names the version it was typed over (x-base). When the file changed since (Claude edited it through
+// the desk's MCP endpoint, or another tab saved), the server refuses, and the choice is the user's.
+async function putChecked(url, body, d, name) {
+  const put = (base) => api(url, { method: 'PUT', headers: { 'content-type': 'text/plain', ...(base ? { 'x-base': base } : {}) }, body });
+  try { return await put(d.hash); } catch (e) {
+    if (e.status !== 409 || !e.body?.conflict) throw e;
+    const ok = await confirmSheet({ title: `${name} changed since you opened it`, note: 'It was saved from somewhere else after you loaded it, perhaps by Claude through the desk. Overwrite that version with what is on your screen, or cancel to keep yours unsaved and copy out what you need first.', ok: 'Overwrite', danger: true });
+    return ok ? put(null) : null;
+  }
 }
 async function cvDelete() {
   const f = S.files.find((x) => x.slug === cvSel); if (!f) return;
@@ -799,6 +813,104 @@ function askCopy() {
   });
 }
 async function cvBuild() { try { if (!docs.get(cvSel)) return toast('This file has not loaded yet'); if (!cvDirty(cvSel) || await cvSave()) await act({ type: 'build', slug: cvSel }); } catch (e) { toast(e.message, { error: true }); } }
+
+// ───────────────────────────── profile ─────────────────────────────
+const PF_ABOUT = {
+  profile: 'Who you are, for every script: contact, work history (each role points at its block and lists the skills it is evidence for), projects, education, languages. tailor.mjs builds each CV from it.',
+  block: 'A shared CV block. Bullets are \\tb{skill-ids}{text}: the ids say which postings a bullet answers, and tailor keeps the bullets that carry the most of them. A block is evidence on every CV that inputs it, so it says only what is true.',
+  readonly: 'Generated from skills.yml by render-skills.mjs: the skills you have, with evidence. A skill reaches it only through promote.mjs.',
+};
+const pfFile = () => (S.profileFiles || []).find((x) => x.path === pfSel);
+const pfDirty = (p) => cvDirty(`p:${p}`);
+function viewProfile(arg) {
+  const files = S.profileFiles || []; const has = (p) => files.some((f) => f.path === p);
+  let want = null; try { want = arg ? decodeURIComponent(arg) : null; } catch { /* a mangled link opens the first file */ }
+  pfSel = has(want) ? want : has(pfSel) ? pfSel : (files[0]?.path || null);
+  const f = pfFile(); let group = null;
+  const tabs = files.map((x) => {
+    const head = x.group !== group && x.group !== 'Profile' ? `<span class="doc-group">${esc(x.group)}</span>` : ''; group = x.group;
+    return `${head}<a href="#profile/${encodeURIComponent(x.path)}" class="doc-tab${x.path === pfSel ? ' active' : ''}" data-pf="${esc(x.path)}" title="${esc(x.path)}"><span class="dot${pfDirty(x.path) ? ' dirty' : ''}"></span>${esc(x.label)}</a>`;
+  }).join('');
+  const notes = pfNotes.get(pfSel) || [];
+  const ro = f?.kind === 'readonly';
+  const own = f?.kind === 'block' && f.inputBy.length ? S.files.map((x) => x.slug).filter((s) => !f.inputBy.includes(s)) : [];
+  return `
+  <header class="head"><div><h1>Profile</h1><p class="lede">What every CV is assembled from: profile.yml and the shared blocks. Each save is checked first. Claude edits the same files through the desk.</p></div><button class="btn" data-act="pf-new">${I('plus')}New block</button></header>
+  <nav class="doc-tabs" aria-label="Profile files">${tabs}</nav>
+  ${f ? `<section class="cv">
+    <div class="cv-bar">
+      <div class="cv-id"><span class="cv-name">${esc(f.path)}</span><span class="cv-state" id="pf-state"></span></div>
+      <div class="seg cv-panes" role="group" aria-label="Pane">${[['editor', 'Editor'], ['pdf', 'About']].map(([p, l]) => `<button class="${pfPane === p ? 'active' : ''}" data-act="pf-pane" data-pane="${p}">${l}</button>`).join('')}</div>
+      ${ro ? '<span class="cv-state">Read-only</span>' : '<button class="btn primary" id="pf-save" data-act="pf-save" title="Ctrl or ⌘ S">Save</button>'}
+    </div>
+    <div class="cv-split" data-pane="${pfPane}">
+      <textarea id="pf-text" spellcheck="false" autocapitalize="off" aria-label="${esc(f.path)}" disabled${ro ? ' readonly' : ''}></textarea>
+      <div class="cv-out pf-about">
+        <p>${esc(PF_ABOUT[f.kind] || '')}</p>
+        ${f.kind === 'block' ? `<h3>Where it prints</h3>
+          <p>${f.entry ? `In profile.yml as <b>${esc(f.entry)}</b>.` : `<span class="warn">No profile.yml entry points at it yet.</span> Add it under history or projects with <code>block: ${esc(f.path.replace(/^cv\//, ''))}</code>.`}</p>
+          <p>${f.inputBy.length ? `Input by ${f.inputBy.map((s) => `<a href="#cvs/${esc(s)}">${esc(s)}</a>`).join(', ')}. Rebuild those to see the change.` : 'No application CV inputs it today.'}</p>
+          ${own.length ? `<p class="faint">These carry their own text instead and do not change: ${own.map(esc).join(', ')}.</p>` : ''}` : ''}
+        ${notes.length ? `<h3>From the last save</h3><ul class="pf-notes">${notes.map((n) => `<li>${I('alert')}<span>${esc(n)}</span></li>`).join('')}</ul>` : ''}
+      </div>
+    </div>
+  </section>` : '<div class="card"><div class="empty">No profile files on this desk.</div></div>'}`;
+}
+function fillPf() {
+  const ta = $('#pf-text'); const d = docs.get(`p:${pfSel}`); if (!ta) return;
+  if (d) { ta.value = d.draft; ta.disabled = false; } else ta.placeholder = 'Loading';
+  pfMark();
+  const strip = $('.doc-tabs'); const on = $('.doc-tab.active');
+  if (strip && on) strip.scrollLeft += on.getBoundingClientRect().left - strip.getBoundingClientRect().left - (strip.clientWidth - on.offsetWidth) / 2;
+}
+function pfMark() {
+  const f = pfFile(); const d = docs.get(`p:${pfSel}`); const st = $('#pf-state'); if (!f || !st) return;
+  const dirty = pfDirty(pfSel);
+  st.textContent = dirty ? 'Unsaved changes' : d?.saved ? `Saved ${ago(d.saved)}` : `Edited ${ago(f.updated)}`;
+  st.classList.toggle('dirty', dirty);
+  const b = $('#pf-save'); if (b) b.disabled = !dirty;
+  const dot = $(`.doc-tab[data-pf="${CSS.escape(pfSel)}"] .dot`); if (dot) dot.className = `dot${dirty ? ' dirty' : ''}`;
+}
+async function loadPf() {
+  const p = pfSel; const f = pfFile(); const key = `p:${p}`; const d = docs.get(key);
+  if (!f || (d && (d.mtime === f.updated || d.draft !== d.text))) return;   // read already, or being edited: the typed text wins until it is saved
+  try {
+    const r = await api(`/api/file?path=${encodeURIComponent(p)}`);
+    docs.set(key, { text: r.text, draft: r.text, hash: r.hash, mtime: f.updated, saved: d?.saved });
+    const ta = $('#pf-text');
+    if (ta && pfSel === p) { if (!d || ta.value !== r.text) ta.value = r.text; ta.disabled = false; pfMark(); }
+  } catch (e) { toast(e.message, { error: true }); }
+}
+async function pfSave() {
+  const p = pfSel; const d = docs.get(`p:${p}`); if (!d || !pfDirty(p)) return;
+  const body = d.draft;
+  try {
+    const r = await putChecked(`/api/file?path=${encodeURIComponent(p)}`, body, d, p.split('/').pop()); if (!r) return;
+    d.text = body; d.hash = r.hash; d.saved = r.saved;
+    pfNotes.set(p, r.warnings || []);
+    toast(r.warnings?.length ? `Saved, with ${plural(r.warnings.length, 'note')} beside the editor` : 'Saved');
+    await load();   // where each block prints, and the file times, follow from what was saved
+    d.mtime = pfFile()?.updated ?? d.mtime;
+  } catch (e) { toast(e.status === 422 ? `Not saved. ${e.message}` : e.message, { error: true }); }
+}
+function askBlock() {
+  modal(`<form id="nb-form"><h2>New block</h2>
+    <p class="sheet-note">A skeleton in cv/content to fill in. Point a history or projects entry in profile.yml at it, and tailor uses it in the CVs it writes from then on.</p>
+    <div class="field"><label for="nb-kind">Kind</label><select id="nb-kind"><option value="projects">Project</option><option value="experience">Experience</option></select></div>
+    <div class="field"><label for="nb-name">Name, saved as cv/content/&lt;kind&gt;/&lt;name&gt;.tex</label><input type="text" id="nb-name" autocapitalize="off" spellcheck="false" placeholder="my-project"></div>
+    ${SHEET_ERR}<div class="sheet-foot"><button class="btn" type="button" id="m-cancel">Cancel</button><button class="btn primary" type="submit">Create</button></div></form>`, (box) => {
+    $('#m-cancel', box).onclick = closeModal;
+    $('#nb-form', box).onsubmit = async (e) => {
+      e.preventDefault(); const kind = $('#nb-kind', box).value; const name = $('#nb-name', box).value.trim();
+      if (!NAME.test(name)) return sheetError(box, 'Lowercase letters, digits and dashes only.', '#nb-name');
+      if ((S.profileFiles || []).some((f) => f.path === `cv/content/${kind}/${name}.tex`)) return sheetError(box, 'That block already exists.', '#nb-name');
+      closeModal();
+      const r = await act({ type: 'block-new', kind, name });
+      if (r?.path) location.hash = `#profile/${encodeURIComponent(r.path)}`;
+    };
+    $('#nb-name', box).focus();
+  });
+}
 
 // ───────────────────────────── learning ─────────────────────────────
 function viewLearning() {
@@ -873,6 +985,9 @@ const ACTS = {
   copy: (d) => copy(d.copy),
   'cv-save': () => cvDirty(cvSel) && cvSave().then((ok) => ok && toast('Saved')).catch((e) => toast(e.message, { error: true })),
   'cv-build': () => cvBuild(),
+  'pf-save': () => pfSave(),
+  'pf-new': () => askBlock(),
+  'pf-pane': (d) => { pfPane = d.pane; $('.cv-split').dataset.pane = pfPane; $$('.cv-panes button').forEach((b) => b.classList.toggle('active', b.dataset.pane === pfPane)); },
   'cv-pane': (d) => { cvPane = d.pane; $('.cv-split').dataset.pane = cvPane; $$('.cv-panes button').forEach((b) => b.classList.toggle('active', b.dataset.pane === cvPane)); },
   'run-toggle': () => { const l = $('#runlog'); l.hidden = !l.hidden; $('#run-toggle').textContent = l.hidden ? 'Show log' : 'Hide log'; if (!l.hidden) l.scrollTop = 1e9; },
   'run-close': () => { $('#runbar').hidden = true; },
@@ -922,6 +1037,7 @@ document.addEventListener('input', (e) => {
   else if (t.id === 'co-q') { coFilters.q = t.value; render(); }
   else if (t.id === 'skill-q') { skillQ = t.value; render(); }
   else if (t.id === 'cv-tex') { const d = docs.get(cvSel); if (d) { d.draft = t.value; cvMark(); } }
+  else if (t.id === 'pf-text') { const d = docs.get(`p:${pfSel}`); if (d) { d.draft = t.value; pfMark(); } }
 });
 document.addEventListener('keydown', (e) => {
   const tab = route()[0]; const mod = e.metaKey || e.ctrlKey; const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
@@ -935,6 +1051,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.dataset?.coField && e.target.tagName === 'INPUT') { e.target.blur(); return; }
   if (tab === 'cvs' && mod && e.key.toLowerCase() === 's') { e.preventDefault(); ACTS['cv-save'](); return; }
   if (tab === 'cvs' && mod && e.key === 'Enter') { e.preventDefault(); cvBuild(); return; }
+  if (tab === 'profile' && mod && e.key.toLowerCase() === 's') { e.preventDefault(); pfSave(); return; }
   if (mod || e.altKey || typing || !$('#modal').hidden || (tab !== 'jobs' && tab !== 'companies')) return;   // the two pages that list postings
   const open = inspJob(); const q = $('#f-q') || $('#co-q');
   if (e.key === 'Enter' && e.target.dataset?.co) location.hash = `#companies/${e.target.dataset.co}`;

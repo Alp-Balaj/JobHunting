@@ -61,13 +61,14 @@ CV leaves the applications that used it on record with no CV (`cv: null`).
 
 | file | holds |
 |------|-------|
-| `profile.yml` | the person: contact, history (with cv block + skill ids), projects, languages, the rule |
+| `profile.yml` | the person: contact, history (with cv block + skill ids), projects, languages, the rule. Lives on the desk with the cv/content blocks; edited in its Profile tab or through `/mcp` |
 | `skills.yml` | every skill: id, name, category, aliases/patterns the matcher uses, state, evidence, tier |
 | `pipeline.yml` | relative paths to the other repos, gap-analysis knobs |
 | `applications.yml` | every application made with tailor.mjs: status, interview date, the CV it goes out with (`cv:`, when that is another application's file), skills committed for it |
 | `shortlist.json` | stars, hidden rows and notes from the Jobs tab, keyed by posting URL |
 | `companies.json` | what you wrote down about employers on the Companies tab: tracked, muted, website, careers page, notes. Keyed by the company's name without its legal form (`lib/common.mjs companyKey`); written the first time you save one |
-| `dashboard/` | the web view: `server.mjs` plus a static page. The repo root's `DEPLOY.md` covers the container, Railway and tunnels. |
+| `dashboard/` | the web view: `server.mjs` plus a static page, and `mcp.mjs`, the same desk as an MCP server for Claude Code. The repo root's `DEPLOY.md` covers the container, Railway, tunnels and connecting Claude Code. |
+| `lib/desk-files.mjs` | which files the desk and its MCP tools may read and write, and the checks every write passes |
 | `sync.mjs` | `status`/`pull`/`push` the runtime state (scan data, reports, applications, companies, skills.yml, application CVs, sent PDFs) between this PC and a desk in the cloud. A file travels when one side changed it since the last sync; one that changed on both waits for `--force`. An application CV deleted on one side is deleted on the other; nothing else is |
 | `out/` | generated: `gaps.json`, `gaps.md`, `backlog.md`, `today.json` (gitignored) |
 
@@ -77,7 +78,7 @@ CV leaves the applications that used it on record with no CV (`cv: null`).
 npm run web          # http://127.0.0.1:4100
 ```
 
-Seven tabs over the same files these scripts read and write: **Overview** (the
+Eight tabs over the same files these scripts read and write: **Overview** (the
 pipeline from scanned to interviews, commitments, market backlog, source
 health), **Jobs** (every posting with coverage and gaps; the ones in Kosovo
 carry a "Kosovo" mark and have their own filter; star, hide, note, fetch the
@@ -89,7 +90,9 @@ the ones to watch, mute the ones whose postings you never want in Jobs),
 **Applications** (status, interview date, committed skills, PDF, which CV it
 goes out with; delete one; marking one sent freezes its PDF into `cv/sent/`),
 **CVs** (edit the .tex, save and build, read the PDF, duplicate one, delete
-one), **Learning** (commitments, packs waiting to be written, market backlog),
+one), **Profile** (`profile.yml` and the shared blocks in `cv/content/`: edit, save after a check of
+the YAML and the skill ids, see which CVs input each block, start a new block), **Learning**
+(commitments, packs waiting to be written, market backlog),
 **Skills** (the states behind every CV). "Scan now" runs the scanner, fetches
 new descriptions and redoes the gap analysis; the log streams into the page.
 Buttons call the same scripts as the command line; nothing happens that you

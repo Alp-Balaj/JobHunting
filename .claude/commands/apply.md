@@ -2,7 +2,9 @@
 description: Prepare one application — full-coverage CV, learning commitments in brian-brennt, fit assessment, cover letter, likely questions
 ---
 
-For the posting I name (a row number from jobs.md / gaps.md, or a company substring), from the repo root:
+For the posting I name (a row number from jobs.md / gaps.md, or a company substring).
+
+**When the `desk` MCP server is connected, work on the desk, not in this checkout** (its copies are stale): `list_jobs` / `get_posting` to find it, `tailor_cv` in place of the commands below, then `read_file`, `edit_file`, `build_cv` and `read_cv_pdf` for steps 2 and 3. There is no sync to run. Otherwise, from the repo root:
 
 ```bash
 cd profile && node sync.mjs pull                                  # only if .env sets DESK_URL: take the desk's rows
