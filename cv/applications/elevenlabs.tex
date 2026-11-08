@@ -1,0 +1,93 @@
+% =================================================================
+% ONE FILE PER APPLICATION. Not per role type.
+% Written by hand on 2026-11-08 from ~/Documents/Resume.pdf (the Jobgether CV, applications/jobgether.tex),
+% re-aimed at posting #12:
+% https://www.arbeitnow.com/jobs/companies/elevenlabs/remote-full-stack-engineer-backend-leaning-creative-agents-223892
+% Full-Stack Engineer (Backend Leaning) - Creative Agents, ElevenLabs, remote globally.
+% Replaces the desk's tailor.mjs draft of the same day; same \wanted line, so the commitment stands.
+%
+% The posting asks for: production agents (prompts, tool use, orchestration, MCP integrations); reliable
+% backend systems for asynchronous generation and long-running tasks (performance, observability,
+% scalability, security); evaluations and live quality monitoring; end-to-end ownership across the stack;
+% HTTP, WebSockets, asynchronous workers, recovery from failures; multimodal, MCP, small fast team.
+% The page answers in those words. Nothing goes beyond content/, the Resume and the two repos.
+%
+%   have       WebSockets / SignalR, AI agents, System design
+%   learning   Observability (committed for this interview; brian-brennt tier)
+% Not claimed: multimodal generation, model-based evaluation of image/video output, creative editors.
+% Order as the Resume: Summary, Experience, Skills on page 1; projects and Education on page 2.
+% Track: node track.mjs elevenlabs --status sent   (in profile/)
+% =================================================================
+\documentclass[10pt,a4paper]{article}
+\input{preamble}
+\roomylayout   % two pages: employment and skills on page 1, the shipped agent products on page 2
+
+\begin{document}
+
+\headline{Full-Stack Engineer (Backend Leaning) \textperiodcentered{} production agents, MCP, TypeScript/Node.js, .NET}
+\input{content/header}
+
+\section{Summary}
+Backend-leaning full-stack engineer with 4+ years operating production systems, now building agents and the infrastructure under them in TypeScript/Node.js and C\#/.NET. Ships and runs products end to end: Brian Tasks and EasyTrack are live apps with MCP servers that Claude Code and claude.ai use daily (tool design, per-user tokens, idempotent writes), and Orca, an open-source agent orchestrator, resumes long-running work after a failure without repeating it. Owns features from user need to prototype to production in small, fast-moving teams; uses coding agents in daily engineering work.
+
+% What this CV lists for its posting (skill ids): the pipeline reads this line.
+\wanted{websockets,ai-agents,system-design,observability}
+
+\section{Experience}
+\cventry{Software Developer (.NET, Angular)}{Moveo}{Aug 2024 -- Present}{Prishtinë}
+\begin{bullets}
+  \item Built agentic AI workflows and Model Context Protocol (MCP) servers that automate development tasks for the team; coding agents are part of daily work.
+  \item Designed and delivered microservice systems from concept to production on clean architecture with .NET Core, Angular, SQL Server, PostgreSQL, MongoDB, Redis, Elasticsearch, Kafka for asynchronous messaging, Docker and AWS; led several high-impact projects to on-time delivery.
+  \item Worked across the stack: REST APIs with JWT/OAuth, Angular components (RxJS, NgRx), front-end performance.
+  \item Made testing a standard part of the lifecycle: xUnit for services, Jest for components, Playwright for end-to-end browser tests; Azure DevOps CI/CD; mentored juniors, ran code reviews.
+\end{bullets}
+
+\cventry{Software Developer (.NET), part-time}{Darn}{Apr 2026 -- Present}{remote}
+\begin{bullets}
+  \item Build and maintain backend microservices (.NET Core, PostgreSQL, MongoDB, Redis, Kafka, Docker, AWS) and own API versioning and contract management.
+  \item Work directly with clients on requirements and progress; high autonomy in a small remote team.
+\end{bullets}
+
+\cventry{Software Developer (.NET, Angular)}{InterAdria}{Mar 2022 -- Aug 2024}{Prishtinë}
+\begin{bullets}
+  \item Built HR and payroll systems for government institutions and a loan management system for a private company on .NET Core and .NET Framework with Angular and SQL Server, with SignalR for real-time updates and Quartz.NET for scheduled background jobs, across monolithic, MVC and clean architecture codebases.
+\end{bullets}
+
+\section{Skills}
+\skillrow{Agents}{production MCP servers (Streamable HTTP, stateless, tool annotations, per-user tokens), MCP clients, tool use and tool design, prompts and context management, agent orchestration and execution logic, checkpointed and resumable runs, human-in-the-loop approval, LLM quota and cost control, coding agents and subagents (Claude Code)}
+\skillrow{Backend and async}{Node.js (Hono), ASP.NET Core REST APIs, HTTP, WebSockets / SignalR, Kafka, background jobs (Quartz.NET), idempotent writes and retries, multi-device sync, API versioning, JWT/OAuth, system design}
+\skillrow{Reliability}{Observability, logging and tracing, contract tests against agent CLIs, MCP tool tests against a real database, xUnit, vitest, Jest, Playwright, Testcontainers, CI/CD (GitHub Actions, Azure DevOps)}
+\skillrow{Languages}{TypeScript, JavaScript, C\#, Python, SQL (T-SQL)}
+\skillrow{Frontend}{React 19, Angular (RxJS, NgRx), offline-first PWA, Web Push, Tailwind CSS}
+\skillrow{Data and cloud}{PostgreSQL, SQL Server, MongoDB, Redis, Elasticsearch, Docker, AWS, Railway, Git}
+
+\newpage   % page 2: the products shipped and run in production
+\section{Shipped agent products}
+\project{Brian Tasks -- task manager with an MCP server}{github.com/Alp-Balaj/brian-tasks}{Built and run alone, TypeScript end to end: React 19 PWA that works offline, Hono on Node 24 sync server over PostgreSQL; in production on Railway and in daily use.}
+\begin{bullets}
+  \item MCP server at /api/mcp (Streamable HTTP, stateless, token-guarded and throttled): 25 tools and 2 prompts through which Claude Code, claude.ai and a CLI read the day's plan and create or change tasks, routines and time blocks; every write goes through the same domain functions as the app, so a task made by an agent is indistinguishable from one made in the UI.
+  \item Multi-device sync with per-entity last-writer-wins and tombstones, recorded in ADRs; the \texttt{brian} CLI is an MCP client of the same endpoint; Web Push reminders; 190+ vitest tests over the domain, the sync merge and every tool.
+\end{bullets}
+
+\project{Orca -- AI agent orchestrator}{github.com/Alp-Balaj/Orca}{Open-source C\# tool that runs Claude Code through human-approved, checkpointed plans, from a CLI or a terminal UI.}
+\begin{bullets}
+  \item Designed the execution loop for long-running agent work: each run is a single scoped process whose prompt is rebuilt from plan files, so an interrupted attempt resumes without repeating paid work.
+  \item Human-in-the-loop gates so plans are reviewed before agents execute; planner and implementer roles with their own tool allowlists and budgets, separating what the LLM decides from what deterministic code decides.
+  \item .NET 10 global tool with 600+ xUnit tests plus a contract test that fails loudly when the Claude Code CLI changes, catching upstream agent drift before it reaches users.
+\end{bullets}
+
+\project{EasyTrack -- personal finance app with an MCP server}{easytrack.up.railway.app}{ASP.NET Core (.NET 8) Web API with EF Core on PostgreSQL and ASP.NET Core Identity (JWT access and refresh tokens); React and TypeScript front end; in production and in daily use.}
+\begin{bullets}
+  \item MCP server at /api/mcp (ModelContextProtocol for ASP.NET Core, Streamable HTTP, stateless): 7 read and 2 write tools with honest annotations, per-user hashed tokens valid on the MCP path only with a separate write claim, and idempotency keys so an agent's retry cannot debit twice.
+  \item 380+ xUnit unit and integration tests against a real PostgreSQL via Testcontainers in GitHub Actions CI, 20 of them on the MCP server: token scope, revocation, tool annotations, per-user isolation, write refusal on read-only tokens.
+\end{bullets}
+
+\project{Cooked -- LLM-powered meal planning}{cooked.up.railway.app/discover}{Production app with Gemini-powered recipe chat, recipe import from URLs and photos, and pantry and receipt scanning.}
+\begin{bullets}
+  \item Integrated the Gemini API, including image input (recipe photos, receipts), behind an ASP.NET Core (.NET 10) REST API on clean architecture with EF Core and PostgreSQL; React and TypeScript front end.
+  \item Per-user daily AI quotas to bound LLM cost and latency; model calls kept isolated so prompts and parsing can be tested and swapped independently; 1,300+ xUnit tests; Docker images deployed through GitHub Actions.
+\end{bullets}
+
+\input{content/education}
+
+\end{document}
