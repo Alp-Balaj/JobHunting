@@ -12,7 +12,20 @@ Where each kind of state lives, and how it moves:
 - **Code and lesson packs** (scripts, the CV preamble and template, content packs, `packs.json`): git. A push to `main` redeploys both services.
 - **Pipeline state and the profile** (scan data, gap reports, `applications.yml`, `shortlist.json`, `companies.json`, `skills.yml`, `profile.yml`, the CV blocks in `cv/content/`, application CVs, built PDFs): the desk's volume. The desk edits `profile.yml` and the blocks (Profile tab, `/mcp`), so its copy is the real one; a block file committed to git that the volume does not have yet is copied onto it at the next start (`seed-new` in `deploy/state-paths.txt`), but a change to a file the volume already has does not travel by git. Edit those on the desk, or `sync.mjs push` them. The PC exchanges it with `cd profile && node sync.mjs status|pull|push`. `status` lists what differs and writes nothing. `pull` and `push` move the files only one side changed since the last sync (`profile/.sync-base.json` remembers it); a file both sides changed stays put until `--force` says whose copy wins. An application CV deleted on one side, and unchanged on the other since the last sync, is deleted there too; nothing else is ever deleted. The PDFs frozen in `cv/sent/` travel too; commit them after a pull.
 - **Feeds for the game** (`today.json`, `targets.json`): computed by `gaps.mjs --push` and `tailor.mjs`, written to the local game folder and, when `BRENNT_URL` + `BRENNT_PASSPHRASE` are set, PUT to the running game, which serves them from its volume.
-- **Learning progress**: the game's volume, behind `APP_PASSPHRASE`.
+- **Learning progress**: the game's volume, behind `APP_PASSPHRASE`. The desk reads which hearings are beaten from it (below); it never writes it.
+
+## How the desk talks to the game
+
+One secret, already in place: the desk's `BRENNT_PASSPHRASE` is the game's `APP_PASSPHRASE`. The desk logs in once per process (`POST /api/login`), gets the game's token (an HMAC of the passphrase, so changing `APP_PASSPHRASE` revokes it everywhere) and sends it as `Authorization: Bearer` on two calls:
+
+| call | from | what |
+|------|------|------|
+| `PUT /api/content/today.json`, `targets.json` | `gaps.mjs --push`, tailor, track | the feeds |
+| `GET /api/hearings` | the Applications and Learning tabs; `promote.mjs --progress game` | per tier: `beaten`, `beatenAt`, read-only, from the synced progress |
+
+No new variable: `BRENNT_URL` and `BRENNT_PASSPHRASE` on the desk are enough. `BRENNT_URL` may be the game's private address (`http://web.railway.internal:<its PORT>`) to keep the call off the public internet. A browser that skipped the game's passphrase keeps its progress to itself; the desk only sees what was synced.
+
+"Promote to have" on the desk runs `promote.mjs <id> --to have --evidence <what Alp typed> --progress game`: the same script and the same refusals as the command line, never `--skip-hearing`. `promote.mjs --progress <export.json>` still works on the PC.
 
 In the cloud the desk refuses the two pack-authoring actions (learn, register): packs are written on the PC with `/learn`, committed and pushed.
 

@@ -83,7 +83,7 @@ async function api(path, opts) {
   return body;
 }
 async function load() { S = await api('/api/state'); render(); }
-const RUNS = ['scan', 'fetch', 'gaps', 'add', 'tailor', 'build', 'learn', 'register'];   // these start a command; the desk runs one at a time
+const RUNS = ['scan', 'fetch', 'gaps', 'add', 'tailor', 'build', 'learn', 'register', 'promote'];   // these start a command; the desk runs one at a time
 async function act(body) {
   if (busy && RUNS.includes(body.type)) return toast('Wait for the running command to finish');
   try {
@@ -127,7 +127,7 @@ function watchRun() {
       clearInterval(logTimer); busy = false; bar.classList.add(run.ok ? 'done' : 'failed'); $('#run-close').hidden = false;
       if (!run.ok) { log.hidden = false; $('#run-toggle').textContent = 'Hide log'; }
       else hideTimer = setTimeout(() => { if (log.hidden) bar.hidden = true; }, 6000);   // a success leaves on its own; a failure waits to be read
-      await load();
+      await load(); if (H) loadHearings();   // a promotion or a new pack changes what the hearings mean
     }
   };
   tick(); logTimer = setInterval(tick, 900);
@@ -202,7 +202,11 @@ const LABELS = { 'not-yet': 'Not yet', ai: 'AI', devops: 'DevOps' };
 const label = (id) => LABELS[id] ?? cap(id);
 const statusPill = (st) => `<span class="status ${esc(st)}">${esc(label(st))}</span>`;
 const breakable = (s) => esc(s).replace(/\//g, '/<wbr>');   // a/long/slash/joined title breaks after a slash, not mid-word
-const packChip = (s) => `<span class="chip ${esc(s.state)}">${esc(nm(s.name))}<i>${s.hasPack ? 'lesson ready' : 'no lesson yet'}</i></span>`;
+// A committed skill as the game sees it: no pack, a pack to learn, or a beaten hearing (from /api/hearings).
+const hearingOf = (s) => (s.tier && H?.ok ? H.tiers.get(s.tier) : null);
+const beatenHearing = (s) => !!(s.hasPack && hearingOf(s)?.beaten);
+const promoteBtn = (s) => (beatenHearing(s) && s.state !== 'have' ? `<button class="btn small primary" data-act="promote" data-id="${esc(s.id)}" title="The ${esc(s.tier)} hearing is beaten. Add the evidence and it goes on every CV">Promote to have</button>` : '');
+const packChip = (s) => `<span class="chip ${esc(s.state)}">${esc(nm(s.name))}<i>${!s.hasPack ? 'no lesson yet' : s.state === 'have' ? 'have' : beatenHearing(s) ? `hearing beaten${hearingOf(s).beatenAt ? ` ${shortDate(hearingOf(s).beatenAt)}` : ''}` : H?.ok ? 'hearing not beaten' : 'lesson ready'}</i></span>${promoteBtn(s)}`;
 // What stands between a skill and a lesson. Pack authoring happens on the PC, so a cloud desk only says so.
 function lesson(id, has, brief) {
   const cloud = S.mode === 'cloud';
@@ -290,6 +294,7 @@ function render() {
   keepFocus(view, () => { view.innerHTML = fn(arg); if (name === 'cvs') fillCv(); if (name === 'profile') fillPf(); });
   if (name === 'cvs') loadCv();
   if (name === 'profile') loadPf();
+  if ((name === 'applications' || name === 'learning') && !H) loadHearings();
   if (name !== lastTab) { lastTab = name; window.scrollTo(0, 0); view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter'); }
   renderInspector();
 }
@@ -676,10 +681,49 @@ function viewApplications() {
       <div><div class="cell-label">Status</div><select class="st st-${esc(a.status)}" id="st-${esc(a.slug)}" data-status="${esc(a.slug)}" aria-label="Status of the ${esc(a.company)} application">${S.statuses.map((s) => `<option value="${esc(s)}"${a.status === s ? ' selected' : ''}>${esc(cap(s))}</option>`).join('')}</select></div>
       <div class="app-int"><div class="cell-label">Interview</div><input type="date" id="iv-${esc(a.slug)}" data-interview="${esc(a.slug)}" value="${esc(a.interview || '')}" aria-label="Interview date with ${esc(a.company)}">${isDay(a.interview) ? `<span class="sub">${cap(until(a.interview))}</span>` : ''}</div>
       <div class="app-match"><div class="cell-label">Match</div>${cov(a.coverage)}</div>
-      <div class="app-skills"><div class="cell-label">Committed to learn</div><div class="chips">${a.committedSkills.map(packChip).join('') || '<span class="faint small">Nothing: you have it all</span>'}</div>${a.unlistedSkills.length ? `<div class="sub" title="The posting names these and you lack them, but the CV this application goes out with does not list them, so they are not commitments">Also asked for, not on this CV: ${esc(a.unlistedSkills.map((s) => nm(s.name)).join(', '))}</div>` : ''}</div>
+      <div class="app-skills"><div class="cell-label">Committed to learn</div><div class="chips">${a.committedSkills.map(packChip).join('') || '<span class="faint small">Nothing: you have it all</span>'}</div>${hearingCount(a)}${a.unlistedSkills.length ? `<div class="sub" title="The posting names these and you lack them, but the CV this application goes out with does not list them, so they are not commitments">Also asked for, not on this CV: ${esc(a.unlistedSkills.map((s) => nm(s.name)).join(', '))}</div>` : ''}</div>
       <div class="app-actions">${a.file?.hasPdf ? `<a class="btn small" href="/pdf/${esc(a.cv)}.pdf" target="_blank">PDF</a>` : ''}${a.pdf ? `<a class="btn small" href="/pdf/${esc(a.pdf)}" target="_blank" title="The PDF as it was sent${a.sent ? ` on ${esc(a.sent)}` : ''}">Sent PDF</a>` : ''}${a.file ? `<a class="btn small" href="#cvs/${esc(a.cv)}">${I('pencil')}Edit CV</a>` : ''}<span class="brk"></span><button class="btn small" data-act="app-cv" data-slug="${esc(a.slug)}" title="Pick the CV this application goes out with">${a.file ? 'Change CV' : 'Choose a CV'}</button><button class="btn small icon danger" data-act="app-delete" data-slug="${esc(a.slug)}" aria-label="Delete the ${esc(a.company)} application" title="Delete this application">${I('trash')}</button></div>
     </div>`; }).join('')}
-  </div>` : '<div class="card"><div class="empty">No applications yet. Open a posting in Jobs and start one.</div></div>'}`;
+  </div>${hearingNote()}` : '<div class="card"><div class="empty">No applications yet. Open a posting in Jobs and start one.</div></div>'}`;
+}
+
+// ───────────────────────────── hearings ─────────────────────────────
+// Read from the game (desk GET /api/hearings) when Applications or Learning opens, and after a run. Display only:
+// the promote action has promote.mjs ask the game again.
+let H = null; let hearingsP = null;
+function loadHearings() {
+  return hearingsP ||= api('/api/hearings').then((r) => { H = { ...r, tiers: new Map((r.tiers || []).map((t) => [t.id, t])) }; })
+    .catch((e) => { H = { ok: false, error: e.message, tiers: new Map() }; })
+    .finally(() => { hearingsP = null; if (['applications', 'learning'].includes(route()[0])) render(); });
+}
+const hearingCount = (a) => {
+  const taught = a.committedSkills.filter((s) => s.hasPack && s.state !== 'have'); if (!taught.length || !H?.ok) return '';
+  const won = taught.filter(beatenHearing).length;
+  return `<div class="sub">Hearings beaten: <b class="num">${won}</b> of ${taught.length}${a.committedSkills.some((s) => !s.hasPack) ? `, and ${plural(a.committedSkills.filter((s) => !s.hasPack).length, 'skill')} with no pack` : ''}</div>`;
+};
+const hearingNote = () => (!H ? '<p class="card-note">Asking the game which hearings are beaten…</p>'
+  : H.ok ? `<p class="card-note">Hearings as the game last synced them${H.progressUpdatedAt ? `, ${esc(ago(new Date(H.progressUpdatedAt).toISOString()))}` : ''}. Progress kept only in a browser that skipped the passphrase does not count.</p>`
+    : `<p class="card-note warn">Could not ask the game which hearings are beaten: ${esc(H.error)}</p>`);
+
+function askPromote(id) {
+  const s = S.skills.find((x) => x.id === id); if (!s) return;
+  const blocks = S.profileFiles.map((f) => (typeof f === 'string' ? f : f.path)).filter((p) => /^cv\/content\/.+\.tex$/.test(p || '') && !/skills\.tex$/.test(p)).map((p) => p.slice(3));
+  modal(`<form id="pr-form"><h2>Promote ${esc(nm(s.name))} to have</h2>
+    <p class="sheet-note">The game says the ${esc(s.tier || id)} hearing is beaten. promote.mjs checks that again with the game, then needs evidence you can defend in the interview: a link (repo, demo, write-up) or a CV block that shows the skill. On success, ${esc(nm(s.name))} goes on the shared Skills block of every CV.</p>
+    ${s.evidence?.length ? `<p class="sheet-note">Already on record: ${esc(s.evidence.join(', '))}</p>` : ''}
+    <div class="field"><label for="pr-ev">Evidence, one per line</label><textarea id="pr-ev" rows="3" required placeholder="https://github.com/…&#10;content/projects/….tex"></textarea></div>
+    ${blocks.length ? `<p class="sheet-note">Blocks: ${blocks.map((b) => `<code>${esc(b)}</code>`).join(' ')}</p>` : ''}
+    ${SHEET_ERR}<div class="sheet-foot"><button class="btn" type="button" id="m-cancel">Cancel</button><button class="btn primary" type="submit">Promote</button></div></form>`, (box) => {
+    $('#m-cancel', box).onclick = closeModal;
+    $('#pr-form', box).onsubmit = (e) => {
+      e.preventDefault();
+      const evidence = $('#pr-ev', box).value.split('\n').map((x) => x.trim()).filter(Boolean);
+      const bad = evidence.find((x) => !/^https?:\/\/\S+$/i.test(x) && !/^[a-z0-9][a-z0-9_./-]*\.tex$/i.test(x));
+      if (!evidence.length || bad) return sheetError(box, bad ? `Not a link or a block path: ${bad}` : 'Type at least one piece of evidence.', '#pr-ev');
+      closeModal(); act({ type: 'promote', id, evidence });
+    };
+    $('#pr-ev', box).focus();
+  });
 }
 
 // Which CV an application goes out with. Several applications can share one file.
@@ -923,7 +967,8 @@ function viewLearning() {
   <div class="stack">
   <section class="card"><div class="card-head"><h2>Committed on CVs</h2>${open.length ? `<span class="aside">${plural(open.reduce((n, a) => n + a.committedSkills.length, 0), 'skill')}</span>` : ''}</div>
     ${open.map((a) => `<div class="group"><div class="group-head"><span class="title">${esc(a.company)}</span><span class="sub">${esc(a.title)}</span><span class="sub when">${a.interview ? `Interview ${until(a.interview)}` : 'No interview date'}</span></div>
-      <ul class="rows">${a.committedSkills.map((s) => `<li><span class="chip ${esc(s.state)}">${esc(nm(s.name))}</span><span class="spacer"></span>${lesson(s.id, s.hasPack)}</li>`).join('')}</ul></div>`).join('') || '<div class="empty">No commitments yet. They appear when a CV lists a skill you do not have.</div>'}
+      <ul class="rows">${a.committedSkills.map((s) => `<li><span class="chip ${esc(s.state)}">${esc(nm(s.name))}</span><span class="spacer"></span>${s.state === 'have' ? `<span class="lesson ok">${I('check')}Have</span>` : beatenHearing(s) ? `<span class="lesson ok">${I('check')}Hearing beaten</span>${promoteBtn(s)}` : s.hasPack && H?.ok ? '<span class="lesson">Hearing not beaten yet</span>' : lesson(s.id, s.hasPack)}</li>`).join('')}</ul></div>`).join('') || '<div class="empty">No commitments yet. They appear when a CV lists a skill you do not have.</div>'}
+    ${hearingNote()}
   </section>
   ${S.pendingPacks.length ? `<section class="card"><div class="card-head"><h2>Packs waiting to be written</h2><span class="aside">in Int-Prep/brian-brennt/content</span></div>
     <ul class="rows">${S.pendingPacks.map((id) => `<li><span class="grow clip"><span class="title">${esc(skillName(id))}</span> <code class="faint">gap-${esc(id)}.json</code></span><button class="cmd" data-act="copy" data-copy="/learn ${esc(id)}" title="Copy the command"><code>/learn ${esc(id)}</code>${I('copy')}</button>${cloud ? '' : `<button class="btn small" data-act="register" data-id="${esc(id)}" title="Validates content/gap-${esc(id)}.json and adds it to the game">Register</button>`}</li>`).join('')}</ul></section>` : ''}
@@ -966,6 +1011,7 @@ const ACTS = {
   tailor: (d) => tailor(d.key, !!d.force),
   learn: (d) => act({ type: 'learn', id: d.id }),
   register: (d) => act({ type: 'register', id: d.id }),
+  promote: (d) => askPromote(d.id),
   step: (d) => step(Number(d.step)),
   'close-insp': () => select(null),
   'add-posting': (d) => askPosting({ company: d.company }),

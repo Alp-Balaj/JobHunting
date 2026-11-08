@@ -20,7 +20,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import * as yaml from 'js-yaml';
-import { ROOT, OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, urlKey, hasEvidence, companyKey, inKosovo } from '../lib/common.mjs';
+import { ROOT, OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, urlKey, hasEvidence, evidenceShape, companyKey, inKosovo } from '../lib/common.mjs';
+import { fetchHearings } from '../lib/brennt.mjs';
 import { loadApplications, saveApplications, removeApplication, pushTargets, freezePdf, cvOf, attachCv, deleteCv, STATUSES } from '../lib/applications.mjs';
 import { hasPack, packPath, readManifest, teaches } from '../lib/packs.mjs';
 import { bundle, unbundle } from '../lib/state.mjs';
@@ -239,6 +240,20 @@ async function action(body) {
       const id = String(body.id || ''); if (!SKILL_ID.test(id)) throw Object.assign(new Error('bad skill id'), { code: 400 });
       return run(`Register pack for ${id}`, [node(ROOT, 'learn.mjs', id, '--register'), node(ROOT, 'gaps.mjs', '--push')]);
     }
+    case 'promote': {
+      // "Promote to have": promote.mjs itself decides, with the hearing read from the running game (--progress game)
+      // and the evidence Alp typed. The desk never passes --skip-hearing, so a refusal there is final here.
+      const id = String(body.id || ''); if (!SKILL_ID.test(id)) throw fail(400, 'bad skill id');
+      if (!loadSkills().some((s) => s.id === id)) throw fail(404, `no skill ${id}`);
+      const evidence = (Array.isArray(body.evidence) ? body.evidence : []).map((e) => String(e).trim()).filter(Boolean);
+      if (!evidence.length) throw fail(400, 'type the evidence: a link (repo, demo, write-up) or a cv block such as content/projects/x.tex');
+      if (evidence.length > 5) throw fail(400, 'five evidence entries at most');
+      const bad = evidence.find((e) => !evidenceShape(e)); if (bad) throw fail(400, `not a link or a cv block path: ${bad}`);
+      return run(`Promote ${id} to have`, [
+        node(ROOT, 'promote.mjs', id, '--to', 'have', ...evidence.flatMap((e) => ['--evidence', e]), '--progress', 'game'),
+        { ...node(ROOT, 'gaps.mjs', '--push'), optional: true },
+      ]);
+    }
     case 'track': {
       const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw Object.assign(new Error('bad slug'), { code: 400 });
       const apps = loadApplications(); const a = apps.find((x) => x.slug === slug); if (!a) throw Object.assign(new Error('no such application'), { code: 404 });
@@ -378,6 +393,12 @@ const server = http.createServer(async (req, res) => {
       if (!authed(req)) return json(res, 401, { error: 'login required', needsPassphrase: true });
     }
     if (url.pathname === '/api/state') return json(res, 200, state());
+    // The game's beaten hearings (lib/brennt.mjs fetchHearings), for the Applications and Learning tabs. Only a
+    // display: the promote action asks the game again through promote.mjs and trusts nothing the page sends.
+    if (url.pathname === '/api/hearings') {
+      try { const h = await fetchHearings(); return json(res, 200, { ok: true, fetchedAt: new Date().toISOString(), progressUpdatedAt: h.progressUpdatedAt ?? null, tiers: h.tiers.map((t) => ({ id: String(t.id), name: String(t.name ?? t.id), beaten: !!t.beaten, beatenAt: t.beatenAt ?? null })) }); }
+      catch (e) { return json(res, 200, { ok: false, error: e.message }); }
+    }
     if (url.pathname === '/api/log') { if (!running) return json(res, 200, { running: null }); const from = Number(url.searchParams.get('from') || 0); return json(res, 200, { running: { id: running.id, label: running.label, done: running.done, ok: running.ok, startedAt: running.startedAt }, lines: running.log.slice(from), next: running.log.length }); }
     if (url.pathname === '/api/jd') {
       const key = url.searchParams.get('key') || ''; if (!/^[0-9a-f]{16}$/.test(key)) return json(res, 400, { error: 'bad key' });

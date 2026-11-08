@@ -174,6 +174,14 @@ export function hasEvidence(skill) {
   return Array.isArray(skill.evidence) && skill.evidence.some((e) => typeof e === 'string' && e.trim());
 }
 
+/** An evidence entry is an http(s) link or a .tex block path inside the cv repo (no "..", no absolute path). */
+export function evidenceShape(e) {
+  const s = String(e ?? '');
+  if (s.length > 500 || /[\s\u0000-\u001f]/.test(s)) return false;
+  if (/^https?:\/\/[^/]+/i.test(s)) { try { return /^https?:$/.test(new URL(s).protocol); } catch { return false; } }
+  return /^[a-z0-9][a-z0-9_./-]*\.tex$/i.test(s) && !s.split('/').includes('..');
+}
+
 /** LaTeX-escape plain text for the CV. Names that are already escaped in skills.yml (C\#) pass through. */
 export function tex(s) {
   return String(s).replace(/(?<!\\)([&%$#_{}~^])/g, '\\$1');

@@ -3,7 +3,8 @@
 //   node test.mjs
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { fetchHearings, hearingVerdict } from './lib/brennt.mjs';
 import { teaches, tierLabel, readManifest, contentDir } from './lib/packs.mjs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,7 +12,7 @@ import { compare, allowed, hashes, subset, deletable, unbundle, statePaths } fro
 import { kindOf, checkWrite } from './lib/desk-files.mjs';
 import { createMcp } from './dashboard/mcp.mjs';
 import { wantedIds, attachCv, cvOf } from './lib/applications.mjs';
-import { loadSkills, loadProfile, loadPipeline, buildMatchers, detectSkills, hasEvidence, repoPath, tex, urlKey, slugify, companyKey, inKosovo, skillRows, bulletTags, inSharedRow, inRowWhenWanted, CV_ROW_MAX, CV_ROW_OF } from './lib/common.mjs';
+import { loadSkills, loadProfile, loadPipeline, buildMatchers, detectSkills, hasEvidence, evidenceShape, repoPath, tex, urlKey, slugify, companyKey, inKosovo, skillRows, bulletTags, inSharedRow, inRowWhenWanted, CV_ROW_MAX, CV_ROW_OF } from './lib/common.mjs';
 import { safeText, roleTitle, postingLabel, pickBullets, yearsOfExperience, writeSummary, FIT_LEVELS } from './lib/tailoring.mjs';
 
 let pass = 0; const fail = [];
@@ -334,6 +335,42 @@ await testAsync('mcp: initialize, the tool list and errors follow JSON-RPC; noti
   assert.ok(bad.result.isError && /not a file/.test(bad.result.content[0].text));
   const slug = await handle({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'build_cv', arguments: { slug: '../x' } } });
   assert.ok(slug.result.isError);
+});
+
+test('hearings: one verdict for an export file and the game; evidence is a link or a cv block', () => {
+  const p = { tiers: [{ id: 'kubernetes', name: 'Kubernetes', beaten: true, beatenAt: '2026-11-20' }, { id: 'go', name: 'Go', beaten: false, stable: { f: 0.42 } }] };
+  assert.deepEqual(hearingVerdict(p, 'kubernetes'), { ok: true, message: 'hearing kubernetes beaten on 2026-11-20 — ok' });
+  assert.ok(!hearingVerdict(p, 'go').ok && /not beaten yet \(42% stable\)/.test(hearingVerdict(p, 'go').message));
+  assert.ok(!hearingVerdict(p, 'rust').ok, 'a tier the progress does not know is not beaten');
+  assert.ok(!hearingVerdict(null, 'go').ok);
+  for (const ok of ['https://github.com/alp/k8s-demo', 'content/projects/brian-tasks.tex']) assert.ok(evidenceShape(ok), ok);
+  for (const bad of ['', 'trust me', '../../.env', 'content/../../x.tex', '/etc/passwd', 'javascript:alert(1)', 'https://x.y/a b', 'content/x.tex\n']) assert.ok(!evidenceShape(bad), JSON.stringify(bad));
+});
+
+await testAsync('hearings: the game serves them behind its passphrase; promote.mjs refuses an unbeaten one from the game and from a file', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'bb-hear-'));
+  const tier = skills.find((s) => s.tier && s.state !== 'have')?.tier;
+  const id = skills.find((s) => s.tier === tier && s.state !== 'have').id;
+  writeFileSync(path.join(dir, 'progress__owner.json'), JSON.stringify({ v: 1, updatedAt: 1, bosses: { [tier]: { attempts: [{ date: '2026-11-01', score: 0.4, pass: false }], beaten: false }, aws: { attempts: [{}], beaten: true, beatenAt: '2026-11-02' } } }));
+  const port = 20000 + Math.floor(Math.random() * 20000);
+  const game = spawn(process.execPath, [path.join(repoPath(loadPipeline(), 'intprep'), '..', 'server.js')], { env: { ...process.env, PORT: String(port), APP_PASSPHRASE: 'test-pass', DATA_DIR: dir }, stdio: 'ignore' });
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    for (let i = 0; i < 50; i++) { try { if ((await fetch(`${base}/healthz`)).ok) break; } catch { /* starting */ } await new Promise((r) => setTimeout(r, 100)); }
+    assert.equal((await fetch(`${base}/api/hearings`)).status, 401, 'no token, no hearings');
+    const h = await fetchHearings({ base, pass: 'test-pass' });
+    assert.equal(h.tiers.find((t) => t.id === 'aws').beaten, true);
+    assert.equal(hearingVerdict(h, tier).ok, false);
+    assert.ok(h.tiers.some((t) => t.id === 'agentic' && !t.beaten), 'a deployed tier nobody attempted is listed, not beaten');
+    await assert.rejects(fetchHearings({ base, pass: 'wrong' }), /login 401/);
+    const promote = (...a) => spawnSync(process.execPath, [path.join(path.dirname(new URL(import.meta.url).pathname), 'promote.mjs'), id, '--to', 'have', '--evidence', 'https://example.com/proof', ...a], { encoding: 'utf8', env: { ...process.env, BRENNT_URL: base, BRENNT_PASSPHRASE: 'test-pass' } });
+    const fromGame = promote('--progress', 'game');
+    assert.equal(fromGame.status, 1); assert.match(fromGame.stderr, /not beaten yet/);
+    const file = path.join(dir, 'export.json'); writeFileSync(file, JSON.stringify({ tiers: [{ id: tier, name: tier, beaten: false, stable: { f: 0.5 } }] }));
+    const fromFile = promote('--progress', file);
+    assert.equal(fromFile.status, 1); assert.match(fromFile.stderr, /not beaten yet \(50% stable\)/);
+    assert.match(promote().stderr, /--progress <export.json>/, 'without progress it still refuses and says how');
+  } finally { game.kill(); rmSync(dir, { recursive: true, force: true }); }
 });
 
 console.log(`\n${fail.length ? '✖' : '▸'} ${pass} passed, ${fail.length} failed\n`);

@@ -46,6 +46,13 @@ ${body}
 </html>`;
 
 const index = wrap(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'));
+// Every tier the deployed packs teach (id -> name), so /api/hearings lists unattempted tiers as not beaten.
+const TIERS = new Map();
+try {
+  for (const rel of JSON.parse(fs.readFileSync(path.join(ROOT, 'content', 'packs.json'), 'utf8')).packs || []) {
+    try { const t = JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8')).tier; if (t?.id && !TIERS.has(t.id)) TIERS.set(t.id, t.name || t.id); } catch { /* missing pack */ }
+  }
+} catch { /* no manifest */ }
 if (PASSPHRASE) fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ---------------------------------------------------------------- auth
@@ -79,6 +86,20 @@ async function api(req, res, url) {
   }
   if (!authed(req)) return json(res, 401, { error: 'unauthorized' });
   if (url.pathname === '/api/me') return json(res, 200, { uid: 'owner' });
+  if (url.pathname === '/api/hearings') {
+    // Read-only: which tiers' hearings the synced progress says are beaten, in the shape of Settings → Export
+    // progress (`tiers`). The desk reads it to show commitments as learned and to let promote.mjs check a hearing.
+    if (req.method !== 'GET') return json(res, 405, { error: 'GET only' });
+    let s = {};
+    try { s = JSON.parse(await fs.promises.readFile(docFile('progress/owner'), 'utf8')); }
+    catch (e) { if (e.code !== 'ENOENT') return json(res, 500, { error: 'read failed' }); }
+    const bosses = s && typeof s.bosses === 'object' && s.bosses ? s.bosses : {};
+    const ids = [...new Set([...TIERS.keys(), ...Object.keys(bosses)])];
+    return json(res, 200, {
+      exportedAt: new Date().toISOString(), source: 'server', progressUpdatedAt: s?.updatedAt || null,
+      tiers: ids.map((id) => ({ id, name: TIERS.get(id) || id, beaten: !!bosses[id]?.beaten, beatenAt: bosses[id]?.beatenAt || null, attempts: Array.isArray(bosses[id]?.attempts) ? bosses[id].attempts.length : 0 })),
+    });
+  }
   if (url.pathname === '/api/doc') {
     const file = docFile(url.searchParams.get('path'));
     if (!file) return json(res, 400, { error: 'bad path' });

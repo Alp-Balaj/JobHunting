@@ -124,7 +124,7 @@ node track.mjs [<slug> --status sent|interview|rejected... --interview YYYY-MM-D
 node track.mjs <slug> --cv other|none                            # change the CV an application goes out with
 node track.mjs <slug> --delete                                   # forget an application; its CV and any sent PDF stay
 node learn.mjs <id> [--register]                    # one gap → brian-brennt tier (tailor writes the skeleton; you write the pack; --register adds it)
-node promote.mjs <id> --to have|learning|not-yet [--evidence <block|url>]... [--progress <export.json>]
+node promote.mjs <id> --to have|learning|not-yet [--evidence <block|url>]... [--progress <export.json>|game]
 node test.mjs
 ```
 
@@ -148,9 +148,11 @@ Row numbers (`#`) are the same as in `jobscan/data/jobs.md`.
 
 4. They call: `node track.mjs acme --interview 2026-11-20`. brian-brennt now
    counts down to that date and caps review intervals to fit.
-5. Drill daily. Build something small and real with it. Beat the hearing.
-   In the game: Settings → Export progress.
-6. `node promote.mjs kubernetes --to have --evidence https://github.com/... --progress ~/Downloads/brian-brennt-progress-*.json`
+5. Drill daily. Build something small and real with it. Beat the hearing (signed in to the game, so the
+   progress syncs). The desk's Applications and Learning tabs now mark Kubernetes "hearing beaten".
+6. On the desk: **Promote to have**, type the evidence (a link or a cv block). That runs
+   `node promote.mjs kubernetes --to have --evidence <it> --progress game`, which asks the game again.
+   On the PC the same works with `--progress game` or with a file from Settings → Export progress.
    Refused if the hearing is not beaten or there is no evidence. On success it
    re-renders `skills.tex`: Kubernetes is now a permanent line, on every CV.
 7. Interview. You can defend every line on the page they are holding.
