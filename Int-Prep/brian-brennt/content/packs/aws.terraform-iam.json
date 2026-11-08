@@ -2,7 +2,6 @@
   "tier": {
     "id": "aws",
     "name": "AWS and Terraform",
-    "level": 1,
     "tease": "Plan: 1 to destroy. It was the client's database. How IaC bites, and how seniors stop it."
   },
   "nodes": [
@@ -1364,7 +1363,7 @@
   "boss": {
     "questions": [
       {
-        "id": "aws.boss.1",
+        "id": "aws.boss.4",
         "prompt": "Walk us through a Terraform setup for this app: a containerised agentic service on ECS Fargate that reads privileged documents from S3 and calls Bedrock, for a law-firm client with dev, staging and prod.",
         "seconds": 180,
         "modelOutline": "Accounts and state first: three AWS accounts under Organizations, a state bucket per account with versioning, SSE-KMS and `use_lockfile`, separate state per component. Layout: versioned modules (`network`, `fargate-service`, `iam-workload`) and `envs/{dev,staging,prod}` root modules, each with its own backend key, tfvars and pipeline role. Service module: ECR with immutable tags and scan on push, log group with retention and KMS, task definition with distinct execution and task roles, service with circuit breaker. IAM: task role scoped to the client's bucket prefix and specific Bedrock model ARNs; execution role from the managed policy plus specific secret ARNs; `aws:SourceArn` in trust policies. KMS: a customer managed key per client, key policy enabling IAM, `kms:ViaService`. Secrets never in state: write-only arguments or service-managed passwords. Pipeline: plan on PR with a read-only OIDC role, apply of the saved plan on merge behind approval, `prevent_destroy` on data. Observability: alarms on running tasks and 5XX, CloudTrail S3 data events on document buckets.",
@@ -1380,7 +1379,7 @@
         ]
       },
       {
-        "id": "aws.boss.2",
+        "id": "aws.boss.5",
         "prompt": "A partner at the client asks you to prove which engineers could have read their privileged documents last quarter, and who actually did. What do you check, and what will you have to admit you cannot prove?",
         "seconds": 180,
         "modelOutline": "Split 'could' from 'did'. Could: enumerate every principal with a path to `s3:GetObject` on the bucket using IAM Access Analyzer and the policy simulator, including bucket policy grants, the task role, admin roles, and anyone who could `iam:PassRole` or assume those roles; check the KMS key policy too, since no decrypt means no read. Did: S3 data events in CloudTrail for `GetObject` on the bucket prefix, joined with `kms:Decrypt` events and their encryption context; `AssumeRole` events show who was behind a role session, and the ECS task ARN in session context ties reads to deployments. Query with Athena or CloudTrail Lake over the trail's S3 bucket. Admit: if data events were not enabled, object reads were never recorded; Event history alone covers 90 days of management events; CloudTrail cannot see what the application did with the bytes after reading. Close with what you enable so the next answer is complete.",

@@ -10,15 +10,16 @@ export function contentDir(pipeline) { return path.join(repoPath(pipeline, 'intp
 
 export function tierIdFor(skill) { return skill.tier && skill.tier !== 'cv' ? skill.tier : skill.id; }
 
-export function packPath(pipeline, skill) { return path.join(contentDir(pipeline), `gap-${skill.id}.json`); }
-export function packRel(skill) { return `content/gap-${skill.id}.json`; }
+// A skill's own pack: content/packs/<skill id>.json, listed in packs.json as content/packs/<id>.json.
+export function packPath(pipeline, skill) { return path.join(contentDir(pipeline), 'packs', `${skill.id}.json`); }
+export function packRel(skill) { return `content/packs/${skill.id}.json`; }
 
 export function readManifest(pipeline) {
   const f = path.join(contentDir(pipeline), 'packs.json');
   return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : { tiers: [], packs: [] };
 }
 
-/** Does this manifest teach the skill? Either an original tier it maps to, or a registered gap pack. */
+/** Does this manifest teach the skill? Either a listed tier it maps to, or its own registered pack. */
 export function teaches(manifest, skill) {
   if (!skill) return false;
   if (skill.tier && skill.tier !== 'cv' && manifest.tiers.includes(skill.tier)) return true;
@@ -50,11 +51,10 @@ export function briefFor(skill) {
  * Write the skeleton pack for a skill (no nodes yet; the agent writes them). Returns { file, brief, created }.
  * `forApplication` (slug) is recorded in the brief so the pack author knows the deadline context.
  */
-export function writeSkeleton(pipeline, skill, { level, force = false, forApplication = null } = {}) {
+export function writeSkeleton(pipeline, skill, { force = false, forApplication = null } = {}) {
   const file = packPath(pipeline, skill);
   const brief = briefFor(skill);
   if (existsSync(file) && !force) return { file, brief, created: false };
-  const lvl = [1, 2, 3].includes(Number(level)) ? Number(level) : (skill.state === 'learning' ? 2 : 1);
   const skeleton = {
     _brief: {
       ...brief,
@@ -67,7 +67,7 @@ export function writeSkeleton(pipeline, skill, { level, force = false, forApplic
         'Verify facts newer than 2024 with a web search before writing them down.',
       ],
     },
-    tier: { id: tierIdFor(skill), name: skill.name, level: lvl, tease: 'TODO <= 100 chars, a cliffhanger' },
+    tier: { id: tierIdFor(skill), name: skill.name, tease: 'TODO <= 100 chars, a cliffhanger' },
     nodes: [],
     boss: { questions: [] },
   };

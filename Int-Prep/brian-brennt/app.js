@@ -1,36 +1,24 @@
-/* Brian Brennt — interview-prep game engine. Plain JS, no framework. */
+/* Brian Brennt — a learning game for the job hunt. Plain JS, no framework.
+   Topics (tiers) come from content/packs.json. You learn the topics you picked in the Library plus the
+   ones your applications commit you to (content/targets.json); the docket draws new material only from
+   those, and each topic ends in a hearing that the desk reads before a skill goes on the CV. */
 (() => {
 'use strict';
 
 // ---------------------------------------------------------------- constants
-// Fallback only. The live list is content/packs.json (written by profile/learn.mjs); see loadContent().
-const PACK_FILES = [
-  'content/tier1a-agentic-orchestration.json',
-  'content/tier1b-agentic-rag-evals.json',
-  'content/tier1c-aws-services.json',
-  'content/tier1d-terraform-iam.json',
-  'content/tier2a-react-python.json',
-  'content/tier2b-security.json',
-  'content/tier3-ediscovery.json',
-  'content/cv-a-dotnet.json',
-  'content/cv-b-data.json',
-  'content/cv-c-distributed.json',
-  'content/cv-d-angular.json',
-  'content/cv-e-senior-ai.json',
-];
-let TIER_ORDER = ['agentic', 'aws', 'react-python', 'security', 'ediscovery', 'cv'];
-const ROLLING_HORIZON_DAYS = 30;   // in rolling mode, review intervals and pace plan over this many days
-const ROLLING_NEW_PER_DAY = 12;
-const TIER_WEIGHT = { 1: 6, 2: 3, 3: 1 };
+const ROLLING_HORIZON_DAYS = 30;   // with no interview ahead, the pace plans over this many days
+const ROLLING_MAX_IV = 45;         // longest review interval (days) with no interview ahead
+const SPRINT_MAX_IV = 14;          // with an interview ahead, every card also resurfaces before it
+const DEFAULT_NEW_PER_DAY = 12;
+const WEIGHT = { committed: 2, chosen: 1 };   // how often new material comes from each kind of topic
 const DAY = 86400000;
 const CLEAN_HIT_MS = 8000;
 const AGAIN = 0, HARD = 1, GOOD = 2, EASY = 3;
 const GRADE_LABEL = ['Again', 'Hard', 'Good', 'Easy'];
-const XP = { recall: 10, cleanHit: 5, scenarioBest: 25, scenarioOk: 10, explainGood: 30, explainHard: 15, story: 40, lesson: 15, dailyMin: 100, boss: 500, finalBoss: 1000 };
+const XP = { recall: 10, cleanHit: 5, scenarioBest: 25, scenarioOk: 10, explainGood: 30, explainHard: 15, story: 40, lesson: 15, dailyMin: 100, boss: 500 };
 const BOSS_PASS = 0.7;
 const BOSS_LOCKOUT_MS = 24 * 3600000;
 const BOSS_UNLOCK_STABLE = 0.8;
-const FINAL_BOSS_DAY = 12;
 const RECENT_WINDOW = 40;
 const LS = { state: 'bb.state.v1', stories: 'bb.stories.v1', tele: 'bb.tele.v1.' };
 
@@ -59,12 +47,19 @@ const defaultState = () => ({
   recent: {},                  // tier -> [0/1 ...] last RECENT_WINDOW outcomes
   rt: {},                      // tier -> [ms...] last 20 response times (correct answers)
   bosses: {},                  // tier -> {attempts:[{date,score,pass}], lockedUntil, beaten, beatenAt}
-  final: { attempts: [], beaten: false },
-  quests: {},                  // quest/portfolio id -> date done
+  learning: null,              // tier -> date picked in the Library; null until normalize() seeds it
   lessons: {},                 // nodeId -> first read date
   primers: {},                 // nodeId -> date the primer was first read
-  settings: { interviewDate: '2026-11-02', startDate: '2026-10-20' },
+  settings: {},                // mode: undefined (auto) | 'rolling'; newPerDay
 });
+// State saved by older versions has no `learning`: everything already started counts as picked.
+function normalize() {
+  S.settings = S.settings || {};
+  if (!C || (S.learning && typeof S.learning === 'object')) return;
+  S.learning = {};
+  for (const t of C.tierList) if (t.nodes.some(n => [...C.nodeById[n].cards, ...C.nodeById[n].explain, ...C.nodeById[n].scenarios].some(seen))) S.learning[t.id] = todayStr();
+  lsSet(LS.state, S);   // updatedAt untouched: a newer copy from another device still wins the sync, and is seeded the same way
+}
 const defaultStories = () => ({ updatedAt: 0, items: {} }); // storyId -> {situation, decision, result, hook, iv, due, ratings:[]}
 const defaultTele = (date) => ({ date, opens: 0, sessions: [], skips: {}, hours: {}, tiersPicked: {}, lessonsRead: [], timeOnPage: 0, updatedAt: 0 });
 
@@ -129,7 +124,7 @@ async function connectDb() {
     db = d; userCap = u;
     const [ps, ss, ts] = await Promise.all([docRef('state').get(), docRef('stories').get(), docRef('tele').get()]);
     let changed = false;
-    if (ps.exists) { const r = ps.data(); if ((r.updatedAt || 0) > (S.updatedAt || 0)) { S = Object.assign(defaultState(), r); S.settings = Object.assign(defaultState().settings, S.settings || {}); lsSet(LS.state, S); changed = true; } }
+    if (ps.exists) { const r = ps.data(); if ((r.updatedAt || 0) > (S.updatedAt || 0)) { S = Object.assign(defaultState(), r); S.settings = Object.assign(defaultState().settings, S.settings || {}); normalize(); lsSet(LS.state, S); changed = true; } }
     if (ss.exists) { const r = ss.data(); if ((r.updatedAt || 0) > (ST.updatedAt || 0)) { ST = Object.assign(defaultStories(), r); lsSet(LS.stories, ST); changed = true; } }
     if (ts.exists) { const r = ts.data(); if ((r.updatedAt || 0) > (T.updatedAt || 0)) { T = Object.assign(defaultTele(todayStr()), r); } }
     dbReady = true; dbStatus = 'synced';
@@ -144,44 +139,32 @@ async function connectDb() {
 
 // ---------------------------------------------------------------- content
 async function loadContent() {
-  // content/packs.json lists the packs and the tier order. profile/learn.mjs appends to it when a
-  // new gap tier is created; without it, fall back to the list compiled into this file.
-  let files = PACK_FILES;
-  try {
-    const r = await fetch('content/packs.json');
-    if (r.ok) { const m = await r.json(); if (Array.isArray(m.packs) && m.packs.length) files = m.packs; if (Array.isArray(m.tiers) && m.tiers.length) TIER_ORDER = m.tiers; }
-  } catch { /* no manifest */ }
-  const packs = [];
-  for (const f of files) {
-    try { const r = await fetch(f); if (r.ok) packs.push(await r.json()); } catch { /* missing pack */ }
-  }
-  const [stories, quests, today, targets] = await Promise.all([
+  // content/packs.json is the one list of packs and the topic order; profile/learn.mjs appends to it.
+  let manifest = { tiers: [], packs: [] };
+  try { const r = await fetch('content/packs.json'); if (r.ok) manifest = await r.json(); } catch { /* offline, nothing cached */ }
+  const packs = (await Promise.all((manifest.packs || []).map(f => fetch(f).then(r => r.ok ? r.json() : null).catch(() => null)))).filter(Boolean);
+  const [stories, today, targets] = await Promise.all([
     fetch('content/stories.json').then(r => r.json()).catch(() => null),
-    fetch('content/quests.json').then(r => r.json()).catch(() => null),
-    fetch('content/today.json').then(r => r.ok ? r.json() : null).catch(() => null),
+    fetch('content/today.json').then(r => r.ok ? r.json() : null).catch(() => null),     // market backlog, from profile/gaps.mjs
     fetch('content/targets.json').then(r => r.ok ? r.json() : null).catch(() => null),   // applications + committed skills, from profile/tailor.mjs
   ]);
-  const tiers = {}; const nodes = []; const items = {}; const bossQ = {}; let finalQ = null;
+  const tiers = {}; const nodes = []; const items = {}; const bossQ = {};
   for (const p of packs) {
     const tid = p.tier.id;
-    tiers[tid] = tiers[tid] || { id: tid, name: p.tier.name, level: p.tier.level, tease: p.tier.tease, nodes: [] };
+    tiers[tid] = tiers[tid] || { id: tid, name: p.tier.name, tease: p.tier.tease, nodes: [] };
     for (const n of p.nodes) {
-      const node = { id: n.id, tier: tid, level: p.tier.level, title: n.title, tease: n.tease, primer: n.primer, lesson: n.lesson, cards: [], explain: [], scenarios: [] };
-      for (const c of n.cards || []) { const it = { ...c, kind: 'recall', node: n.id, tier: tid, level: p.tier.level }; items[c.id] = it; node.cards.push(c.id); }
-      for (const e of n.explain || []) { const it = { ...e, kind: 'explain', node: n.id, tier: tid, level: p.tier.level }; items[e.id] = it; node.explain.push(e.id); }
-      for (const s of n.scenarios || []) { const it = { ...s, kind: 'scenario', node: n.id, tier: tid, level: p.tier.level }; items[s.id] = it; node.scenarios.push(s.id); }
+      const node = { id: n.id, tier: tid, title: n.title, tease: n.tease, primer: n.primer, lesson: n.lesson, cards: [], explain: [], scenarios: [] };
+      for (const c of n.cards || []) { items[c.id] = { ...c, kind: 'recall', node: n.id, tier: tid }; node.cards.push(c.id); }
+      for (const e of n.explain || []) { items[e.id] = { ...e, kind: 'explain', node: n.id, tier: tid }; node.explain.push(e.id); }
+      for (const s of n.scenarios || []) { items[s.id] = { ...s, kind: 'scenario', node: n.id, tier: tid }; node.scenarios.push(s.id); }
       nodes.push(node); tiers[tid].nodes.push(node.id);
     }
-    for (const b of p.boss?.questions || []) {
-      if (b.seconds >= 1800) { finalQ = { ...b, tier: tid }; continue; }
-      (bossQ[tid] = bossQ[tid] || []).push({ ...b, tier: tid });
-    }
+    for (const b of p.boss?.questions || []) (bossQ[tid] = bossQ[tid] || []).push({ ...b, tier: tid });
   }
   const nodeById = Object.fromEntries(nodes.map(n => [n.id, n]));
-  // Ordered tiers first, then any tier the manifest did not mention (a freshly generated gap pack).
-  const ordered = TIER_ORDER.filter(t => tiers[t]); for (const t of Object.keys(tiers)) if (!ordered.includes(t)) ordered.push(t);
-  C = { tiers, tierList: ordered.map(t => tiers[t]), nodes, nodeById, items, bossQ, finalQ, stories, quests, today, targets };
-  if (quests?.interviewDate && !lsGet(LS.state)) { S.settings.interviewDate = quests.interviewDate; S.settings.startDate = quests.startDate; }
+  // Ordered tiers first, then any tier the manifest did not order.
+  const ordered = (manifest.tiers || []).filter(t => tiers[t]); for (const t of Object.keys(tiers)) if (!ordered.includes(t)) ordered.push(t);
+  C = { tiers, tierList: ordered.map(t => tiers[t]), nodes, nodeById, items, bossQ, stories, today, targets };
 }
 
 // ---------------------------------------------------------------- derived
@@ -189,10 +172,9 @@ const rec = (id) => S.cards[id] || (S.cards[id] = { ef: 2.5, iv: 0, due: 0, reps
 const seen = (id) => (S.cards[id]?.reps || 0) > 0;
 const stable = (id) => { const r = S.cards[id]; return !!r && r.lg >= GOOD && (r.days?.length || 0) >= 2; };
 const isDue = (id) => { const r = S.cards[id]; return !!r && r.reps > 0 && r.due <= endOfToday(); };
-// Rolling mode: no interview on the calendar (or it has passed), so the game is a daily practice
-// loop fed by the market backlog instead of a countdown. Intervals and pace plan over a fixed horizon.
 // The date that matters: the nearest upcoming interview among open applications (targets.json, from
-// profile/track.mjs), else the manually set interview date.
+// the desk). With one ahead the game sprints (intervals capped so cards resurface before it); with none,
+// or with rolling forced in Settings, it is a daily practice loop.
 const nextTarget = () => { const t = todayStr(); return (C?.targets?.applications || []).filter(a => a.interview && a.interview >= t).sort((a, b) => a.interview < b.interview ? -1 : 1)[0] || null; };
 // "Before the interview": a committed skill the game cannot teach yet is the gap that needs action first, so
 // applications holding one come first and, within each, its pack-less skills lead. Both sorts are stable.
@@ -203,12 +185,38 @@ const beforeInterview = () => (C?.targets?.applications || []).filter(a => a.ski
 // Whole days from today to a YYYY-MM-DD interview date (0 on the day), and how Home says it.
 const daysTo = (iso) => Math.round((parseDate(iso).getTime() - parseDate(todayStr()).getTime()) / DAY);
 const inDays = (iso) => { const n = daysTo(iso); return n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`; };
-const effectiveDate = () => nextTarget()?.interview || S.settings.interviewDate || '';
-const rolling = () => S.settings.mode === 'rolling' || (S.settings.mode !== 'sprint' && (!effectiveDate() || parseDate(effectiveDate()).getTime() < parseDate(todayStr()).getTime()));
-const daysLeft = () => (rolling() || !effectiveDate()) ? ROLLING_HORIZON_DAYS : Math.max(0, Math.ceil((parseDate(effectiveDate()).getTime() - Date.now()) / DAY));
-const dayIndex = () => Math.floor((parseDate(todayStr()).getTime() - parseDate(S.settings.startDate).getTime()) / DAY) + 1;
+const rolling = () => S.settings.mode === 'rolling' || !nextTarget();
+const daysLeft = () => rolling() ? ROLLING_HORIZON_DAYS : Math.max(0, daysTo(nextTarget().interview));
 const today = () => S.days[todayStr()] || (S.days[todayStr()] = { answered: 0, correct: 0, newSeen: 0, reviews: 0, scenario: 0, story: 0, cleanHits: 0, ms: 0, min: false, tiers: {} });
-function newPerDay() { if (rolling()) return S.settings.newPerDay || ROLLING_NEW_PER_DAY; const d = dayIndex(); if (d >= 14) return 0; if (d >= 11) return 10; return 22; }
+const newPerDay = () => Number.isFinite(S.settings.newPerDay) ? S.settings.newPerDay : DEFAULT_NEW_PER_DAY;
+
+// ---- topics: what you are learning, and why
+// Committed: a skill an open application put on its CV before you had it, with a pack to learn it from.
+// Those are always on. Chosen: a topic you started in the Library. Everything else waits there.
+function committedBy() {   // tier -> [applications that commit you to it]
+  const m = {};
+  for (const a of C?.targets?.applications || []) for (const s of a.skills || []) if (s.tier && C.tiers[s.tier]) (m[s.tier] = m[s.tier] || []).push(a);
+  return m;
+}
+const isCommitted = (tid) => !!committedBy()[tid];
+const isChosen = (tid) => !!S.learning?.[tid];
+const isActive = (tid) => isCommitted(tid) || isChosen(tid);
+const activeTiers = () => C.tierList.filter(t => isActive(t.id));
+const marketTiers = () => new Set((C?.today?.focus || []).map(f => f.tier).filter(t => t && C.tiers[t]));
+// Library sections, in order. A topic shows once, in the first section it belongs to.
+function librarySections() {
+  const by = committedBy(); const market = marketTiers(); const placed = new Set();
+  const take = (pred) => C.tierList.filter(t => !placed.has(t.id) && pred(t)).map(t => (placed.add(t.id), t));
+  return [
+    { id: 'apps', title: 'For your applications', note: 'Skills an application CV lists before you have them. Always on until the hearing is beaten and the desk promotes them.', tiers: take(t => by[t.id]) },
+    { id: 'now', title: 'Learning now', note: 'Topics you started here.', tiers: take(t => isChosen(t.id)) },
+    { id: 'market', title: 'What the market asks', note: 'Skills the last job scan asked for that are not on your CV yet.', tiers: take(t => market.has(t.id)) },
+    { id: 'cv', title: 'Your CV, line by line', note: 'Defend any line an interviewer points at.', tiers: take(t => t.id === 'cv') },
+    { id: 'more', title: 'Everything else', note: 'Start any of these to try it out.', tiers: take(() => true) },
+  ].filter(s => s.tiers.length);
+}
+function startLearning(tid) { if (!S.learning[tid]) { S.learning[tid] = todayStr(); persist('state'); } }
+function stopLearning(tid) { if (S.learning[tid]) { delete S.learning[tid]; persist('state'); } }
 
 function nodeUnlocked(node) {
   const tier = C.tiers[node.tier]; const idx = tier.nodes.indexOf(node.id);
@@ -228,17 +236,20 @@ function tierStable(tid) {
   return { total: cards.length, stable: st, f: cards.length ? st / cards.length : 0 };
 }
 function recentAcc(tid) { const a = S.recent[tid] || []; return a.length ? a.reduce((x, y) => x + y, 0) / a.length : null; }
-function dueItems() { return Object.keys(C.items).filter(isDue); }
+// Reviews, new material and pace only count topics you are learning. A topic you stop keeps its
+// progress and picks up where it was when you start it again.
+const activeItems = () => Object.keys(C.items).filter(id => isActive(C.items[id].tier));
+function dueItems() { return activeItems().filter(isDue); }
 function dueStories() {
   return Object.values(C.stories?.stories || []).filter(s => { const st = ST.items[s.id]; return st && st.situation && (!st.due || st.due <= endOfToday()); });
 }
-function unseenScenarios() { return C.nodes.filter(nodeUnlocked).flatMap(n => n.scenarios).filter(id => !seen(id)); }
+function unseenScenarios() { return C.nodes.filter(n => isActive(n.tier) && nodeUnlocked(n)).flatMap(n => n.scenarios).filter(id => !seen(id)); }
 function nextLockedNode() {
-  for (const t of C.tierList) for (const nid of t.nodes) { const n = C.nodeById[nid]; if (!nodeUnlocked(n)) return n; }
+  for (const t of activeTiers()) for (const nid of t.nodes) { const n = C.nodeById[nid]; if (!nodeUnlocked(n)) return n; }
   return null;
 }
-function allItemsCount() { return Object.keys(C.items).length; }
-function seenCount() { return Object.keys(C.items).filter(seen).length; }
+function allItemsCount() { return activeItems().length; }
+function seenCount() { return activeItems().filter(seen).length; }
 function pace() {
   const total = allItemsCount(), sn = seenCount(), left = daysLeft();
   const dates = Object.keys(S.days).sort().slice(-4, -1);
@@ -255,7 +266,7 @@ function streak() {
 }
 function minimumStatus() {
   const d = today(); const due = dueItems().length;
-  const scenarioPossible = unseenScenarios().length > 0 || Object.keys(C.items).some(id => C.items[id].kind === 'scenario' && isDue(id)) || d.scenario > 0;
+  const scenarioPossible = unseenScenarios().length > 0 || dueItems().some(id => C.items[id].kind === 'scenario') || d.scenario > 0;
   const storyDue = dueStories().length > 0 || d.story > 0;
   return {
     reviews: { done: due === 0 && d.answered > 0, count: due },
@@ -270,7 +281,7 @@ function checkMinimum() {
 }
 function addXp(n) { S.xp += n; renderTop(); }
 
-// ---------------------------------------------------------------- scheduling (SM-2 variant, capped to the interview)
+// ---------------------------------------------------------------- scheduling (SM-2 variant, capped before an interview)
 function schedule(id, grade, ms) {
   const r = rec(id); const now = Date.now(); const t = todayStr();
   const first = r.reps === 0;
@@ -282,7 +293,7 @@ function schedule(id, grade, ms) {
     else r.iv = r.iv * r.ef * 1.3;
     if (C.items[id]?.kind !== 'recall') r.iv = Math.max(r.iv, 2);
     r.ef = clamp(r.ef + (0.1 - (3 - grade) * (0.08 + (3 - grade) * 0.02)), 1.3, 2.8);
-    const cap = clamp(daysLeft() - 1, 1, 7);
+    const cap = rolling() ? ROLLING_MAX_IV : clamp(daysLeft() - 1, 1, SPRINT_MAX_IV);
     r.iv = Math.min(r.iv, cap);
     r.due = now + r.iv * DAY;
     if (grade >= GOOD && !r.days.includes(t)) r.days.push(t);
@@ -335,8 +346,9 @@ function buildQueue(mode, tierPick) {
 function pickNew(n, tierPick) {
   if (n <= 0) return [];
   const out = []; let explains = 0;
-  const pools = C.tierList.filter(t => !tierPick || t.id === tierPick).map(t => ({
-    w: TIER_WEIGHT[t.level], ids: t.nodes.map(id => C.nodeById[id]).filter(nodeUnlocked).flatMap(nd => [...nd.cards, ...nd.explain.slice(0, 1)]).filter(id => !seen(id)),
+  // One topic when one was picked (Learn, Drill); otherwise the docket mixes every topic that is on.
+  const pools = (tierPick ? C.tierList.filter(t => t.id === tierPick) : activeTiers()).map(t => ({
+    w: isCommitted(t.id) ? WEIGHT.committed : WEIGHT.chosen, ids: t.nodes.map(id => C.nodeById[id]).filter(nodeUnlocked).flatMap(nd => [...nd.cards, ...nd.explain.slice(0, 1)]).filter(id => !seen(id)),
   })).filter(p => p.ids.length);
   let guard = 0;
   while (out.length < n && pools.some(p => p.ids.length) && guard++ < 500) {
@@ -350,8 +362,10 @@ function pickNew(n, tierPick) {
   return out;
 }
 function startSession(mode, tierPick) {
+  if (tierPick && C.tiers[tierPick] && !isActive(tierPick)) startLearning(tierPick);   // drilling a topic starts learning it
+  if (!tierPick && !activeTiers().length && !dueStories().length) { toast('Pick a topic to learn first.'); go('library'); return; }
   const queue = buildQueue(mode, tierPick).filter(id => id.startsWith('story:') || C.items[id]);
-  if (!queue.length) { toast(mode === 'daily' ? 'Nothing due. Deep dive for new material.' : 'Everything in reach has been seen. Review what is due.'); return; }
+  if (!queue.length) { toast(mode === 'daily' ? 'Nothing due. Learn more for new material.' : 'Everything unlocked here has been seen. Review what is due.'); return; }
   session = { mode, tier: tierPick || null, queue, idx: 0, started: Date.now(), answered: 0, correct: 0, clean: 0, xp: 0, combo: 0, bestCombo: 0, again: [], done: false, startedAt: Date.now() };
   tele(t => { t.sessions.push({ start: Date.now(), mode, tier: tierPick || null, items: queue.length, completed: false, answered: 0 }); if (tierPick) t.tiersPicked[tierPick] = (t.tiersPicked[tierPick] || 0) + 1; });
   route = { screen: 'session' }; render();
@@ -402,16 +416,23 @@ function runTimer(seconds, onTick, onDone) {
   const tick = () => { const el = Date.now() - start; onTick(el, seconds * 1000 - el); if (el >= seconds * 1000 && onDone) { onDone(); } };
   tick(); activeTimer = setInterval(tick, 500);
 }
-function tierPill(level) { return `<span class="pill t${level}">Tier ${level}</span>`; }
+// Why a topic is on: the pill on cards, lessons and topic pages.
+function topicPill(tid) {
+  const apps = committedBy()[tid];
+  if (apps) return `<span class="pill why-apps" title="${esc(apps.map(a => a.company).join(', '))}">For ${esc(apps[0].company)}${apps.length > 1 ? ` +${apps.length - 1}` : ''}</span>`;
+  if (isChosen(tid)) return '<span class="pill why-chosen">Learning</span>';
+  return '';
+}
+const hearingOf = (tid) => S.bosses[tid] || {};
 
 // ---------------------------------------------------------------- screens
 const TABS = [
-  { id: 'home', label: 'Docket', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v14H4z"/><path d="M8 9h8M8 13h5"/></svg>' },
-  { id: 'tree', label: 'Matters', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="12" cy="18" r="2"/><path d="M7.5 7.5 11 16M16.5 7.5 13 16"/></svg>' },
+  { id: 'home', label: 'Today', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v14H4z"/><path d="M8 9h8M8 13h5"/></svg>' },
+  { id: 'library', label: 'Library', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 4h4v16H5zM10 4h4v16h-4z"/><path d="m15.5 5 3.5-1 3 15.5-3.5 1z"/></svg>' },
   { id: 'stories', label: 'Stories', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a4 4 0 0 1 4 4v5a4 4 0 0 1-8 0V7a4 4 0 0 1 4-4z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>' },
-  { id: 'quests', label: 'Build', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h10"/></svg>' },
   { id: 'stats', label: 'Trends', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19 10 12l4 4 6-8"/></svg>' },
 ];
+const TAB_ALIAS = { tree: 'library', quests: 'home' };   // hashes from before the Library
 
 function renderTop() {
   const n = streak(); const el = $('#top-streak'); el.classList.toggle('hot', n > 0);
@@ -419,7 +440,8 @@ function renderTop() {
 }
 function renderTabs() {
   const due = C ? dueItems().length : 0;
-  $('#tabs').innerHTML = TABS.map(t => `<div class="tab-wrap"><button class="tab${route.screen === t.id ? ' active' : ''}" data-tab="${t.id}" aria-label="${t.label}">${t.icon}<span>${t.label}</span></button>${t.id === 'home' && due ? `<span class="tab-badge num">${due}</span>` : ''}</div>`).join('');
+  const tab = { topic: 'library', lesson: 'library', boss: 'library', storyEdit: 'stories', storyDrill: 'stories', settings: 'home', summary: 'home', session: 'home' }[route.screen] || route.screen;
+  $('#tabs').innerHTML = TABS.map(t => `<div class="tab-wrap"><button class="tab${tab === t.id ? ' active' : ''}" data-tab="${t.id}" aria-label="${t.label}">${t.icon}<span>${t.label}</span></button>${t.id === 'home' && due ? `<span class="tab-badge num">${due}</span>` : ''}</div>`).join('');
   $('#tabs').querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => go(b.dataset.tab)));
 }
 function go(screen, extra = {}) {
@@ -432,48 +454,59 @@ function render() {
   if (!C) return;
   renderTop(); renderTabs();
   const main = $('#main');
-  const fn = { home: renderHome, tree: renderTree, lesson: renderLesson, session: renderSession, summary: renderSummary, boss: renderBoss, stories: renderStories, storyEdit: renderStoryEdit, storyDrill: renderStoryDrill, quests: renderQuests, stats: renderStats, settings: renderSettings }[route.screen] || renderHome;
+  const fn = { home: renderHome, library: renderLibrary, topic: renderTopic, lesson: renderLesson, session: renderSession, summary: renderSummary, boss: renderBoss, stories: renderStories, storyEdit: renderStoryEdit, storyDrill: renderStoryDrill, stats: renderStats, settings: renderSettings }[route.screen] || renderHome;
   main.innerHTML = fn();
   bind(main);
 }
 
 // ---- Home
+// What to do today: the docket, the topics on the go, what an interview needs, and a way into the Library.
+function topicRow(t, { action = true } = {}) {
+  const s = tierStable(t.id); const all = t.nodes.flatMap(n => { const nd = C.nodeById[n]; return [...nd.cards, ...nd.explain, ...nd.scenarios]; });
+  const seenF = all.length ? all.filter(seen).length / all.length : 0; const b = hearingOf(t.id);
+  const ready = !b.beaten && s.f >= BOSS_UNLOCK_STABLE && !(b.lockedUntil > Date.now());
+  const state = b.beaten ? `<span class="chip up">hearing beaten</span>` : ready ? `<span class="chip hot">hearing ready</span>` : seenF === 0 ? `<span class="small muted">not started</span>` : `<span class="small muted num">${pct(seenF)}% seen · ${pct(s.f)}% stable</span>`;
+  return `<div class="topic-row">
+    <button class="topic-open" data-topic="${esc(t.id)}"><div class="ring">${ring(seenF, s.f)}</div><div class="body"><div class="t">${esc(t.name)} ${topicPill(t.id)}</div><div class="d">${state}</div></div></button>
+    ${action ? `<button class="btn small${seenF === 0 ? ' primary' : ''}" data-learn="${esc(t.id)}">${seenF === 0 ? 'Start' : 'Continue'}</button>` : ''}
+  </div>`;
+}
 function renderHome() {
-  const left = daysLeft(); const d = today(); const ms = minimumStatus(); const p = pace(); const sk = streak();
-  const dayN = dayIndex(); const todayQuest = C.quests?.schedule.find(q => q.date === todayStr());
-  const locked = nextLockedNode();
-  const bossReady = C.tierList.map(t => ({ t, s: tierStable(t.id), b: S.bosses[t.id] })).filter(x => x.s.f >= BOSS_UNLOCK_STABLE && !x.b?.beaten && !(x.b?.lockedUntil > Date.now()));
-  const nearBoss = C.tierList.map(t => ({ t, s: tierStable(t.id), b: S.bosses[t.id] })).filter(x => !x.b?.beaten && x.s.f < BOSS_UNLOCK_STABLE).sort((a, b) => b.s.f - a.s.f)[0];
-  const tomorrowDue = Object.keys(C.items).filter(id => { const r = S.cards[id]; return r && r.reps > 0 && r.due > endOfToday() && r.due <= endOfToday() + DAY; }).length;
-  const interviewDay = !rolling() && left === 0;
-  const fewItems = allItemsCount() === 0;
+  const d = today(); const ms = minimumStatus(); const p = pace(); const sk = streak();
+  const locked = nextLockedNode(); const active = activeTiers(); const nt = nextTarget();
+  const bossReady = active.map(t => ({ t, s: tierStable(t.id), b: hearingOf(t.id) })).filter(x => x.s.f >= BOSS_UNLOCK_STABLE && !x.b.beaten && !(x.b.lockedUntil > Date.now()) && (C.bossQ[x.t.id] || []).length);
+  const nearBoss = active.map(t => ({ t, s: tierStable(t.id), b: hearingOf(t.id) })).filter(x => !x.b.beaten && x.s.f < BOSS_UNLOCK_STABLE && x.s.f > 0).sort((a, b) => b.s.f - a.s.f)[0];
+  const tomorrowDue = dueTomorrow();
   const focus = C.today?.focus || [];
   const committed = beforeInterview(); const noPack = new Set(committed.flatMap(a => a.skills.filter(packless).map(s => s.id))).size;
-  const focusLine = focus.length ? `Market wants: ${focus.slice(0, 3).map(f => `${esc(f.name)} ${f.share}%`).join(' · ')}` : 'Run `node gaps.mjs --push` in profile/ to see what the market wants.';
-  const hero = rolling()
-    ? `<div class="eyebrow">Daily practice</div>
-        <div class="days num">${sk}<small>${sk === 1 ? 'day streak' : 'day streak'}</small></div>
-        ${nextTarget() ? `<div class="sub"><b>Interview with ${esc(nextTarget().company)} ${inDays(nextTarget().interview)}</b> (${esc(nextTarget().interview)}). Rolling mode is on in settings, so the plan does not sprint toward it.</div>` : ''}
-        <div class="sub">${focusLine} <button class="btn ghost small" data-go="settings" style="min-height:28px;padding:2px 8px">settings</button></div>`
-    : `<div class="eyebrow">${interviewDay ? 'Interview day' : 'Until the interview'}${nextTarget() ? ` · ${esc(nextTarget().company)}` : ''}</div>
-        <div class="days num">${interviewDay ? 'Today' : left}<small>${interviewDay ? '' : left === 1 ? 'day' : 'days'}</small></div>
-        <div class="sub">${todayQuest ? `Day ${dayN} of 14 · ${esc(todayQuest.title)}` : dayN < 1 ? `Plan starts ${esc(S.settings.startDate)}` : 'Review only. Nothing new today.'} <button class="btn ghost small" data-go="settings" style="min-height:28px;padding:2px 8px">dates</button></div>`;
+  const sprint = !rolling(); const left = daysLeft();
+  const hero = sprint
+    ? `<div class="eyebrow">${left === 0 ? 'Interview day' : 'Until the interview'} · ${esc(nt.company)}</div>
+        <div class="days num">${left === 0 ? 'Today' : left}<small>${left === 0 ? '' : left === 1 ? 'day' : 'days'}</small></div>
+        <div class="sub">${esc(nt.title || '')}${nt.title ? ' · ' : ''}${esc(nt.interview)}. Reviews are planned so every card comes back before then.</div>`
+    : `<div class="eyebrow">Daily practice</div>
+        <div class="days num">${sk}<small>day streak</small></div>
+        <div class="sub">${nt ? `<b>Interview with ${esc(nt.company)} ${inDays(nt.interview)}</b> (${esc(nt.interview)}). Rolling mode is on in settings, so the plan does not sprint toward it.` : 'No interview on the calendar. Learn whatever you like; the desk adds interview dates.'}</div>`;
+  const nothingOn = !active.length;
   return `
   <section class="panel">
     <div class="hero">
-      <div>
-        ${hero}
-      </div>
+      <div>${hero}</div>
       <div class="stack" style="align-items:flex-end">
         <div class="streak-pill ${sk ? 'hot' : ''}"><span aria-hidden="true">🔥</span> <b class="num">${sk}</b>&nbsp;day streak</div>
         <div class="small muted">${dbStatus === 'synced' ? 'Synced across devices' : 'Saved in this browser'}</div>
+        <button class="btn ghost small" data-go="settings" style="min-height:28px;padding:2px 8px">settings</button>
       </div>
     </div>
   </section>
 
-  ${fewItems ? `<section class="panel empty">Content packs are still loading. If this persists, the packs failed to publish.</section>` : ''}
+  ${!C.tierList.length ? `<section class="panel empty">No topics loaded. content/packs.json did not load; reload once you are online.</section>` : ''}
 
-  <section class="panel">
+  ${nothingOn ? `<section class="panel">
+    <h2>What do you want to learn?</h2>
+    <p class="small muted" style="margin:6px 0 12px">Pick a topic in the Library and start. Each one teaches a short primer, then cards, scenarios and out-loud questions, and ends in a hearing.</p>
+    <button class="btn primary big block" data-go="library">Open the Library</button>
+  </section>` : `<section class="panel">
     <div class="panel-head"><h2>Today's docket</h2><span class="small muted">${d.min ? 'Cleared' : 'Not yet cleared'}</span></div>
     <div class="docket">
       <div class="docket-item ${ms.reviews.done ? 'done' : ''}"><span class="check">${ms.reviews.done ? '✓' : ''}</span><span class="label">Clear due reviews</span><span class="count num">${ms.reviews.count} due</span></div>
@@ -483,46 +516,45 @@ function renderHome() {
     </div>
     <div class="row" style="margin-top:14px">
       <button class="btn primary big" data-start="daily" style="flex:1">${d.min ? 'Keep going' : 'Start the docket'}</button>
-      <button class="btn big" data-start="deep">Deep dive</button>
     </div>
-    ${d.answered ? `<div class="hint" style="margin-top:8px">Today: ${d.answered} answered, ${d.answered ? pct(d.correct / d.answered) : 0}% right, ${d.cleanHits} clean hits, ${fmtMs(d.ms)} on task.</div>` : ''}
-  </section>
+    ${d.answered ? `<div class="hint" style="margin-top:8px">Today: ${d.answered} answered, ${pct(d.correct / d.answered)}% right, ${d.cleanHits} clean hits, ${fmtMs(d.ms)} on task.</div>` : ''}
+  </section>`}
 
-  ${bossReady.length ? `<section class="panel"><div class="boss-card"><div><div class="eyebrow">Hearing unlocked</div><h3>${esc(bossReady[0].t.name)}</h3><div class="small muted">3 questions, 3 minutes each. Fail and it locks for 24 hours.</div></div><button class="btn primary" data-boss="${bossReady[0].t.id}">Enter the hearing</button></div></section>` : ''}
+  ${bossReady.length ? `<section class="panel"><div class="boss-card"><div><div class="eyebrow">Hearing unlocked</div><h3>${esc(bossReady[0].t.name)}</h3><div class="small muted">${hearingLine(bossReady[0].t.id)}</div></div><button class="btn primary" data-boss="${bossReady[0].t.id}">Enter the hearing</button></div></section>` : ''}
 
-  ${(C.targets?.applications || []).some(a => a.skills.length) ? `<section class="panel">
+  ${active.length ? `<section class="panel">
+    <div class="panel-head"><h2>On the go</h2><span class="small muted num">${active.length} ${active.length === 1 ? 'topic' : 'topics'}</span></div>
+    <div class="stack">${active.map(t => topicRow(t)).join('')}</div>
+    <div class="row" style="margin-top:12px"><button class="btn block" data-go="library">Learn something new</button></div>
+  </section>` : ''}
+
+  ${committed.length ? `<section class="panel">
     <div class="panel-head"><h2>Before the interview</h2><span class="small muted num">${C.targets.applications.length} open</span></div>
-    <p class="small muted" style="margin-bottom:10px">Skills you put on an application CV before having them. Each is a tier to beat before that interview. From profile/applications.yml.</p>
-    ${noPack ? `<p class="small" style="margin-bottom:10px"><b class="num">${noPack}</b> committed ${noPack === 1 ? 'skill has' : 'skills have'} no pack yet, listed first. Nothing to drill until one is written.</p>` : ''}
-    <div class="stack">${committed.map(a => `<div class="docket-item" style="flex-wrap:wrap;gap:6px"><span class="label" style="flex:1 1 100%"><b>${esc(a.company)}</b> <span class="small muted">· ${esc(a.title)}${a.interview ? ` · interview ${esc(a.interview)}${daysTo(a.interview) >= 0 ? `, <b class="num">${inDays(a.interview)}</b>` : ''}` : ' · no date yet'}</span></span>${a.skills.map(s => { const t = s.tier && C.tiers[s.tier]; const beaten = t && S.bosses[t.id]?.beaten; return t ? `<button class="btn small${beaten ? '' : ' primary'}" data-start="deep" data-tier="${esc(t.id)}" style="min-height:30px">${esc(s.name)}${beaten ? ' ✓' : ''}</button>` : `<span class="chip">${esc(s.name)} · no pack yet</span>`; }).join('')}</div>`).join('')}</div>
+    <p class="small muted" style="margin-bottom:10px">Skills you put on an application CV before having them. Beat each hearing before that interview; the desk then lets you promote the skill.</p>
+    ${noPack ? `<p class="small" style="margin-bottom:10px"><b class="num">${noPack}</b> committed ${noPack === 1 ? 'skill has' : 'skills have'} no pack yet, listed first. Nothing to learn from until one is written.</p>` : ''}
+    <div class="stack">${committed.map(a => `<div class="docket-item" style="flex-wrap:wrap;gap:6px"><span class="label" style="flex:1 1 100%"><b>${esc(a.company)}</b> <span class="small muted">· ${esc(a.title)}${a.interview ? ` · interview ${esc(a.interview)}${daysTo(a.interview) >= 0 ? `, <b class="num">${inDays(a.interview)}</b>` : ''}` : ' · no date yet'}</span></span>${a.skills.map(s => { const t = s.tier && C.tiers[s.tier]; const beaten = t && hearingOf(t.id).beaten; return t ? `<button class="btn small${beaten ? '' : ' primary'}" data-topic="${esc(t.id)}" style="min-height:30px">${esc(s.name)}${beaten ? ' ✓' : ''}</button>` : `<span class="chip">${esc(s.name)} · no pack yet</span>`; }).join('')}</div>`).join('')}</div>
   </section>` : ''}
 
   ${focus.length ? `<section class="panel">
     <div class="panel-head"><h2>What the market wants</h2><span class="small muted num">${C.today.postings} postings · ${esc(C.today.date)}</span></div>
-    <p class="small muted" style="margin-bottom:10px">Skills the last scan asked for that are not on your CV yet, by share of postings. From profile/out/backlog.md.</p>
-    <div class="stack">${focus.map(f => { const t = f.tier && C.tiers[f.tier]; return `<div class="docket-item"><span class="count num" style="min-width:3.2em">${f.share}%</span><span class="label">${esc(f.name)} <span class="small muted">· ${f.state}${t ? ` · ${esc(t.name)}` : ''}</span></span>${t ? `<button class="btn small" data-start="deep" data-tier="${esc(f.tier)}" style="min-height:30px">Drill</button>` : `<span class="small muted">no pack yet</span>`}</div>`; }).join('')}</div>
-    ${focus.some(f => !(f.tier && C.tiers[f.tier])) ? `<p class="hint" style="margin-top:10px">A skill without a pack: in profile/ run <code>node learn.mjs &lt;id&gt;</code>, then write the pack with /learn.</p>` : ''}
+    <p class="small muted" style="margin-bottom:10px">Skills the last scan asked for that are not on your CV yet, by share of postings.</p>
+    <div class="stack">${focus.map(f => { const t = f.tier && C.tiers[f.tier]; return `<div class="docket-item"><span class="count num" style="min-width:3.2em">${f.share}%</span><span class="label">${esc(f.name)} <span class="small muted">· ${esc(f.state)}</span></span>${t ? `<button class="btn small" data-topic="${esc(f.tier)}" style="min-height:30px">${isActive(t.id) ? 'Open' : 'Learn'}</button>` : `<span class="small muted">no pack yet</span>`}</div>`; }).join('')}</div>
   </section>` : ''}
 
-  <section class="panel">
-    <div class="panel-head"><h2>Accuracy, last ${RECENT_WINDOW}</h2><span class="small muted">headshot ratio</span></div>
-    <div class="meters">
-      ${C.tierList.map(t => { const a = recentAcc(t.id); const s = tierStable(t.id); return `<div class="meter"><div class="val">${a == null ? '—' : pct(a) + '%'}</div><div class="name" title="${esc(t.name)}">${esc(t.name)}</div><div class="bar"><i style="width:${pct(s.f)}%;background:var(--tier${t.level})"></i></div><div class="hint num">${s.stable}/${s.total} stable</div></div>`; }).join('')}
-    </div>
-  </section>
-
-  <section class="panel">
+  ${active.length ? `<section class="panel">
     <div class="panel-head"><h2>Pace</h2><span class="small muted num">${p.seen}/${p.total} seen</span></div>
     <div class="progress" style="height:8px"><i style="width:${p.total ? pct(p.seen / p.total) : 0}%"></i></div>
     <p class="small muted" style="margin-top:10px">
-      ${rolling() ? `Rolling practice: <b class="num">${newPerDay()}</b> new items a day clears the unseen material in <b class="num">${Math.max(1, Math.ceil((p.total - p.seen) / Math.max(1, newPerDay())))}</b> days.` : p.left > 0 ? `To see everything before the interview you need <b class="num">${p.needPerDay}</b> new items a day.` : 'The interview is here. Review only.'}
-      ${p.projected != null && p.left > 0 && !rolling() ? ` At your recent pace (<span class="num">${Math.round(p.recentNew)}</span>/day) you will have seen <b class="num">${pct(p.projected / p.total)}%</b> of the material by then.` : ''}
+      ${p.total === p.seen ? 'Everything in your topics has been seen. Reviews keep it fresh; start another topic for more.'
+        : sprint ? (p.left > 0 ? `To see everything in your topics before the interview: <b class="num">${p.needPerDay}</b> new items a day (you set <span class="num">${newPerDay()}</span>).` : 'The interview is today. Review only.')
+        : `<b class="num">${newPerDay()}</b> new items a day sees the rest in <b class="num">${Math.max(1, Math.ceil((p.total - p.seen) / Math.max(1, newPerDay())))}</b> days.`}
+      ${p.projected != null && p.left > 0 && sprint && p.total > p.seen ? ` At your recent pace (<span class="num">${Math.round(p.recentNew)}</span>/day) you will have seen <b class="num">${pct(p.projected / p.total)}%</b> by then.` : ''}
     </p>
-  </section>
+  </section>` : ''}
 
   ${locked || nearBoss || tomorrowDue ? `<section class="tease">
     <div class="eyebrow">Next up</div>
-    ${locked ? `<div class="q">${esc(locked.tease)}</div><div class="small muted" style="margin-top:4px">${esc(locked.title)} unlocks after ${esc(C.nodeById[C.tiers[locked.tier].nodes[C.tiers[locked.tier].nodes.indexOf(locked.id) - 1]].title)}.</div>` : ''}
+    ${locked ? `<div class="q">${esc(locked.tease)}</div><div class="small muted" style="margin-top:4px">${esc(C.tiers[locked.tier].name)}: ${esc(locked.title)} unlocks after ${esc(prevNode(locked).title)}.</div>` : ''}
     <div class="row small muted" style="margin-top:10px;gap:16px">
       ${tomorrowDue ? `<span><b class="num">${tomorrowDue}</b> reviews come due tomorrow</span>` : ''}
       ${nearBoss ? `<span><b class="num">${Math.max(0, Math.ceil(nearBoss.s.total * BOSS_UNLOCK_STABLE) - nearBoss.s.stable)}</b> stable cards from the ${esc(nearBoss.t.name)} hearing</span>` : ''}
@@ -530,41 +562,70 @@ function renderHome() {
   </section>` : ''}
   `;
 }
+const prevNode = (n) => { const ids = C.tiers[n.tier].nodes; return C.nodeById[ids[ids.indexOf(n.id) - 1]]; };
+const dueTomorrow = () => activeItems().filter(id => { const r = S.cards[id]; return r && r.reps > 0 && r.due > endOfToday() && r.due <= endOfToday() + DAY; }).length;
+function hearingLine(tid) {
+  const qs = C.bossQ[tid] || []; const n = Math.min(3, qs.length);
+  return `${n} question${n === 1 ? '' : 's'}, out loud against a timer. Pass at ${pct(BOSS_PASS)}%; a fail locks it for 24 hours.`;
+}
 
-// ---- Tree
-function renderTree() {
+// ---- Library
+// Every topic the game can teach, grouped by why you might want it. Start one and you are learning it.
+function renderLibrary() {
+  const sections = librarySections();
+  const missing = [...new Map((C.targets?.applications || []).flatMap(a => a.skills).filter(packless).map(s => [s.id, s])).values()];
+  const marketMissing = (C.today?.focus || []).filter(f => !(f.tier && C.tiers[f.tier]) && !missing.some(m => m.id === f.id));
   return `
   <section class="panel">
-    <div class="panel-head"><h2>Matters</h2><span class="small muted">Study in tier order. Open any unlocked node to read its lesson.</span></div>
-    <div class="row small muted" style="gap:14px"><span><i class="dot" style="background:var(--accent)"></i> seen</span><span><i class="dot ok"></i> stable (right on two days)</span></div>
+    <div class="panel-head"><h2>Library</h2><span class="small muted num">${C.tierList.length} topics · ${activeTiers().length} on</span></div>
+    <p class="small muted">Open a topic to see what it covers, or press Start to learn it now. New material in the daily docket comes from the topics that are on.</p>
   </section>
-  ${C.tierList.map(t => {
-    const s = tierStable(t.id); const b = S.bosses[t.id] || {}; const lockedOut = b.lockedUntil > Date.now();
-    const canBoss = s.f >= BOSS_UNLOCK_STABLE && !lockedOut && !b.beaten && (C.bossQ[t.id] || []).length >= 1;
-    return `<section class="tier" data-level="${t.level}">
-      <div class="tier-head"><div><div class="eyebrow">Tier ${t.level}</div><h2>${esc(t.name)}</h2></div><div class="row" style="gap:8px"><button class="btn small" data-start="deep" data-tier="${t.id}" style="min-height:34px">Deep dive</button></div></div>
-      <div class="small muted" style="margin-bottom:10px">${esc(t.tease)}</div>
-      <div class="nodes">
-        ${t.nodes.map(nid => { const n = C.nodeById[nid]; const u = nodeUnlocked(n); const p = nodeProgress(n);
-          return `<button class="node${u ? '' : ' locked'}" data-node="${n.id}" ${u ? '' : 'aria-disabled="true"'}>
-            <div class="ring">${ring(p.seenF, p.stableF)}</div>
-            <div class="body"><div class="t">${u ? esc(n.title) : esc(n.tease)}</div>
-            ${u ? `<div class="d num">${p.seen}/${p.total} seen · ${p.stable} stable${S.lessons[n.id] ? ' · lesson read' : ''}</div>` : `<div class="lock">🔒 ${esc(n.title)}</div>`}</div>
-          </button>`; }).join('')}
-      </div>
-      <div class="boss-card${b.beaten ? ' beaten' : ''}${lockedOut ? ' locked-out' : ''}" style="margin-top:10px">
-        <div><div class="eyebrow">Hearing</div><div class="small">${b.beaten ? `Beaten on ${esc(b.beatenAt)} with ${pct(b.attempts[b.attempts.length - 1].score)}%` : lockedOut ? `Locked until ${new Date(b.lockedUntil).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : `Unlocks at ${pct(BOSS_UNLOCK_STABLE)}% stable · now <span class="num">${pct(s.f)}%</span>`}</div></div>
-        <button class="btn ${canBoss ? 'primary' : ''}" data-boss="${t.id}" ${canBoss ? '' : 'disabled'}>${b.beaten ? 'Beaten' : 'Enter'}</button>
-      </div>
-    </section>`; }).join('')}
-  ${renderFinalBossCard()}`;
+  ${sections.map(s => `<section class="panel">
+    <div class="panel-head"><h2>${esc(s.title)}</h2><span class="small muted num">${s.tiers.length}</span></div>
+    <p class="small muted" style="margin-bottom:10px">${esc(s.note)}</p>
+    <div class="stack">${s.tiers.map(t => topicRow(t)).join('')}</div>
+  </section>`).join('')}
+  ${missing.length || marketMissing.length ? `<section class="panel">
+    <div class="panel-head"><h2>Not here yet</h2></div>
+    <p class="small muted" style="margin-bottom:10px">Skills your applications or the market ask for that have no pack. A pack is written once, with <code>/learn &lt;skill&gt;</code> in Claude Code, and shows up here after the next deploy.</p>
+    <div class="row" style="gap:6px">${missing.map(s => `<span class="chip">${esc(s.name)} · committed</span>`).join('')}${marketMissing.slice(0, 8).map(f => `<span class="chip">${esc(f.name)} · ${f.share}% of postings</span>`).join('')}</div>
+  </section>` : ''}`;
 }
-function renderFinalBossCard() {
-  if (!C.finalQ) return '';
-  const allBeaten = C.tierList.every(t => S.bosses[t.id]?.beaten);
-  const unlocked = dayIndex() >= FINAL_BOSS_DAY || allBeaten;
-  const f = S.final;
-  return `<section class="panel"><div class="boss-card${f.beaten ? ' beaten' : ''}"><div><div class="eyebrow">Final hearing</div><h3>${esc(C.finalQ.prompt)}</h3><div class="small muted">${fmtMs(C.finalQ.seconds * 1000)} timed. ${unlocked ? 'Unlocked.' : `Unlocks on day ${FINAL_BOSS_DAY} or when every hearing is beaten.`}</div></div><button class="btn ${unlocked && !f.beaten ? 'primary' : ''}" data-boss="final" ${unlocked ? '' : 'disabled'}>${f.beaten ? 'Beaten' : 'Enter'}</button></div></section>`;
+
+// ---- Topic: its nodes, its hearing, and whether it is on
+function renderTopic() {
+  const t = C.tiers[route.tier]; if (!t) return renderLibrary();
+  const s = tierStable(t.id); const b = hearingOf(t.id); const lockedOut = b.lockedUntil > Date.now();
+  const canBoss = s.f >= BOSS_UNLOCK_STABLE && !lockedOut && !b.beaten && (C.bossQ[t.id] || []).length >= 1;
+  const apps = committedBy()[t.id]; const started = t.nodes.some(n => nodeProgress(C.nodeById[n]).seen > 0);
+  const counts = t.nodes.reduce((a, n) => { const nd = C.nodeById[n]; a.c += nd.cards.length; a.s += nd.scenarios.length; a.e += nd.explain.length; return a; }, { c: 0, s: 0, e: 0 });
+  return `
+  <section class="panel">
+    <div class="row" style="justify-content:space-between"><button class="btn ghost" data-go="library">← Library</button>${topicPill(t.id)}</div>
+    <h1 style="margin-top:12px">${esc(t.name)}</h1>
+    <p class="muted" style="margin-top:4px">${esc(t.tease)}</p>
+    <div class="small muted num" style="margin-top:6px">${t.nodes.length} lessons · ${counts.c} cards · ${counts.s} scenarios · ${counts.e} out-loud questions · ${(C.bossQ[t.id] || []).length ? 'a hearing' : 'no hearing yet'}</div>
+    <div class="row" style="margin-top:14px">
+      <button class="btn primary big" data-learn="${esc(t.id)}" style="flex:1">${started ? 'Continue' : 'Start learning'}</button>
+      ${apps ? '' : isChosen(t.id) ? `<button class="btn" data-unlearn="${esc(t.id)}">Stop learning</button>` : ''}
+    </div>
+    <p class="hint" style="margin-top:8px">${apps ? `On because ${esc(apps.map(a => a.company).join(', '))} ${apps.length === 1 ? 'commits' : 'commit'} you to it.` : isChosen(t.id) ? `On since ${esc(S.learning[t.id])}. Stopping keeps your progress and takes it out of the docket.` : 'Starting puts it in the daily docket. You can stop any time and keep your progress.'}</p>
+  </section>
+  <section class="tier">
+    <div class="nodes">
+      ${t.nodes.map(nid => { const n = C.nodeById[nid]; const u = nodeUnlocked(n); const p = nodeProgress(n);
+        return `<button class="node${u ? '' : ' locked'}" data-node="${n.id}" ${u ? '' : 'aria-disabled="true"'}>
+          <div class="ring">${ring(p.seenF, p.stableF)}</div>
+          <div class="body"><div class="t">${u ? esc(n.title) : esc(n.tease)}</div>
+          ${u ? `<div class="d num">${p.seen}/${p.total} seen · ${p.stable} stable${S.lessons[n.id] ? ' · lesson read' : ''}</div>` : `<div class="lock">🔒 ${esc(n.title)}</div>`}</div>
+        </button>`; }).join('')}
+    </div>
+    <div class="row small muted" style="gap:14px;margin-top:10px"><span><i class="dot" style="background:var(--accent)"></i> seen</span><span><i class="dot ok"></i> stable (right on two days)</span></div>
+    <div class="boss-card${b.beaten ? ' beaten' : ''}${lockedOut ? ' locked-out' : ''}" style="margin-top:12px">
+      <div><div class="eyebrow">Hearing</div><div class="small">${b.beaten ? `Beaten on ${esc(b.beatenAt)} with ${pct(b.attempts[b.attempts.length - 1].score)}%${apps ? '. The desk can now promote the skill.' : ''}` : lockedOut ? `Locked until ${new Date(b.lockedUntil).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : `Unlocks at ${pct(BOSS_UNLOCK_STABLE)}% stable · now <span class="num">${pct(s.f)}%</span>`}</div></div>
+      <button class="btn ${canBoss ? 'primary' : ''}" data-boss="${t.id}" ${canBoss ? '' : 'disabled'}>${b.beaten ? 'Beaten' : 'Enter'}</button>
+    </div>
+  </section>`;
 }
 
 // ---- Lesson
@@ -579,16 +640,15 @@ function primerBlock(n) {
 }
 function markPrimer(id) { if (!S.primers[id]) { S.primers[id] = todayStr(); persist('state'); } }
 function renderLesson() {
-  const n = C.nodeById[route.node]; if (!n) return renderTree();
-  const p = nodeProgress(n); const L = n.lesson;
+  const n = C.nodeById[route.node]; if (!n) return renderLibrary();
+  const p = nodeProgress(n); const L = n.lesson; const tier = C.tiers[n.tier];
   markPrimer(n.id);
   if (!S.lessons[n.id]) { S.lessons[n.id] = todayStr(); S.xp += XP.lesson; persist('state'); tele(t => t.lessonsRead.push(n.id)); }
-  const tier = C.tiers[n.tier]; const idx = tier.nodes.indexOf(n.id); const next = tier.nodes[idx + 1] ? C.nodeById[tier.nodes[idx + 1]] : null;
+  const idx = tier.nodes.indexOf(n.id); const next = tier.nodes[idx + 1] ? C.nodeById[tier.nodes[idx + 1]] : null;
   return `
   <section class="panel">
-    <div class="row" style="justify-content:space-between"><button class="btn ghost" data-go="tree">← Matters</button>${tierPill(n.level)}</div>
-    <div class="eyebrow" style="margin-top:12px">${esc(tier.name)}</div>
-    <h1>${esc(n.title)}</h1>
+    <div class="row" style="justify-content:space-between"><button class="btn ghost" data-topic="${esc(n.tier)}">← ${esc(tier.name)}</button>${topicPill(n.tier)}</div>
+        <h1>${esc(n.title)}</h1>
     <div class="small muted num" style="margin-top:4px">${p.seen}/${p.total} seen · ${p.stable} stable · ${n.cards.length} recall, ${n.scenarios.length} scenarios, ${n.explain.length} explain prompts</div>
     <hr>
     ${primerBlock(n)}
@@ -621,14 +681,14 @@ function renderSession() {
   const it = C.items[id];
   const node = C.nodeById[it.node]; const first = !seen(id);
   if (first && node.primer && !S.primers[node.id]) return head + `<section class="card">
-    <div class="kind"><span class="eyebrow">New matter · ${esc(node.title)}</span>${tierPill(it.level)}</div>
+    <div class="kind"><span class="eyebrow">New · ${esc(C.tiers[it.tier].name)} · ${esc(node.title)}</span>${topicPill(it.tier)}</div>
     ${primerBlock(node)}
     <div class="row" style="justify-content:space-between;margin-top:14px"><button class="btn ghost small" data-lesson="${node.id}" style="min-height:32px">Read the full lesson</button><button class="btn primary" data-primer-ok="${node.id}">Got it → first card</button></div>
   </section>`;
   const kindLabel = { recall: first ? 'New card' : 'Review', explain: 'Explain out loud', scenario: 'Scenario' }[it.kind];
   let body = '';
   if (it.kind === 'recall') {
-    if (it.type === 'mc') body = `<div class="prompt">${inline(it.prompt)}</div><div class="opts">${it.options.map((o, i) => `<button class="opt" data-mc="${i}"><span class="key">${'ABCDE'[i]}</span><span class="txt">${inline(o)}</span></button>`).join('')}</div>`;
+    if (it.type === 'mc') body = `<div class="prompt">${inline(it.prompt)}</div><div class="opts">${mcOrder(it).map((o, k) => `<button class="opt" data-mc="${o.i}"><span class="key">${'ABCDE'[k]}</span><span class="txt">${inline(o.text)}</span></button>`).join('')}</div>`;
     if (it.type === 'tf') body = `<div class="prompt">${inline(it.prompt)}</div><div class="opts"><button class="opt" data-tf="true"><span class="key">T</span><span class="txt">True</span></button><button class="opt" data-tf="false"><span class="key">F</span><span class="txt">False</span></button></div>`;
     if (it.type === 'cloze') body = `<div class="prompt">${inline(it.prompt).replace('___', '<span class="gap">&nbsp;</span>')}</div><div class="row" style="margin-top:16px"><button class="btn primary block" data-reveal="1">Reveal</button></div>`;
   } else if (it.kind === 'scenario') {
@@ -642,11 +702,15 @@ function renderSession() {
       <div class="row" style="margin-top:12px"><button class="btn block" data-reveal="1" id="done-speaking">Done speaking → show the model answer</button></div>`;
   }
   return head + `<section class="card" data-item="${id}">
-    <div class="kind"><span class="eyebrow">${kindLabel} · ${esc(node.title)}</span>${tierPill(it.level)}</div>
+    <div class="kind"><span class="eyebrow">${kindLabel} · ${esc(C.tiers[it.tier].name)} · ${esc(node.title)}</span>${topicPill(it.tier)}</div>
     ${body}
     <div id="feedback"></div>
     <div class="row" style="justify-content:space-between;margin-top:14px"><button class="btn ghost small" data-skip="${id}" style="min-height:32px">Skip for now</button><button class="btn ghost small" data-lesson="${node.id}" style="min-height:32px">Read the lesson</button></div>
   </section>`;
+}
+function mcOrder(it) {
+  if (!it._mc) it._mc = shuffle(it.options.map((text, i) => ({ text, i })));
+  return it._mc;
 }
 function shuffleStable(it) {
   if (!it._order) it._order = shuffle(it.options.map((o, i) => ({ ...o, _i: i })));
@@ -677,9 +741,9 @@ function renderSummary() {
   const s = lastSession; if (!s) return renderHome();
   const acc = s.answered ? pct(s.correct / s.answered) : 0; const dur = fmtMs((s.ended || Date.now()) - s.started);
   const locked = nextLockedNode(); const d = today(); const ms = minimumStatus();
-  const tomorrowDue = Object.keys(C.items).filter(id => { const r = S.cards[id]; return r && r.reps > 0 && r.due > endOfToday() && r.due <= endOfToday() + DAY; }).length;
+  const tomorrowDue = dueTomorrow();
   const nextScenario = unseenScenarios()[0] ? C.items[unseenScenarios()[0]] : null;
-  const bossNear = C.tierList.map(t => ({ t, s: tierStable(t.id), b: S.bosses[t.id] })).filter(x => !x.b?.beaten).sort((a, b) => b.s.f - a.s.f)[0];
+  const bossNear = activeTiers().map(t => ({ t, s: tierStable(t.id), b: hearingOf(t.id) })).filter(x => !x.b.beaten).sort((a, b) => b.s.f - a.s.f)[0];
   return `
   <section class="panel">
     <div class="eyebrow">Session over · ${dur}</div>
@@ -691,11 +755,11 @@ function renderSummary() {
       <div class="kpi"><div class="v num">+${s.xp}</div><div class="k">XP</div></div>
     </div>
     <p class="small muted" style="margin-top:12px">${d.min ? `Docket cleared. Streak ${streak()}.` : ms.reviews.count ? `${ms.reviews.count} reviews still due today.` : !ms.scenario.done && ms.scenario.needed ? 'One scenario left to clear the docket.' : !ms.story.done && ms.story.needed ? 'One story drill left to clear the docket.' : 'Almost there.'}</p>
-    <div class="row" style="margin-top:14px"><button class="btn primary" data-start="${d.min ? 'deep' : 'daily'}">${d.min ? 'One more run' : 'Finish the docket'}</button><button class="btn" data-go="home">Back to the docket</button></div>
+    <div class="row" style="margin-top:14px"><button class="btn primary" data-start="${d.min ? 'deep' : 'daily'}">${d.min ? 'One more run' : 'Finish the docket'}</button><button class="btn" data-go="home">Back to today</button>${s.tier ? `<button class="btn" data-topic="${esc(s.tier)}">${esc(C.tiers[s.tier]?.name || '')}</button>` : ''}</div>
   </section>
   <section class="tease">
     <div class="eyebrow">Tomorrow</div>
-    ${locked ? `<div class="q">${esc(locked.tease)}</div><div class="small muted" style="margin-top:4px">${esc(locked.title)} is the next locked node.</div><div class="lesson blur small" style="margin-top:8px;max-height:60px;overflow:hidden">${paras(locked.lesson.body.slice(0, 260))}</div>` : ''}
+    ${locked ? `<div class="q">${esc(locked.tease)}</div><div class="small muted" style="margin-top:4px">${esc(C.tiers[locked.tier].name)}: ${esc(locked.title)} is the next locked lesson.</div><div class="lesson blur small" style="margin-top:8px;max-height:60px;overflow:hidden">${paras(locked.lesson.body.slice(0, 260))}</div>` : ''}
     <div class="stack small muted" style="margin-top:10px">
       ${tomorrowDue ? `<span><b class="num">${tomorrowDue}</b> reviews come due tomorrow.</span>` : ''}
       ${nextScenario ? `<span>Next scenario: “${esc(nextScenario.situation.split(/(?<=\.)\s/)[0])}”</span>` : ''}
@@ -707,25 +771,21 @@ function renderSummary() {
 // ---- Boss
 let boss = null;
 function startBoss(tid) {
-  if (tid === 'final') {
-    if (!C.finalQ) { toast('The final hearing has no question loaded.'); return; }
-    boss = { tier: 'final', qs: [C.finalQ], idx: 0, ticks: [], phase: 'intro' };
-  } else {
-    const pool = shuffle([...(C.bossQ[tid] || [])]);
-    if (!pool.length) { toast('No hearing questions loaded for this tier.'); return; }
-    boss = { tier: tid, qs: pool.slice(0, 3), idx: 0, ticks: [], phase: 'intro' };
-  }
+  const pool = shuffle([...(C.bossQ[tid] || [])]);
+  if (!pool.length) { toast('No hearing questions loaded for this topic.'); return; }
+  boss = { tier: tid, qs: pool.slice(0, 3), idx: 0, ticks: [], phase: 'intro' };
   route = { screen: 'boss' }; render();
 }
 function renderBoss() {
-  if (!boss) return renderTree();
-  const name = boss.tier === 'final' ? 'Final hearing' : C.tiers[boss.tier].name + ' hearing';
-  if (boss.phase === 'intro') return `<section class="panel"><div class="eyebrow">Hearing</div><h1>${esc(name)}</h1><p class="muted" style="margin-top:8px">${boss.qs.length} question${boss.qs.length > 1 ? 's' : ''}, ${fmtMs(boss.qs[0].seconds * 1000)} each. Answer out loud as in the interview, then score yourself honestly against the rubric. Pass at ${pct(BOSS_PASS)}%. A fail locks this hearing for 24 hours.</p><div class="row" style="margin-top:16px"><button class="btn primary big" data-boss-begin="1">Begin</button><button class="btn" data-go="tree">Not yet</button></div></section>`;
+  if (!boss) return renderLibrary();
+  const name = C.tiers[boss.tier].name + ' hearing';
+  const totalS = boss.qs.reduce((a, q) => a + q.seconds, 0);
+  if (boss.phase === 'intro') return `<section class="panel"><div class="eyebrow">Hearing</div><h1>${esc(name)}</h1><p class="muted" style="margin-top:8px">${boss.qs.length} question${boss.qs.length > 1 ? 's' : ''}, about ${Math.round(totalS / 60)} minutes in all. Answer out loud as in the interview, then score yourself honestly against the rubric. Pass at ${pct(BOSS_PASS)}%. A fail locks this hearing for 24 hours.</p><div class="row" style="margin-top:16px"><button class="btn primary big" data-boss-begin="1">Begin</button><button class="btn" data-topic="${esc(boss.tier)}">Not yet</button></div></section>`;
   if (boss.phase === 'result') {
     const total = boss.ticks.reduce((a, t) => a + t.total, 0), hit = boss.ticks.reduce((a, t) => a + t.hit, 0); const score = total ? hit / total : 0; const pass = score >= BOSS_PASS;
-    return `<section class="panel"><div class="eyebrow">${esc(name)}</div><div class="summary-big" style="color:${pass ? 'var(--good)' : 'var(--bad)'}">${pct(score)}%</div><h2 style="margin-top:8px">${pass ? 'Passed. Badge earned.' : 'Not this time.'}</h2><p class="muted" style="margin-top:6px">${pass ? `+${boss.tier === 'final' ? XP.finalBoss : XP.boss} XP.` : 'Locked for 24 hours. Drill the rubric points you missed and come back.'}</p>
+    return `<section class="panel"><div class="eyebrow">${esc(name)}</div><div class="summary-big" style="color:${pass ? 'var(--good)' : 'var(--bad)'}">${pct(score)}%</div><h2 style="margin-top:8px">${pass ? 'Passed. Badge earned.' : 'Not this time.'}</h2><p class="muted" style="margin-top:6px">${pass ? `+${XP.boss} XP.${committedBy()[boss.tier] ? ' The desk can now promote this skill to the CV.' : ''}` : 'Locked for 24 hours. Drill the rubric points you missed and come back.'}</p>
       <div class="stack" style="margin-top:12px">${boss.ticks.map((t, i) => `<div class="small"><b>Q${i + 1}</b> ${esc(boss.qs[i].prompt)} <span class="num muted">${t.hit}/${t.total}</span>${t.missed.length ? `<div class="hint">Missed: ${t.missed.map(esc).join(' · ')}</div>` : ''}</div>`).join('')}</div>
-      <div class="row" style="margin-top:14px"><button class="btn primary" data-go="tree">Back to matters</button></div></section>`;
+      <div class="row" style="margin-top:14px"><button class="btn primary" data-topic="${esc(boss.tier)}">Back to ${esc(C.tiers[boss.tier].name)}</button></div></section>`;
   }
   const q = boss.qs[boss.idx];
   return `<section class="card">
@@ -752,8 +812,7 @@ function bossNext() {
   boss.idx++;
   if (boss.idx >= boss.qs.length) {
     const total = boss.ticks.reduce((a, t) => a + t.total, 0), h = boss.ticks.reduce((a, t) => a + t.hit, 0); const score = total ? h / total : 0; const pass = score >= BOSS_PASS;
-    if (boss.tier === 'final') { S.final.attempts.push({ date: todayStr(), score, pass }); if (pass) { S.final.beaten = true; S.xp += XP.finalBoss; } }
-    else { const b = S.bosses[boss.tier] = S.bosses[boss.tier] || { attempts: [] }; b.attempts.push({ date: todayStr(), score, pass }); if (pass) { b.beaten = true; b.beatenAt = todayStr(); S.xp += XP.boss; } else b.lockedUntil = Date.now() + BOSS_LOCKOUT_MS; }
+    { const b = S.bosses[boss.tier] = S.bosses[boss.tier] || { attempts: [] }; b.attempts.push({ date: todayStr(), score, pass }); if (pass) { b.beaten = true; b.beatenAt = todayStr(); S.xp += XP.boss; } else b.lockedUntil = Date.now() + BOSS_LOCKOUT_MS; }
     persist('state'); boss.phase = 'result';
   }
   render(); window.scrollTo({ top: 0 });
@@ -827,37 +886,9 @@ function storyRate(id, grade) {
   else { toast(`Story drilled. +${XP.story} XP. Next in ${iv} day${iv > 1 ? 's' : ''}.`); go('stories'); }
 }
 
-// ---- Quests
-function renderQuests() {
-  const Q = C.quests; if (!Q) return '<section class="panel empty">No schedule loaded.</section>';
-  const t = todayStr();
-  const earned = Object.keys(S.quests).length;
-  return `
-  <section class="panel">
-    <div class="panel-head"><h2>Two-week build</h2><span class="small muted num">${earned} done</span></div>
-    <p class="small muted">Day 1 is ${esc(Q.startDate)}. Tick a day when its work is done; the portfolio steps below are worth the most.</p>
-  </section>
-  <section class="panel"><div class="stack">
-    ${Q.schedule.map(q => { const done = !!S.quests['day' + q.day]; const cls = q.date === t ? 'today' : q.date < t ? 'past' : '';
-      return `<label class="quest ${cls}${done ? ' done' : ''}"><input type="checkbox" data-quest="day${q.day}" ${done ? 'checked' : ''}><div class="qt"><div class="qd">Day ${q.day} · ${esc(q.date)}${q.date === t ? ' · today' : ''}</div><div>${esc(q.title)}</div></div><span class="xp">+${q.xp}</span></label>`; }).join('')}
-  </div></section>
-  <section class="panel">
-    <div class="panel-head"><h2>${esc(Q.portfolio.title)}</h2><span class="small muted num">${Q.portfolio.steps.filter(s => S.quests[s.id]).length}/${Q.portfolio.steps.length}</span></div>
-    <p class="small muted" style="margin-bottom:12px">${esc(Q.portfolio.what)}</p>
-    <div class="stack">${Q.portfolio.steps.map(s => { const done = !!S.quests[s.id]; return `<label class="quest${done ? ' done' : ''}"><input type="checkbox" data-quest="${s.id}" ${done ? 'checked' : ''}><div class="qt">${esc(s.title)}</div><span class="xp">+${s.xp}</span></label>`; }).join('')}</div>
-    <p class="hint" style="margin-top:10px">${esc(Q.portfolio.cut)}</p>
-  </section>
-  <section class="panel"><div class="eyebrow">Questions for them</div><ul class="small" style="margin:8px 0 0;padding-left:18px">${Q.questionsForThem.map(q => `<li>${esc(q)}</li>`).join('')}</ul></section>`;
-}
-function toggleQuest(id, on) {
-  const Q = C.quests; const sched = Q.schedule.find(q => 'day' + q.day === id); const step = Q.portfolio.steps.find(s => s.id === id);
-  const xp = sched ? sched.xp : step ? step.xp : 0;
-  if (on && !S.quests[id]) { S.quests[id] = todayStr(); S.xp += xp; toast(`+${xp} XP`); }
-  else if (!on && S.quests[id]) { delete S.quests[id]; S.xp = Math.max(0, S.xp - xp); }
-  persist('state'); renderTop();
-}
-
 // ---- Stats
+// Topics you have answered anything in, or have on.
+const playedTiers = () => C.tierList.filter(t => isActive(t.id) || (S.recent[t.id] || []).length);
 function renderStats() {
   const dates = []; const d = new Date(); for (let i = 13; i >= 0; i--) { const x = new Date(d); x.setDate(d.getDate() - i); dates.push(todayStr(x)); }
   const totalMs = Object.values(S.days).reduce((a, x) => a + (x.ms || 0), 0);
@@ -876,13 +907,13 @@ function renderStats() {
     </div>
   </section>
   <section class="panel">
-    <div class="eyebrow" style="margin-bottom:10px">Daily accuracy by tier</div>
-    <div class="stack">${C.tierList.map(t => { const a = recentAcc(t.id); return `<div class="stat-row"><div class="small" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.name)}</div><canvas class="spark" data-spark="${t.id}" width="400" height="56"></canvas><div class="num small" style="text-align:right">${a == null ? '—' : pct(a) + '%'}</div></div>`; }).join('')}</div>
+    <div class="eyebrow" style="margin-bottom:10px">Daily accuracy by topic</div>
+    <div class="stack">${playedTiers().map(t => { const a = recentAcc(t.id); return `<div class="stat-row"><div class="small" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.name)}</div><canvas class="spark" data-spark="${t.id}" width="400" height="56"></canvas><div class="num small" style="text-align:right">${a == null ? '—' : pct(a) + '%'}</div></div>`; }).join('')}</div>
     <p class="hint" style="margin-top:8px">Each point is one day's accuracy in that tier. The endpoint is today.</p>
   </section>
   <section class="panel">
     <div class="eyebrow" style="margin-bottom:10px">Speed on correct recall</div>
-    <div class="stack">${C.tierList.map(t => { const rt = S.rt[t.id] || []; const med = rt.length ? [...rt].sort((a, b) => a - b)[Math.floor(rt.length / 2)] : null; return `<div class="stat-row"><div class="small" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.name)}</div><canvas class="spark" data-spark-rt="${t.id}" width="400" height="56"></canvas><div class="num small" style="text-align:right">${med == null ? '—' : (med / 1000).toFixed(1) + 's'}</div></div>`; }).join('')}</div>
+    <div class="stack">${playedTiers().map(t => { const rt = S.rt[t.id] || []; const med = rt.length ? [...rt].sort((a, b) => a - b)[Math.floor(rt.length / 2)] : null; return `<div class="stat-row"><div class="small" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.name)}</div><canvas class="spark" data-spark-rt="${t.id}" width="400" height="56"></canvas><div class="num small" style="text-align:right">${med == null ? '—' : (med / 1000).toFixed(1) + 's'}</div></div>`; }).join('')}</div>
     <p class="hint" style="margin-top:8px">Last 20 correct answers per tier. Under ${CLEAN_HIT_MS / 1000}s is a clean hit.</p>
   </section>
   <section class="panel">
@@ -917,16 +948,13 @@ function spark(cv, pts, min, max, color, gridColor, invert) {
 
 // ---- Settings
 function renderSettings() {
-  const mode = S.settings.mode || (rolling() ? 'rolling' : 'sprint');
-  return `<section class="panel"><button class="btn ghost" data-go="home">← Docket</button><h2 style="margin-top:12px">Mode</h2>
-    <div class="grid-2" style="margin-top:12px"><div><label for="set-mode">Practice mode</label><select id="set-mode"><option value="auto" ${!S.settings.mode ? 'selected' : ''}>Auto (sprint until the interview date, then rolling)</option><option value="sprint" ${S.settings.mode === 'sprint' ? 'selected' : ''}>Sprint to a date</option><option value="rolling" ${S.settings.mode === 'rolling' ? 'selected' : ''}>Rolling daily practice</option></select></div><div><label for="set-new">New items per day (rolling)</label><input type="number" id="set-new" min="0" max="60" value="${esc(S.settings.newPerDay || ROLLING_NEW_PER_DAY)}"></div></div>
-    <p class="hint" style="margin-top:8px">Currently: <b>${mode}</b>. Rolling mode plans reviews over ${ROLLING_HORIZON_DAYS} days and shows what the market wants on the docket instead of a countdown.</p>
-    <h2 style="margin-top:18px">Dates</h2>
-    <div class="grid-2" style="margin-top:12px"><div><label for="set-int">Interview date</label><input type="date" id="set-int" value="${esc(S.settings.interviewDate)}"></div><div><label for="set-start">Day 1 of the plan</label><input type="date" id="set-start" value="${esc(S.settings.startDate)}"></div></div>
-    <p class="hint" style="margin-top:8px">In sprint mode review intervals are capped so every card resurfaces before the interview date. The schedule on the Build tab keeps its own dates.</p>
+  const nt = nextTarget();
+  return `<section class="panel"><button class="btn ghost" data-go="home">← Today</button><h2 style="margin-top:12px">Pace</h2>
+    <div class="grid-2" style="margin-top:12px"><div><label for="set-mode">Mode</label><select id="set-mode"><option value="auto" ${!S.settings.mode ? 'selected' : ''}>Auto: sprint toward the next interview, else rolling</option><option value="rolling" ${S.settings.mode === 'rolling' ? 'selected' : ''}>Always rolling</option></select></div><div><label for="set-new">New items per day</label><input type="number" id="set-new" min="0" max="60" value="${esc(newPerDay())}"></div></div>
+    <p class="hint" style="margin-top:8px">Now: <b>${rolling() ? 'rolling' : 'sprint'}</b>. ${nt ? `Next interview: ${esc(nt.company)}, ${esc(nt.interview)}.` : 'No interview date on any open application.'} Interview dates come from the desk. Sprinting caps review intervals so every card comes back before the interview; rolling lets them grow to ${ROLLING_MAX_IV} days.</p>
     <div class="row" style="margin-top:14px"><button class="btn primary" data-save-settings="1">Save</button><button class="btn" data-export="1">Export progress</button></div>
-    <p class="hint" style="margin-top:8px">Export writes a JSON file with every card, hearing and XP. <code>profile/promote.mjs --progress &lt;file&gt;</code> reads it to check a hearing was beaten before a skill moves to the CV.</p>
-    <hr><div class="small muted">Storage: ${dbStatus === 'synced' ? 'synced to the page database and this browser' : 'this browser only'}. XP ${S.xp}. ${Object.keys(S.cards).length} cards touched.</div></section>`;
+    <p class="hint" style="margin-top:8px">The desk reads beaten hearings from this game directly. Export writes the same record, plus every card, to a JSON file.</p>
+    <hr><div class="small muted">Storage: ${dbStatus === 'synced' ? 'synced to the server and this browser' : 'this browser only'}. XP ${S.xp}. ${Object.keys(S.cards).length} cards touched. ${activeTiers().length} topics on.</div></section>`;
 }
 
 // ---------------------------------------------------------------- recording
@@ -945,7 +973,10 @@ async function startRecording(area) {
 function bind(root) {
   root.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => go(b.dataset.go)));
   root.querySelectorAll('[data-start]').forEach(b => b.addEventListener('click', () => startSession(b.dataset.start, b.dataset.tier)));
-  root.querySelectorAll('[data-node]').forEach(b => b.addEventListener('click', () => { const n = C.nodeById[b.dataset.node]; if (nodeUnlocked(n)) go('lesson', { node: n.id }); else toast(`Locked. Finish ${C.nodeById[C.tiers[n.tier].nodes[C.tiers[n.tier].nodes.indexOf(n.id) - 1]].title} first.`); }));
+  root.querySelectorAll('[data-node]').forEach(b => b.addEventListener('click', () => { const n = C.nodeById[b.dataset.node]; if (nodeUnlocked(n)) go('lesson', { node: n.id }); else toast(`Locked. Finish ${prevNode(n).title} first.`); }));
+  root.querySelectorAll('[data-topic]').forEach(b => b.addEventListener('click', () => go('topic', { tier: b.dataset.topic })));
+  root.querySelectorAll('[data-learn]').forEach(b => b.addEventListener('click', () => startSession('deep', b.dataset.learn)));
+  root.querySelectorAll('[data-unlearn]').forEach(b => b.addEventListener('click', () => { stopLearning(b.dataset.unlearn); toast('Stopped. Your progress stays.'); render(); }));
   root.querySelectorAll('[data-drill]').forEach(b => b.addEventListener('click', () => startNodeDrill(b.dataset.drill)));
   root.querySelectorAll('[data-primer-ok]').forEach(b => b.addEventListener('click', () => { markPrimer(b.dataset.primerOk); render(); window.scrollTo({ top: 0 }); }));
   root.querySelectorAll('[data-lesson]').forEach(b => b.addEventListener('click', () => { if (session) { sessionTele({ end: Date.now(), completed: false, answered: session.answered, quitAt: session.idx, toLesson: true }); session = null; } go('lesson', { node: b.dataset.lesson }); }));
@@ -963,9 +994,7 @@ function bind(root) {
     persist('stories'); toast('Saved.'); go('stories');
   }));
   root.querySelectorAll('[data-story-reveal]').forEach(b => b.addEventListener('click', () => storyReveal(b.dataset.storyReveal)));
-  root.querySelectorAll('[data-quest]').forEach(b => b.addEventListener('change', () => { toggleQuest(b.dataset.quest, b.checked); b.closest('.quest').classList.toggle('done', b.checked); }));
   root.querySelectorAll('[data-save-settings]').forEach(b => b.addEventListener('click', () => {
-    S.settings.interviewDate = $('#set-int').value || S.settings.interviewDate; S.settings.startDate = $('#set-start').value || S.settings.startDate;
     const m = $('#set-mode')?.value; S.settings.mode = m === 'auto' ? undefined : m;
     const n = parseInt($('#set-new')?.value, 10); S.settings.newPerDay = Number.isFinite(n) && n >= 0 ? n : undefined;
     persist('state'); toast('Settings saved.'); go('home');
@@ -1033,13 +1062,15 @@ function bindDelegated(main) {
 }
 
 // ---------------------------------------------------------------- boot
+function tabFromHash() { const h = (location.hash || '').replace('#', ''); const x = TAB_ALIAS[h] || h; return TABS.some(t => t.id === x) ? x : null; }
 async function boot(hot) {
   loadLocal();
   if (T.date !== todayStr()) T = defaultTele(todayStr());
   T.opens++; teleHour(); persist('tele');
   await loadContent();
-  const h = (location.hash || '').replace('#', ''); if (TABS.some(t => t.id === h)) route = { screen: h };
-  if (hot?.route && !hot.session) route = hot.route;
+  normalize();
+  const h = tabFromHash(); if (h) route = { screen: h };
+  if (hot?.route && !hot.session) route = TAB_ALIAS[hot.route.screen] ? { screen: TAB_ALIAS[hot.route.screen] } : hot.route;
   bindDelegated($('#main'));
   render();
   connectDb();
@@ -1047,7 +1078,7 @@ async function boot(hot) {
     if (document.hidden) { T.timeOnPage += Date.now() - pageShownAt; if (session && !session.done) sessionTele({ hiddenAt: session.idx }); persist('tele'); }
     else { pageShownAt = Date.now(); teleHour(); if (T.date !== todayStr()) { T = defaultTele(todayStr()); T.opens++; persist('tele'); render(); } }
   });
-  window.addEventListener('hashchange', () => { const x = (location.hash || '').replace('#', ''); if (TABS.some(t => t.id === x) && x !== route.screen) go(x); });
+  window.addEventListener('hashchange', () => { const x = tabFromHash(); if (x && x !== route.screen) go(x); });
   if (window.claude?.hot?.snapshot) window.claude.hot.snapshot(() => ({ route: TABS.some(t => t.id === route.screen) ? route : { screen: 'home' } }));
 }
 const start = (data) => boot(data || {});

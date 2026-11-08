@@ -211,7 +211,7 @@ const packChip = (s) => `<span class="chip ${esc(s.state)}">${esc(nm(s.name))}<i
 function lesson(id, has, brief) {
   const cloud = S.mode === 'cloud';
   if (has) return `<span class="lesson ok">${I('check')}In brian-brennt</span>`;
-  if (S.pendingPacks.includes(id)) return `<span class="lesson todo">Pack to write</span>${brief || cloud ? '' : `<button class="btn small" data-act="register" data-id="${esc(id)}" title="Validates content/gap-${esc(id)}.json and adds it to the game">Register pack</button>`}`;
+  if (S.pendingPacks.includes(id)) return `<span class="lesson todo">Pack to write</span>${brief || cloud ? '' : `<button class="btn small" data-act="register" data-id="${esc(id)}" title="Validates content/packs/${esc(id)}.json and adds it to the game">Register pack</button>`}`;
   return cloud ? '<span class="lesson">No lesson yet</span>' : `<button class="btn small" data-act="learn" data-id="${esc(id)}">Start a lesson</button>`;
 }
 
@@ -971,7 +971,7 @@ function viewLearning() {
     ${hearingNote()}
   </section>
   ${S.pendingPacks.length ? `<section class="card"><div class="card-head"><h2>Packs waiting to be written</h2><span class="aside">in Int-Prep/brian-brennt/content</span></div>
-    <ul class="rows">${S.pendingPacks.map((id) => `<li><span class="grow clip"><span class="title">${esc(skillName(id))}</span> <code class="faint">gap-${esc(id)}.json</code></span><button class="cmd" data-act="copy" data-copy="/learn ${esc(id)}" title="Copy the command"><code>/learn ${esc(id)}</code>${I('copy')}</button>${cloud ? '' : `<button class="btn small" data-act="register" data-id="${esc(id)}" title="Validates content/gap-${esc(id)}.json and adds it to the game">Register</button>`}</li>`).join('')}</ul></section>` : ''}
+    <ul class="rows">${S.pendingPacks.map((id) => `<li><span class="grow clip"><span class="title">${esc(skillName(id))}</span> <code class="faint">packs/${esc(id)}.json</code></span><button class="cmd" data-act="copy" data-copy="/learn ${esc(id)}" title="Copy the command"><code>/learn ${esc(id)}</code>${I('copy')}</button>${cloud ? '' : `<button class="btn small" data-act="register" data-id="${esc(id)}" title="Validates content/packs/${esc(id)}.json and adds it to the game">Register</button>`}</li>`).join('')}</ul></section>` : ''}
   <section class="card"><div class="card-head"><h2>What the market wants</h2><span class="aside">${S.gapsGeneratedAt ? `gap analysis ${ago(S.gapsGeneratedAt)}` : ''}</span></div>
     ${S.backlog.length ? `<ul class="rows market">${S.backlog.map((b) => `<li><span class="clip"><span class="title">${esc(nm(b.name))}</span></span><span class="st">${statusPill(b.state)}</span><span class="track ${esc(b.state)}"><i style="width:${Math.round((b.postings / most) * 100)}%"></i></span><span class="count num" title="${plural(b.postings, 'posting')}">${b.postings}</span><span class="ex clip">${b.examples.map((e, i, all) => `<a href="${href(e.url)}" target="_blank" rel="noopener noreferrer" title="${esc(e.title)}, ${esc(e.company)}">${esc(all.some((o, n) => n !== i && o.company === e.company) ? e.title : e.company)}</a>`).join(', ')}</span><span class="act">${lesson(b.id, !!b.hasPack)}</span></li>`).join('')}</ul>` : '<div class="empty">Scan the boards first.</div>'}
   </section>

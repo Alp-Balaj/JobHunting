@@ -4,7 +4,7 @@
     "Situation set in under 20 seconds, with scale (users, data, team)",
     "Named the decision you made and at least one alternative you rejected",
     "Result stated with a concrete number (time, money, users, incidents, latency)",
-    "Tied back to this role: agents, AWS, security or client work",
+    "Tied back to the role you are interviewing for",
     "Finished inside 2 minutes without rambling"
   ],
   "stories": [

@@ -176,9 +176,15 @@ main {
 .tab-badge { position: absolute; top: 6px; left: calc(50% + 6px); background: var(--accent); color: var(--accent-ink); font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 999px; font-family: var(--font-mono); }
 
 /* Tree */
-.tier { border-left: 3px solid var(--tier1); padding-left: 14px; }
-.tier[data-level="2"] { border-color: var(--tier2); }
-.tier[data-level="3"] { border-color: var(--tier3); }
+.tier { margin-top: 4px; }
+/* Library and Today: one row per topic */
+.topic-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; background: var(--bg-2); border: 1px solid var(--line); }
+.topic-open { flex: 1; min-width: 0; display: flex; gap: 10px; align-items: center; background: none; border: 0; padding: 0; color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.topic-open .ring { flex: none; width: 36px; height: 36px; }
+.topic-open .body { min-width: 0; }
+.topic-open .t { font-weight: 600; font-size: 14px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.topic-open .d { font-size: 12px; margin-top: 2px; }
+.topic-row:hover { border-color: var(--fg-3); }
 .tier-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
 .nodes { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
 .node { text-align: left; background: var(--bg-2); border: 1px solid var(--line); border-radius: 8px; padding: 12px; cursor: pointer; display: flex; gap: 10px; align-items: flex-start; min-width: 0; }
@@ -264,14 +270,6 @@ label { font-size: 13px; color: var(--fg-2); display: block; margin-bottom: 4px;
 .dot.ok { background: var(--good); } .dot.mid { background: var(--warn); } .dot.low { background: var(--bad); }
 
 /* Quests */
-.quest { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 8px; background: var(--bg-2); border: 1px solid var(--line); }
-.quest.today { border-color: var(--accent); }
-.quest.past:not(.done) { opacity: .7; }
-.quest input { margin-top: 4px; accent-color: var(--accent); width: 18px; height: 18px; flex: none; }
-.quest .qt { flex: 1; min-width: 0; }
-.quest .qd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-3); }
-.quest .xp { font-family: var(--font-mono); font-size: 12px; color: var(--accent-2); white-space: nowrap; }
-.quest.done .qt { color: var(--fg-2); text-decoration: line-through; }
 
 /* Stats */
 canvas.spark { width: 100%; height: 56px; display: block; }
@@ -292,9 +290,8 @@ canvas.spark { width: 100%; height: 56px; display: block; }
 hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 .hint { font-size: 12px; color: var(--fg-3); }
 .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--fg-2); font-family: var(--font-mono); white-space: nowrap; }
-.pill.t1 { border-color: var(--tier1); color: var(--tier1); }
-.pill.t2 { border-color: var(--tier2); color: var(--tier2); }
-.pill.t3 { border-color: var(--tier3); color: var(--tier3); }
+.pill.why-apps { border-color: var(--tier1); color: var(--tier1); }
+.pill.why-chosen { border-color: var(--tier3); color: var(--tier3); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
 

@@ -2,7 +2,6 @@
   "tier": {
     "id": "agentic",
     "name": "Agentic AI",
-    "level": 1,
     "tease": "Why the agent demo that wowed the partners would forward a client's folder to a stranger."
   },
   "nodes": [

@@ -2,7 +2,6 @@
   "tier": {
     "id": "aws",
     "name": "AWS and Terraform",
-    "level": 1,
     "tease": "Nine managed services, one law-firm pipeline. Which default setting leaks a privileged file?"
   },
   "nodes": [

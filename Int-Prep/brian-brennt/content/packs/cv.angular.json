@@ -2,7 +2,6 @@
   "tier": {
     "id": "cv",
     "name": "Your CV, line by line",
-    "level": 2,
     "tease": "You wrote 'Kafka' on your CV. The interviewer asks how consumer groups rebalance. Go."
   },
   "nodes": [

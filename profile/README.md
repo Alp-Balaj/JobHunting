@@ -136,10 +136,10 @@ Row numbers (`#`) are the same as in `jobscan/data/jobs.md`.
 
 1. `node tailor.mjs 12 --slug acme` — the posting names Kubernetes, which is `not-yet`.
    The CV lists it anyway; the skill flips to `learning`; a skeleton
-   `brian-brennt/content/gap-kubernetes.json` appears with a brief (which postings
+   `brian-brennt/content/packs/kubernetes.json` appears with a brief (which postings
    wanted it, in what words); the application is in `applications.yml`.
 2. Write the pack (`/learn kubernetes`), then `node learn.mjs kubernetes --register`.
-   The tier is in the game, under "Before the interview · Acme".
+   The topic is in the game's Library under "For your applications", and on Today under "Before the interview · Acme".
 3. Read the headline and Summary against the posting once; reword them if you like. With `--fit`
    the PDF is already built and one page; otherwise `./build.sh acme` in `cv/` builds it and reports
    lines over a page (cut a bullet from a `\keepbullets` list, then a project slot, then a block) and

@@ -2,7 +2,6 @@
   "tier": {
     "id": "agentic",
     "name": "Agentic AI",
-    "level": 1,
     "tease": "The RAG demo that wowed the partners would have shown an associate a walled-off matter on day one."
   },
   "nodes": [
@@ -1381,9 +1380,9 @@
   "boss": {
     "questions": [
       {
-        "id": "agentic.boss.1",
+        "id": "agentic.boss.4",
         "prompt": "Design a system that lets lawyers ask questions over 2 million documents across hundreds of matters. Walk me through ingestion, indexing, retrieval, security, answer generation and how you would know it works.",
-        "seconds": 2700,
+        "seconds": 600,
         "modelOutline": "Start with constraints: per-matter confidentiality, ethical walls, citations that must be verifiable, EU data residency, and a budget. Ingestion: S3 landing, event-driven workers (Step Functions or Kafka consumers) that parse and OCR, dedupe by hash, extract metadata (matter, custodian, date, privilege) into sidecars, idempotent on doc id. Chunking: structure-aware, Article/Section boundaries with heading breadcrumbs and parent/child, email threads by message. Index: OpenSearch or Elasticsearch, hybrid BM25 plus kNN with quantized vectors, partitioned per matter or client, RRF fusion. Security: entitlements resolved server-side and applied as a pre-filter in every query, deny by default. Reranker over the top 50, keep eight. Generation with chunk ids, citations verified against retrieved ids, abstain when nothing grounds. Audit log of user, filter, chunk ids, tokens, model. Guardrails: grounding check, PII masking, approval gates for any action. Evaluation: golden set per matter type, recall@k and faithfulness in CI, cost per answer tracked in traces. Close with the rollout: pilot one matter, measure, expand.",
         "rubric": [
           "Ingestion pipeline: parse/OCR, dedupe, metadata extraction, idempotent and event-driven",
@@ -1397,7 +1396,7 @@
         ]
       },
       {
-        "id": "agentic.boss.2",
+        "id": "agentic.boss.5",
         "prompt": "How do you know the agent's answers are good?",
         "seconds": 240,
         "modelOutline": "Define 'good' as three measurable things: the right evidence was retrieved, the answer is faithful to that evidence and actually answers the question, and the system abstains when it should. Build a golden set with domain experts: 100-200 questions with labelled relevant chunks and reference answers, stratified by type including unanswerable. Measure retrieval with recall@k and nDCG, deterministic and free; measure generation with RAGAS-style faithfulness (supported claims over total), response relevancy, context recall. Use an LLM judge from a different family with pointwise rubrics, swapped orderings for comparisons, and calibrate it against lawyer grades before trusting it. Run the set in CI on every prompt, model or index change and gate deploys on regressions. In production, sample traces for judged faithfulness, track thumbs-down and corrected answers, feed them back into the set, and watch cost and latency per answer alongside quality.",

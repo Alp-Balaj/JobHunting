@@ -281,7 +281,7 @@ if (!flag('--no-commit')) {
   const dstTargets = (await pushTargets(pipeline)).join(', ');
   if (committed.length) {
     console.log(`\ncommitted to learn before the interview: ${committedNames.join(', ')}`);
-    for (const k of skeletons) console.log(`  ${k.created ? 'skeleton written' : 'skeleton exists '}  brian-brennt/content/gap-${k.id}.json  → write it with /learn ${k.id}, then: node learn.mjs ${k.id} --register`);
+    for (const k of skeletons) console.log(`  ${k.created ? 'skeleton written' : 'skeleton exists '}  brian-brennt/content/packs/${k.id}.json  → write it with /learn ${k.id}, then: node learn.mjs ${k.id} --register`);
     const ready = committed.filter((s) => hasPack(pipeline, s));
     if (ready.length) console.log(`  already in the game: ${ready.map((s) => s.name).join(', ')}`);
   }

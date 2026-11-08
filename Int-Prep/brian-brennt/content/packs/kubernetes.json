@@ -2,7 +2,6 @@
   "tier": {
     "id": "kubernetes",
     "name": "Kubernetes",
-    "level": 1,
     "tease": "Every pod says Running, the dashboard is green, and every request fails. Where do you look?"
   },
   "nodes": [

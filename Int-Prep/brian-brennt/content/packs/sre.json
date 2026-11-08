@@ -2,7 +2,6 @@
   "tier": {
     "id": "sre",
     "name": "SRE practices",
-    "level": 1,
     "tease": "Your pager goes at 03:12. Dashboards are green, customers are not. What do you do first?"
   },
   "nodes": [

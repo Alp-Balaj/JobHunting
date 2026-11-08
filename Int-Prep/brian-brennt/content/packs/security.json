@@ -2,7 +2,6 @@
   "tier": {
     "id": "security",
     "name": "Security, audit and governance",
-    "level": 2,
     "tease": "The RAG demo wowed the room. On day one it hands a paralegal the partners' M&A memo. Why?"
   },
   "nodes": [

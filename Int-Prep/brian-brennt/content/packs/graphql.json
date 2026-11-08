@@ -28,7 +28,6 @@
   "tier": {
     "id": "graphql",
     "name": "GraphQL",
-    "level": 1,
     "tease": "TODO <= 100 chars, a cliffhanger"
   },
   "nodes": [],

@@ -2,7 +2,6 @@
   "tier": {
     "id": "react-python",
     "name": "React and Python",
-    "level": 2,
     "tease": "Angular to React, C# to Python: which habits transfer, and which one freezes the whole server?"
   },
   "nodes": [

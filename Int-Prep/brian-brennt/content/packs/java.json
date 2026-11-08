@@ -2,7 +2,6 @@
   "tier": {
     "id": "java",
     "name": "Java",
-    "level": 1,
     "tease": "Your C# instincts compile. Then Java erases your generics and ignores your @Transactional."
   },
   "nodes": [

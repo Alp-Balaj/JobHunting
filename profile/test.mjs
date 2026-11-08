@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { fetchHearings, hearingVerdict } from './lib/brennt.mjs';
-import { teaches, tierLabel, readManifest, contentDir } from './lib/packs.mjs';
+import { teaches, tierLabel, readManifest, contentDir, packPath, packRel } from './lib/packs.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { compare, allowed, hashes, subset, deletable, unbundle, statePaths } from './lib/state.mjs';
@@ -186,7 +186,7 @@ test('cv: wanted skills stay off the shared CV; no shared row is over the cap', 
 });
 
 test('a tier id is not a pack: reports say "no pack" until packs.json registers one', () => {
-  const m = { tiers: ['aws', 'kubernetes'], packs: ['content/gap-kubernetes.json'] };
+  const m = { tiers: ['aws', 'kubernetes'], packs: ['content/packs/kubernetes.json'] };
   assert.equal(tierLabel(m, { id: 'kubernetes', tier: 'kubernetes' }), 'kubernetes');
   assert.equal(tierLabel(m, { id: 'go', tier: 'go' }), 'no pack', 'tailor set the tier; nobody wrote the pack');
   assert.equal(tierLabel(m, { id: 'terraform', tier: 'aws' }), 'aws', 'an original tier teaches it');
@@ -196,17 +196,31 @@ test('a tier id is not a pack: reports say "no pack" until packs.json registers 
   assert.equal(teaches(m, { id: 'kubernetes' }), true, 'a registered gap pack teaches its skill before skills.yml has the tier');
 });
 
-test('every pack in packs.json exists and validates; every listed tier has a pack', () => {
+test('every pack in packs.json exists, lives in content/packs/ and validates; every listed tier has a pack; ids are unique across packs', () => {
   const pipeline = loadPipeline(); const m = readManifest(pipeline); const dir = path.dirname(contentDir(pipeline));
-  const tiers = new Set();
+  const tiers = new Set(); const owner = new Map(); const dupes = [];
   for (const rel of m.packs) {
+    assert.match(rel, /^content\/packs\/[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)?\.json$/, `${rel}: packs are content/packs/<tier>[.<part>].json`);
     const f = path.join(dir, rel);
     assert.ok(existsSync(f), `${rel} is in packs.json but missing`);
     const v = spawnSync(process.execPath, [path.join(contentDir(pipeline), 'validate.js'), f], { encoding: 'utf8' });
     assert.equal(v.status, 0, `${rel}: ${v.stdout}${v.stderr}`);
-    tiers.add(JSON.parse(readFileSync(f, 'utf8')).tier.id);
+    const pack = JSON.parse(readFileSync(f, 'utf8'));
+    assert.ok(path.basename(rel).startsWith(pack.tier.id + '.'), `${rel}: the file name starts with its tier id (${pack.tier.id})`);
+    tiers.add(pack.tier.id);
+    // The game keys cards and progress by id across all packs, so one id in two packs would collide.
+    const ids = [...pack.nodes.flatMap((n) => [n.id, ...[...(n.cards || []), ...(n.explain || []), ...(n.scenarios || [])].map((x) => x.id)]), ...(pack.boss?.questions || []).map((q) => q.id)];
+    for (const id of ids) { if (owner.has(id) && owner.get(id) !== rel) dupes.push(`${id} in ${owner.get(id)} and ${rel}`); owner.set(id, rel); }
   }
   assert.deepEqual(m.tiers.filter((t) => !tiers.has(t)), []);
+  assert.deepEqual(dupes, []);
+});
+
+test('a skill\'s pack is content/packs/<id>.json; a skeleton stays out of packs.json until registered', () => {
+  assert.equal(packRel({ id: 'graphql' }), 'content/packs/graphql.json');
+  const pipeline = loadPipeline();
+  assert.equal(packPath(pipeline, { id: 'graphql' }), path.join(contentDir(pipeline), 'packs', 'graphql.json'));
+  assert.ok(!readManifest(pipeline).packs.includes(packRel({ id: 'graphql' })), 'graphql is still a skeleton');
 });
 
 test('helpers: tex escaping, url key, slug', () => {

@@ -151,7 +151,8 @@ function state() {
   });
 
   const manifest = readManifest(pipeline);
-  const pendingPacks = existsSync(path.join(P.intprep, 'content')) ? readdirSync(path.join(P.intprep, 'content')).filter((f) => /^gap-.*\.json$/.test(f) && !manifest.packs.includes(`content/${f}`)).map((f) => f.slice(4, -5)) : [];
+  const packsDir = path.join(P.intprep, 'content', 'packs');
+  const pendingPacks = existsSync(packsDir) ? readdirSync(packsDir).filter((f) => /^[a-z0-9][a-z0-9-]*\.json$/.test(f) && !manifest.packs.includes(`content/packs/${f}`)).map((f) => f.slice(0, -5)) : [];
 
   const applications = apps.map((a) => ({
     ...a,

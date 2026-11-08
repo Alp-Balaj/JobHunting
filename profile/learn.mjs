@@ -16,7 +16,7 @@ const args = process.argv.slice(2);
 const id = args.find((a) => !a.startsWith('--'));
 const flag = (n) => args.includes(n);
 const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
-if (!id) { console.error('usage: node learn.mjs <skill-id> [--register] [--level 1|2|3] [--force]'); process.exit(2); }
+if (!id) { console.error('usage: node learn.mjs <skill-id> [--register] [--force]'); process.exit(2); }
 
 const pipeline = loadPipeline();
 const skill = loadSkills().find((s) => s.id === id);
@@ -26,13 +26,13 @@ if (flag('--register')) {
   const r = registerPack(pipeline, skill);
   process.stdout.write(r.output);
   if (!r.ok) { console.error('\npack does not validate; not registering.'); process.exit(1); }
-  console.log(`registered gap-${skill.id}.json as tier ${r.tier}; skills.yml: ${skill.id} → ${r.state}`);
+  console.log(`registered packs/${skill.id}.json as tier ${r.tier}; skills.yml: ${skill.id} → ${r.state}`);
   console.log('Open brian-brennt (or `npm start` in Int-Prep): the tier is in the tree.');
   process.exit(0);
 }
 
 if (hasPack(pipeline, skill) && !flag('--force')) { console.log(`${skill.id} is already taught (tier ${skill.tier}). Nothing to do; --force writes a new skeleton anyway.`); process.exit(0); }
-const { file, brief, created } = writeSkeleton(pipeline, skill, { level: opt('--level'), force: flag('--force') });
+const { file, brief, created } = writeSkeleton(pipeline, skill, { force: flag('--force') });
 console.log(`${created ? 'wrote' : 'exists'} ${file}`);
 console.log(`\nbrief: ${skill.name} (${skill.state}) — wanted by ${brief.postings}${brief.of ? ` of ${brief.of}` : ''} postings${brief.phrases.length ? `, phrased as: ${brief.phrases.join(', ')}` : ''}`);
 for (const e of brief.examples) console.log(`  #${e.idx} ${e.title} — ${e.company}\n      ${e.url}`);

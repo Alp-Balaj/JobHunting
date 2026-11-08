@@ -1,13 +1,12 @@
 # Brian Brennt content schema
 
-One JSON file per content pack. Several packs may share a `tier.id`; the game merges their nodes and boss questions.
+One JSON file per content pack, in `content/packs/`: `<tier>.json`, or `<tier>.<part>.json` when one topic spans several files (the game merges packs that share a `tier.id`). A pack reaches the game when `content/packs.json` lists it; `profile/learn.mjs --register` does that for a skill's pack.
 
 ```jsonc
 {
   "tier": {
-    "id": "agentic",              // a slug. Original tiers: agentic | aws | react-python | security | ediscovery | cv. Gap tiers use the skill id from profile/skills.yml (e.g. kubernetes). Register the file in content/packs.json.
-    "name": "Agentic AI",
-    "level": 1,                   // 1, 2 or 3 (from the prep doc)
+    "id": "kubernetes",           // a slug: the topic. For a skill, the skill id from profile/skills.yml.
+    "name": "Kubernetes",          // no "level": the game orders topics by what the job hunt needs
     "tease": "<= 100 chars. A hook, not a summary. e.g. 'Why the demo that wowed the room would leak a client's documents on day one.'"
   },
   "nodes": [
@@ -42,7 +41,7 @@ One JSON file per content pack. Several packs may share a `tier.id`; the game me
       ],
       "scenarios": [
         // decision-making, statically graded; exactly one 'best', the rest 'ok' or 'bad'
-        { "id": "agentic.langgraph.s1", "situation": "2-4 sentences of concrete client context (law firm, Fortune 100, documents, deadlines, budgets).", "question": "What do you do?",
+        { "id": "agentic.langgraph.s1", "situation": "2-4 sentences of concrete context from the kind of team that hires for this (users, data, deadlines, budgets, an incident).", "question": "What do you do?",
           "options": [
             { "text": "...", "verdict": "best", "why": "..." },
             { "text": "...", "verdict": "ok",   "why": "..." },
@@ -53,7 +52,7 @@ One JSON file per content pack. Several packs may share a `tier.id`; the game me
   ],
   "boss": {
     "questions": [
-      // timed mock-interview questions for this tier's boss fight, 3 minutes each
+      // the topic's hearing: 3 drawn at random, answered out loud, self-scored on the rubric. 120-600 seconds each
       { "id": "agentic.boss.1", "prompt": "The question as an interviewer would ask it.", "seconds": 180,
         "modelOutline": "80-150 words: the shape of a strong answer.",
         "rubric": ["6-8 checkable points"] }
@@ -65,8 +64,8 @@ One JSON file per content pack. Several packs may share a `tier.id`; the game me
 Rules
 - Every id unique and prefixed as shown. Card/explain/scenario ids use the node id as prefix.
 - `mc` has 3-5 options; `answer` is the index. Distractors must be plausible, never jokes.
-- Facts must be current as of October 2026. Verify anything that changed after 2024 (framework versions, AWS service names, launch dates) with a web search.
+- Facts must be current when the pack is written. Verify anything that changed after 2024 (framework versions, AWS service names, launch dates) with a web search.
 - No filler. Every `why` teaches something.
 - Primers come before the detail: define every term the lesson or cards rely on that a newcomer would not know, unless an earlier node in the same tier already defined it.
 - Cliffhanger teases: "What happens to your DB password when Terraform state leaks?" not "Terraform state basics".
-- Run `node /home/alpi/Documents/Projects/Int-Prep/brian-brennt/content/validate.js <file.json>` until it prints OK.
+- Run `node content/validate.js content/packs/<file>.json` until it prints OK. Card, explain, scenario and boss ids must be unique across every pack, not only within one (`profile/test.mjs` checks).

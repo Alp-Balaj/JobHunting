@@ -2,7 +2,6 @@
   "tier": {
     "id": "ediscovery",
     "name": "Legal tech and eDiscovery",
-    "level": 3,
     "tease": "Produce one privileged email by mistake and the other side may get to read them all."
   },
   "nodes": [

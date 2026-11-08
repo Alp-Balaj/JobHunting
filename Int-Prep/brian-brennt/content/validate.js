@@ -14,14 +14,14 @@ const err = (m) => errors.push(m);
 let pack;
 try { pack = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { console.error('JSON parse error: ' + e.message); process.exit(1); }
 
-// Any slug is a valid tier: gap-driven packs (profile/learn.mjs) create one tier per skill id.
-// The original six (agentic, aws, react-python, security, ediscovery, cv) are just the first ones.
+// Any slug is a valid tier (a topic). Packs live in content/packs/<tier>.json, or <tier>.<part>.json
+// when one topic spans several files; profile/learn.mjs creates one per skill id.
 const TIER_ID = /^[a-z0-9][a-z0-9-]{1,39}$/;
 const words = (s) => (s || '').trim().split(/\s+/).filter(Boolean).length;
 
 if (!pack.tier || !TIER_ID.test(String(pack.tier.id || ''))) err('tier.id must be a slug matching ' + TIER_ID);
 if (!pack.tier?.name) err('tier.name missing');
-if (![1, 2, 3].includes(pack.tier?.level)) err('tier.level must be 1, 2 or 3');
+if ('level' in (pack.tier || {})) err('tier.level is gone: the game orders topics by what the job hunt needs, not by a fixed level. Remove it.');
 if (!pack.tier?.tease || pack.tier.tease.length > 100) err('tier.tease missing or > 100 chars');
 if (!Array.isArray(pack.nodes) || pack.nodes.length === 0) err('nodes must be a non-empty array');
 
@@ -107,7 +107,7 @@ for (const b of pack.boss?.questions || []) {
   uniq(b.id, bw);
   if (b.id && !b.id.startsWith(pack.tier.id + '.boss.')) err(bw + ': id must start with ' + pack.tier.id + '.boss.');
   if (!b.prompt) err(bw + ': prompt missing');
-  if (!Number.isInteger(b.seconds) || b.seconds < 120 || b.seconds > 2700) err(bw + ': seconds 120-2700');
+  if (!Number.isInteger(b.seconds) || b.seconds < 120 || b.seconds > 600) err(bw + ': seconds 120-600');
   const ow = words(b.modelOutline);
   if (ow < 60 || ow > 200) err(bw + ': modelOutline is ' + ow + ' words (want 80-150)');
   if (!Array.isArray(b.rubric) || b.rubric.length < 6 || b.rubric.length > 8) err(bw + ': rubric needs 6-8 items');

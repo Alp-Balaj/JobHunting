@@ -2,7 +2,6 @@
   "tier": {
     "id": "go",
     "name": "Go",
-    "level": 2,
     "tease": "Your goroutine never returned. Nothing crashed. It just held 2 GB until the pod died."
   },
   "nodes": [
