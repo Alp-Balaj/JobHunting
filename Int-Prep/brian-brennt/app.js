@@ -200,6 +200,9 @@ const packless = (s) => !(s.tier && C.tiers[s.tier]);
 const beforeInterview = () => (C?.targets?.applications || []).filter(a => a.skills.length)
   .map(a => ({ ...a, skills: [...a.skills].sort((x, y) => packless(y) - packless(x)) }))
   .sort((a, b) => b.skills.some(packless) - a.skills.some(packless));
+// Whole days from today to a YYYY-MM-DD interview date (0 on the day), and how Home says it.
+const daysTo = (iso) => Math.round((parseDate(iso).getTime() - parseDate(todayStr()).getTime()) / DAY);
+const inDays = (iso) => { const n = daysTo(iso); return n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`; };
 const effectiveDate = () => nextTarget()?.interview || S.settings.interviewDate || '';
 const rolling = () => S.settings.mode === 'rolling' || (S.settings.mode !== 'sprint' && (!effectiveDate() || parseDate(effectiveDate()).getTime() < parseDate(todayStr()).getTime()));
 const daysLeft = () => (rolling() || !effectiveDate()) ? ROLLING_HORIZON_DAYS : Math.max(0, Math.ceil((parseDate(effectiveDate()).getTime() - Date.now()) / DAY));
@@ -450,6 +453,7 @@ function renderHome() {
   const hero = rolling()
     ? `<div class="eyebrow">Daily practice</div>
         <div class="days num">${sk}<small>${sk === 1 ? 'day streak' : 'day streak'}</small></div>
+        ${nextTarget() ? `<div class="sub"><b>Interview with ${esc(nextTarget().company)} ${inDays(nextTarget().interview)}</b> (${esc(nextTarget().interview)}). Rolling mode is on in settings, so the plan does not sprint toward it.</div>` : ''}
         <div class="sub">${focusLine} <button class="btn ghost small" data-go="settings" style="min-height:28px;padding:2px 8px">settings</button></div>`
     : `<div class="eyebrow">${interviewDay ? 'Interview day' : 'Until the interview'}${nextTarget() ? ` · ${esc(nextTarget().company)}` : ''}</div>
         <div class="days num">${interviewDay ? 'Today' : left}<small>${interviewDay ? '' : left === 1 ? 'day' : 'days'}</small></div>
@@ -490,7 +494,7 @@ function renderHome() {
     <div class="panel-head"><h2>Before the interview</h2><span class="small muted num">${C.targets.applications.length} open</span></div>
     <p class="small muted" style="margin-bottom:10px">Skills you put on an application CV before having them. Each is a tier to beat before that interview. From profile/applications.yml.</p>
     ${noPack ? `<p class="small" style="margin-bottom:10px"><b class="num">${noPack}</b> committed ${noPack === 1 ? 'skill has' : 'skills have'} no pack yet, listed first. Nothing to drill until one is written.</p>` : ''}
-    <div class="stack">${committed.map(a => `<div class="docket-item" style="flex-wrap:wrap;gap:6px"><span class="label" style="flex:1 1 100%"><b>${esc(a.company)}</b> <span class="small muted">· ${esc(a.title)}${a.interview ? ` · interview ${esc(a.interview)}` : ' · no date yet'}</span></span>${a.skills.map(s => { const t = s.tier && C.tiers[s.tier]; const beaten = t && S.bosses[t.id]?.beaten; return t ? `<button class="btn small${beaten ? '' : ' primary'}" data-start="deep" data-tier="${esc(t.id)}" style="min-height:30px">${esc(s.name)}${beaten ? ' ✓' : ''}</button>` : `<span class="chip">${esc(s.name)} · no pack yet</span>`; }).join('')}</div>`).join('')}</div>
+    <div class="stack">${committed.map(a => `<div class="docket-item" style="flex-wrap:wrap;gap:6px"><span class="label" style="flex:1 1 100%"><b>${esc(a.company)}</b> <span class="small muted">· ${esc(a.title)}${a.interview ? ` · interview ${esc(a.interview)}${daysTo(a.interview) >= 0 ? `, <b class="num">${inDays(a.interview)}</b>` : ''}` : ' · no date yet'}</span></span>${a.skills.map(s => { const t = s.tier && C.tiers[s.tier]; const beaten = t && S.bosses[t.id]?.beaten; return t ? `<button class="btn small${beaten ? '' : ' primary'}" data-start="deep" data-tier="${esc(t.id)}" style="min-height:30px">${esc(s.name)}${beaten ? ' ✓' : ''}</button>` : `<span class="chip">${esc(s.name)} · no pack yet</span>`; }).join('')}</div>`).join('')}</div>
   </section>` : ''}
 
   ${focus.length ? `<section class="panel">
