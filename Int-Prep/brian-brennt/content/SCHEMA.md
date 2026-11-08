@@ -25,7 +25,7 @@ One JSON file per content pack. Several packs may share a `tier.id`; the game me
       "lesson": {
         "body": "150-300 words. Plain prose, paragraphs separated by a blank line. Inline **bold** and `code` allowed, nothing else. Teach the actual mechanism, not a definition list. Where it helps, map to what the learner already knows: C#, .NET, Angular, Azure DevOps, Elasticsearch, Kafka, SQL Server.",
         "snippet": "optional, <= 24 lines. Real code (Python/HCL/TSX/JSON/bash) or an ASCII diagram. Omit the key if none.",
-        "snippetLang": "python | hcl | tsx | json | bash | text | csharp | sql | typescript",
+        "snippetLang": "python | hcl | tsx | json | bash | text | csharp | sql | typescript | go | java | yaml",
         "source": { "title": "Primary doc page title", "url": "https://..." }   // one authoritative URL, prefer official docs
       },
       "cards": [

@@ -1,0 +1,831 @@
+{
+  "tier": {
+    "id": "kubernetes",
+    "name": "Kubernetes",
+    "level": 1,
+    "tease": "Every pod says Running, the dashboard is green, and every request fails. Where do you look?"
+  },
+  "nodes": [
+    {
+      "id": "kubernetes.control-loop",
+      "title": "Desired State and the Control Loop",
+      "tease": "You deleted the pod. Ten seconds later it was back. Who brought it back?",
+      "primer": {
+        "problem": "A production service needs three copies running at all times, on whichever machines are healthy, and must recover by itself when a container dies or a machine disappears at 3 a.m. Starting containers by hand, or with a script that runs once like docker compose up, cannot keep that promise.",
+        "picture": "Think of Terraform's plan and apply, running forever. You **apply** a YAML manifest saying what should exist: a **Deployment** of three replicas of `orders-api:1.4`. Controllers compare that desired state with what actually runs, every few seconds, and act on the difference. The Deployment owns a **ReplicaSet**, which owns the **Pods**. Unlike compose, `replicas: 3` is not a start-up instruction but a standing promise the cluster keeps. **Labels** and **selectors** are how owners find what they own.",
+        "sketch": "kubectl apply -f deploy.yaml\n        |\n   API server  (stores desired state in etcd)\n        |\n   Deployment orders-api       replicas: 3, pod template\n        | owns\n   ReplicaSet orders-api-7c9f  (one per template version)\n        | owns, by label app=orders-api\n   Pod      Pod      Pod      -> placed on nodes, run by kubelet",
+        "terms": [
+          {
+            "term": "Pod",
+            "def": "The smallest thing Kubernetes runs: one or more containers sharing one IP address and storage volumes."
+          },
+          {
+            "term": "Deployment",
+            "def": "An object holding a pod template and replica count; it rolls out changes by managing ReplicaSets, like an ECS service."
+          },
+          {
+            "term": "ReplicaSet",
+            "def": "A controller that keeps exactly N pods matching one pod template alive; Deployments create these for you."
+          },
+          {
+            "term": "Label and selector",
+            "def": "Labels are key/value tags on objects; a selector is a query over labels that decides which pods an owner manages."
+          },
+          {
+            "term": "Controller",
+            "def": "A loop in the control plane that watches objects and changes the cluster until actual state matches the declared spec."
+          },
+          {
+            "term": "Node and kubelet",
+            "def": "A node is a worker machine; the kubelet is the agent on it that starts containers and reports their status."
+          },
+          {
+            "term": "Namespace",
+            "def": "A named partition of the cluster for grouping objects, scoping names, permissions and quotas, such as one per team."
+          }
+        ]
+      },
+      "lesson": {
+        "body": "Kubernetes is a set of **controllers** watching an API. Everything you create is an object stored by the API server: you write the `spec` (what you want), controllers write the `status` (what is). Each controller loops: read desired state, observe actual state, act to close the gap. That is why deleting a pod owned by a Deployment achieves nothing: its ReplicaSet counts two of three and creates a replacement within seconds.\n\nThe **Pod** is the unit of scheduling: one or more containers sharing a network namespace (same IP, they talk over `localhost`) and volumes. You rarely create pods directly. A **Deployment** holds a pod template and a replica count; for each distinct template it creates a **ReplicaSet**, which keeps exactly N matching pods alive. Change the image tag and the Deployment creates a new ReplicaSet and shifts pods across, keeping the old one scaled to zero for rollback. In ECS terms, the pod template is the task definition and the Deployment is the ECS service.\n\nOwnership works through **labels** and **selectors**. The ReplicaSet counts pods labelled `app: orders-api`; a Service routes to pods matching the same labels. A Deployment's `spec.selector` must match its template's labels and cannot be changed after creation.\n\n`kubectl apply -f` is declarative: it sends the whole manifest and the API server merges it with the live object, tracking which manager owns which field. Keep manifests in git and apply them from the pipeline, so the repository is the desired state, not someone's shell history. `kubectl edit`, `scale` and `set image` are imperative; whatever they change, the next apply from git overwrites. It is the same drift problem as editing a Terraform-managed resource in the AWS console.",
+        "snippet": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: orders-api\n  namespace: shop\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: orders-api          # immutable; must match the template\n  template:\n    metadata:\n      labels:\n        app: orders-api\n    spec:\n      containers:\n        - name: api\n          image: registry.example.com/orders-api:1.4.2\n          ports:\n            - containerPort: 8080  # .NET 8+ images listen on 8080",
+        "snippetLang": "yaml",
+        "source": {
+          "title": "Kubernetes documentation: Deployments",
+          "url": "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/"
+        }
+      },
+      "cards": [
+        {
+          "id": "kubernetes.control-loop.c1",
+          "type": "mc",
+          "prompt": "You run `kubectl delete pod orders-api-7c9f-abcde` on a pod owned by a 3-replica Deployment. What happens?",
+          "options": [
+            "The Deployment runs 2 replicas until you re-apply the manifest",
+            "The ReplicaSet sees 2 of 3 and creates a replacement pod with a new name and IP",
+            "The same pod restarts in place, keeping its name",
+            "The Deployment is marked Failed and stops reconciling"
+          ],
+          "answer": 1,
+          "why": "Deleting a pod does not touch desired state, so the ReplicaSet reconciles back to 3. To really run 2 you change `replicas` in the manifest; a restart in place (same pod) is what happens when a container crashes, not when the pod is deleted."
+        },
+        {
+          "id": "kubernetes.control-loop.c2",
+          "type": "mc",
+          "prompt": "Which change makes a Deployment create a new ReplicaSet and start a rollout?",
+          "options": [
+            "Changing replicas from 3 to 5",
+            "Changing the pod template, such as the image tag or an environment variable",
+            "Re-running kubectl apply with an unchanged file",
+            "A pod crashing and being restarted"
+          ],
+          "answer": 1,
+          "why": "ReplicaSets are keyed by a hash of the pod template, so only template changes roll out. Scaling just changes the count on the current ReplicaSet, which is why scaling is instant and an image change is not."
+        },
+        {
+          "id": "kubernetes.control-loop.c3",
+          "type": "tf",
+          "prompt": "Two containers in the same pod can reach each other on localhost.",
+          "answer": true,
+          "why": "Containers in a pod share one network namespace and IP, like compose services using `network_mode: service:api`. Containers in different pods each have their own IP and normally talk through a Service."
+        },
+        {
+          "id": "kubernetes.control-loop.c4",
+          "type": "cloze",
+          "prompt": "A replica count changed with `kubectl scale` during an incident is reset by the next pipeline run, because `kubectl ___ -f` re-sends the manifest from git as the desired state.",
+          "answer": "apply",
+          "why": "Declarative apply makes git the source of truth, so imperative fixes are drift that the next deploy reverts. Back-port emergency changes to the manifests immediately."
+        }
+      ],
+      "explain": [
+        {
+          "id": "kubernetes.control-loop.e1",
+          "prompt": "Explain how a Deployment keeps three copies of your API running, from kubectl apply to containers on nodes, and what happens when one dies.",
+          "seconds": 120,
+          "modelAnswer": "When I run kubectl apply, the manifest goes to the API server, which validates it and stores the Deployment in etcd. That object is only desired state: three replicas of this pod template. The Deployment controller sees it and creates a ReplicaSet for that template, and the ReplicaSet controller creates three Pod objects labelled to match its selector. The scheduler assigns each pod to a node with enough requested CPU and memory free, and the kubelet on that node pulls the image and starts the container, then reports status back. Everything is a reconcile loop, much like Terraform's plan and apply, but continuous. If a container crashes, the kubelet restarts it in place. If a pod is deleted or its node dies, the ReplicaSet sees two of three and creates a new pod elsewhere. When I change the image, the Deployment creates a second ReplicaSet and shifts pods across gradually, keeping the old one for rollback. Because apply is declarative, I keep the manifests in git and deploy them from the pipeline.",
+          "rubric": [
+            "API server stores the object as desired state in etcd",
+            "Deployment creates a ReplicaSet, ReplicaSet creates Pods, linked by labels and selector",
+            "Scheduler places pods on nodes by requests; kubelet runs the containers",
+            "Recovery: kubelet restarts crashed containers, ReplicaSet replaces lost pods",
+            "Template change creates a new ReplicaSet; old one kept for rollback",
+            "Manifests in git, applied declaratively from the pipeline"
+          ]
+        }
+      ],
+      "scenarios": [
+        {
+          "id": "kubernetes.control-loop.s1",
+          "situation": "During an incident on a large data-processing system, a colleague ran `kubectl scale deploy ingest --replicas=10` and `kubectl set env deploy/ingest BATCH_SIZE=500` to keep up. An hour later the regular pipeline deploy put everything back to 3 replicas and the old batch size, and the backlog returned.",
+          "question": "What do you change so this does not happen again?",
+          "options": [
+            {
+              "text": "Put the batch size in the ConfigMap or manifest in git, let an HPA own the replica count (removing `replicas` from the manifest), and make any emergency kubectl change a ticket to back-port before the next deploy.",
+              "verdict": "best",
+              "why": "Fixes both drifts at the source: git holds the config, and a component that owns replicas dynamically stops the pipeline and humans fighting over the number."
+            },
+            {
+              "text": "Remove `replicas` from the manifest so the pipeline stops resetting it, and leave the rest as is.",
+              "verdict": "ok",
+              "why": "Stops the replica reset, but the batch size still lives only in the live object and is lost on the next template change; nothing scales the service when the next spike comes."
+            },
+            {
+              "text": "Change the pipeline to run `kubectl edit` steps instead of apply so live changes are kept.",
+              "verdict": "bad",
+              "why": "Makes the cluster, not git, the source of truth: no review, no history, and no way to rebuild the environment. It is the console-clicking problem Terraform exists to remove."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.networking",
+      "title": "Services, DNS, Ingress and Gateway",
+      "tease": "Every deploy gives your pods new IPs. So how does anything ever find your API?",
+      "primer": {
+        "problem": "Pods are disposable: each replacement gets a new IP address, and there are several copies behind one name. Other services in the cluster need one stable address to call, and users on the internet need one public HTTPS entry point that routes each path to the right service.",
+        "picture": "A **Service** is a stable virtual IP and DNS name in front of whichever ready pods match its label selector, like an ECS service behind an internal load balancer with Cloud Map DNS. Inside the cluster you call `http://orders-api.shop` and traffic is spread across ready pods. For traffic from outside, the **Gateway API** (or the older **Ingress**) does what ALB listener rules or IIS bindings plus URL Rewrite do: host and path in, Service out.",
+        "sketch": "internet -> cloud load balancer -> Gateway (listener :443, TLS)\n                                    | HTTPRoute api.shop.com/orders\n                                    v\n           Service orders-api   ClusterIP 10.96.12.4\n           DNS orders-api.shop.svc.cluster.local\n                | selector app=orders-api, ready pods only\n           Pod 10.1.0.7    Pod 10.1.3.2    Pod 10.1.5.9",
+        "terms": [
+          {
+            "term": "Service",
+            "def": "A stable virtual IP and DNS name that load-balances to the ready pods matching a label selector."
+          },
+          {
+            "term": "ClusterIP / NodePort / LoadBalancer",
+            "def": "Service types: internal only; plus a port on every node; plus a cloud load balancer in front."
+          },
+          {
+            "term": "EndpointSlice",
+            "def": "The list of ready pod IPs and ports behind a Service, kept up to date by the control plane."
+          },
+          {
+            "term": "CoreDNS",
+            "def": "The cluster DNS server that resolves Service names like orders-api.shop.svc.cluster.local to their IPs."
+          },
+          {
+            "term": "Ingress",
+            "def": "The older Kubernetes API for HTTP host and path routing into Services, implemented by a separately installed controller."
+          },
+          {
+            "term": "Gateway API",
+            "def": "The successor to Ingress: GatewayClass, Gateway and HTTPRoute objects that split infrastructure and app routing between teams."
+          }
+        ]
+      },
+      "lesson": {
+        "body": "A **Service** selects pods by label and gives them one virtual IP and DNS name. The control plane writes the IPs of matching pods into **EndpointSlices**, marking each ready or not ready from its readiness probe, and kube-proxy (or the network plugin) on every node programs rules so connections to the Service IP land on a ready pod. A pod failing readiness stops receiving new traffic without being restarted.\n\nService types stack. `ClusterIP`, the default, is reachable only inside the cluster. `NodePort` additionally opens a port in the 30000-32767 range on every node. `LoadBalancer` additionally asks the cloud for an external load balancer; on EKS the AWS Load Balancer Controller provisions an NLB. One cloud load balancer per service gets expensive, so HTTP traffic usually enters once and is routed by host and path.\n\nCoreDNS gives every Service the name `<service>.<namespace>.svc.cluster.local`; from the same namespace plain `orders-api` resolves. Your `appsettings.json` points at `http://inventory-api.shop`, never at a pod IP.\n\n**Ingress** is the original HTTP routing API: rules from host and path to a Service, executed by a controller you install. The API still works but is frozen, and the widely used community **Ingress NGINX** controller was retired in March 2026: no more releases, bug fixes or security patches. Kubernetes recommends migrating to the **Gateway API**, whose core resources have been GA since v1.0 and which keeps adding features to its Standard channel. It is role-oriented: a `GatewayClass` names the implementation, a `Gateway` owned by the platform team defines listeners, ports and TLS certificates, and app teams attach `HTTPRoute`s to it. Header matching, weighted traffic splits for canaries and redirects are typed fields instead of controller-specific annotation strings.",
+        "snippet": "apiVersion: v1\nkind: Service\nmetadata: { name: orders-api, namespace: shop }\nspec:\n  selector: { app: orders-api }\n  ports:\n    - port: 80           # what callers use\n      targetPort: 8080   # what the container listens on\n---\napiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata: { name: orders, namespace: shop }\nspec:\n  parentRefs:\n    - { name: public-gw, namespace: infra }   # platform team's Gateway\n  hostnames: [\"api.shop.example.com\"]\n  rules:\n    - matches:\n        - path: { type: PathPrefix, value: /orders }\n      backendRefs:\n        - { name: orders-api, port: 80 }",
+        "snippetLang": "yaml",
+        "source": {
+          "title": "Kubernetes documentation: Service",
+          "url": "https://kubernetes.io/docs/concepts/services-networking/service/"
+        }
+      },
+      "cards": [
+        {
+          "id": "kubernetes.networking.c1",
+          "type": "mc",
+          "prompt": "Which Service type is reachable only from inside the cluster?",
+          "options": [
+            "ClusterIP",
+            "NodePort",
+            "LoadBalancer",
+            "ExternalName"
+          ],
+          "answer": 0,
+          "why": "ClusterIP is the default and internal-only. NodePort and LoadBalancer each add an outside path on top of a ClusterIP, and ExternalName is only a DNS alias to a name outside the cluster."
+        },
+        {
+          "id": "kubernetes.networking.c2",
+          "type": "mc",
+          "prompt": "A new service needs host and path routing in a cluster that still uses the community Ingress NGINX controller. What is the current recommendation?",
+          "options": [
+            "Add another Ingress with nginx annotations; the controller remains maintained",
+            "Write an HTTPRoute against a Gateway API implementation and plan the migration off Ingress NGINX",
+            "Expose the service with its own NodePort",
+            "Give every service its own LoadBalancer Service"
+          ],
+          "answer": 1,
+          "why": "Ingress NGINX was retired in March 2026 and receives no security fixes, and SIG Network points users to the Gateway API. A LoadBalancer per service works but costs a cloud load balancer each and does no path routing."
+        },
+        {
+          "id": "kubernetes.networking.c3",
+          "type": "tf",
+          "prompt": "A pod that fails its readiness probe keeps receiving traffic from its Service until the kubelet restarts it.",
+          "answer": false,
+          "why": "Readiness failure marks the pod not ready in the EndpointSlice, so new connections skip it, and nothing restarts. Restarting is the liveness probe's job."
+        },
+        {
+          "id": "kubernetes.networking.c4",
+          "type": "cloze",
+          "prompt": "From a pod in namespace `billing`, the Service `orders-api` in namespace `shop` is reachable by the DNS name `orders-api.___`.",
+          "answer": "shop",
+          "why": "Service DNS is `<service>.<namespace>.svc.cluster.local`. The bare name `orders-api` only resolves inside `shop`, because the pod's DNS search path starts with its own namespace."
+        }
+      ],
+      "explain": [
+        {
+          "id": "kubernetes.networking.e1",
+          "prompt": "Your Angular front end and two .NET APIs run in one cluster. Explain how a browser request to https://app.example.com/api/orders reaches an orders pod.",
+          "seconds": 120,
+          "modelAnswer": "DNS for app.example.com points at a cloud load balancer that the Gateway implementation provisioned, for example an AWS load balancer in front of the Gateway's listener on 443. TLS terminates at the Gateway, using a certificate the platform team configured on its listener. The Gateway then evaluates the HTTPRoutes attached to it: a rule matching host app.example.com and path prefix /api/orders sends the request to the orders-api Service on port 80, while the catch-all rule sends everything else to the Service fronting the Angular static files. The Service has a stable cluster IP and DNS name, and its EndpointSlices list only the orders pods that pass their readiness probe. The data plane forwards the request to one of those pod IPs on the container port, 8080 for a .NET 8 image, where Kestrel handles it. If the orders API then calls inventory, it uses the internal name inventory-api.shop, a ClusterIP Service never exposed outside. Older clusters do the same with an Ingress and its controller.",
+          "rubric": [
+            "Public DNS to a cloud load balancer in front of the Gateway or Ingress controller",
+            "TLS terminated at the Gateway listener",
+            "HTTPRoute matches host and path and picks a backend Service",
+            "Service routes only to ready pods via EndpointSlices",
+            "Service port vs container targetPort",
+            "Internal service-to-service calls use ClusterIP and cluster DNS names"
+          ]
+        }
+      ],
+      "scenarios": [
+        {
+          "id": "kubernetes.networking.s1",
+          "situation": "After a release, calls from other pods to `http://orders-api.shop` time out, yet `kubectl get pods -n shop` shows three orders pods Running and 1/1 ready. `kubectl get endpointslices -n shop -l kubernetes.io/service-name=orders-api` lists no addresses. The release also edited the Service manifest.",
+          "question": "What do you check and fix first?",
+          "options": [
+            {
+              "text": "Compare the Service's `spec.selector` with the pod labels (`kubectl get pods --show-labels`); fix the mismatch in the manifest in git and redeploy.",
+              "verdict": "best",
+              "why": "Ready pods plus an empty EndpointSlice means the Service selects nothing, almost always a selector or label typo. Fixing it in git keeps the next deploy from reintroducing it."
+            },
+            {
+              "text": "Patch the Service selector live with kubectl to restore traffic now, then fix the manifest.",
+              "verdict": "ok",
+              "why": "Restores service fastest, which can be right in an outage, but only if the git fix follows before the next pipeline run overwrites the patch."
+            },
+            {
+              "text": "Restart CoreDNS, since the name is not resolving.",
+              "verdict": "bad",
+              "why": "The name resolves to the Service IP fine; the Service simply has no backends. Restarting cluster DNS disturbs every workload and fixes nothing here."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.config",
+      "title": "ConfigMaps and Secrets",
+      "tease": "Your Secret is in git, safely base64-encoded. How long until someone reads the password?",
+      "primer": {
+        "problem": "The same image must run in dev, staging and production with different connection strings, feature flags and API keys. Baking them into the image means one build per environment and passwords sitting in the registry. You need configuration supplied at deploy time, with passwords guarded more carefully than log levels.",
+        "picture": "A **ConfigMap** is `appsettings.Production.json` kept outside the image; a **Secret** is the same for passwords, like the `secrets` block of an ECS task definition. Both reach the pod as **environment variables**, which ASP.NET Core reads with `__` as the section separator, or as **files** in a mounted volume. The catch: unlike Secrets Manager, a Kubernetes Secret is only base64-encoded; its safety depends on etcd encryption, **RBAC** and keeping it out of git.",
+        "terms": [
+          {
+            "term": "ConfigMap",
+            "def": "A Kubernetes object holding non-sensitive key/value settings or whole config files for pods to consume."
+          },
+          {
+            "term": "Secret",
+            "def": "A ConfigMap-like object for sensitive values, stored base64-encoded and handled with tighter access defaults."
+          },
+          {
+            "term": "base64",
+            "def": "A reversible text encoding of bytes, not encryption; anyone can decode it with one command."
+          },
+          {
+            "term": "Encryption at rest",
+            "def": "Encrypting Secret data before the API server writes it to etcd, usually with a cloud KMS key."
+          },
+          {
+            "term": "RBAC",
+            "def": "Role-based access control: rules granting users and service accounts verbs like get or create on resource types."
+          },
+          {
+            "term": "Service account",
+            "def": "The identity a pod runs as, used for Kubernetes RBAC and, through Pod Identity or IRSA, for AWS permissions."
+          },
+          {
+            "term": "External Secrets Operator",
+            "def": "A controller that copies values from AWS Secrets Manager, Azure Key Vault or Vault into Kubernetes Secrets."
+          }
+        ]
+      },
+      "lesson": {
+        "body": "A **ConfigMap** holds non-sensitive keys or whole files; a **Secret** holds sensitive data in the same shape. Pods consume them two ways. As **environment variables**, through `env.valueFrom` or `envFrom`: simple, and ASP.NET Core's environment provider maps `ConnectionStrings__Orders` to `ConnectionStrings:Orders`. But env vars are fixed when the container starts; editing the ConfigMap changes nothing until pods restart. As **mounted files** through a volume: the kubelet refreshes the files when the object changes, after a delay of up to about a minute (never for `subPath` mounts), so an app loading them with `reloadOnChange` picks up new values without a restart.\n\nSecrets are not encrypted by being Secrets. The values are **base64**, which `base64 -d` reverses. Their protection is three things you must arrange: **encryption at rest** for etcd (EKS encrypts with a KMS key), **RBAC** that limits `get` and `list` on Secrets to the workload and a few admins, and never committing Secret manifests to git. Note that anyone allowed to create pods in a namespace can mount any Secret in it, so deploy rights in a namespace are secret access.\n\nIn production the source of truth usually lives outside the cluster. The **External Secrets Operator** syncs entries from AWS Secrets Manager, Azure Key Vault or Vault into Kubernetes Secrets on a schedule; the **Secrets Store CSI Driver** mounts them as files straight from the store. On EKS, the pod proves its identity to AWS through its service account with EKS Pod Identity or IRSA, the way an ECS task uses its task role.\n\nBecause env-based config only applies on restart, teams put a hash of the ConfigMap in a pod-template annotation (Helm's `checksum/config` pattern), so any config change triggers a normal rolling update.",
+        "snippet": "apiVersion: v1\nkind: ConfigMap\nmetadata: { name: orders-config, namespace: shop }\ndata:\n  Logging__LogLevel__Default: Information\n  FeatureFlags__NewCheckout: \"true\"\n---\n# in the Deployment's container spec\nenvFrom:\n  - configMapRef: { name: orders-config }\nenv:\n  - name: ConnectionStrings__Orders\n    valueFrom:\n      secretKeyRef: { name: orders-db, key: connection-string }\nvolumeMounts:\n  - name: signing-cert          # Secret mounted as files,\n    mountPath: /app/certs       # refreshed when the Secret changes\n    readOnly: true",
+        "snippetLang": "yaml",
+        "source": {
+          "title": "Kubernetes documentation: Secrets",
+          "url": "https://kubernetes.io/docs/concepts/configuration/secret/"
+        }
+      },
+      "cards": [
+        {
+          "id": "kubernetes.config.c1",
+          "type": "mc",
+          "prompt": "A Secret manifest containing `password: cDRzc3cwcmQ=` is committed to a private git repo. How exposed is the password?",
+          "options": [
+            "Safe: Kubernetes encrypts Secret values",
+            "Exposed: base64 is an encoding, so anyone with repo access can read it",
+            "Safe unless someone also has the cluster's KMS key",
+            "Exposed only if the repo is made public"
+          ],
+          "answer": 1,
+          "why": "`echo cDRzc3cwcmQ= | base64 -d` prints p4ssw0rd. KMS encryption at rest protects the copy inside etcd, not a copy you put in git."
+        },
+        {
+          "id": "kubernetes.config.c2",
+          "type": "mc",
+          "prompt": "You change a value in a ConfigMap that a Deployment consumes through `envFrom`. When do running pods see it?",
+          "options": [
+            "Within about a minute, automatically",
+            "Only after the pods restart, for example via `kubectl rollout restart`",
+            "Immediately, because environment variables are read on every request",
+            "Never, because ConfigMaps are immutable"
+          ],
+          "answer": 1,
+          "why": "Env vars are set once at container start. The roughly one-minute refresh applies only to ConfigMaps mounted as files, and ConfigMaps are immutable only if you set `immutable: true`."
+        },
+        {
+          "id": "kubernetes.config.c3",
+          "type": "tf",
+          "prompt": "Someone who can create pods in a namespace can read every Secret in that namespace, even without `get` permission on Secrets.",
+          "answer": true,
+          "why": "They can mount the Secret into a pod they control and print it. Namespace deploy rights are therefore part of your secret boundary, not only RBAC on Secret objects."
+        },
+        {
+          "id": "kubernetes.config.c4",
+          "type": "cloze",
+          "prompt": "ASP.NET Core maps the environment variable `ConnectionStrings__Orders` to the key `ConnectionStrings:Orders`, because a double ___ stands for the colon section separator.",
+          "answer": "underscore",
+          "why": "Colons are not allowed in environment variable names on Linux, so .NET uses `__`; the same names work in ECS task definitions and docker compose files."
+        }
+      ],
+      "explain": [
+        {
+          "id": "kubernetes.config.e1",
+          "prompt": "How would you get a database password into an ASP.NET Core service running on Kubernetes, and what actually protects it?",
+          "seconds": 120,
+          "modelAnswer": "I would keep the source of truth in a real secret store, for us AWS Secrets Manager, not in git or in a hand-made Secret. The External Secrets Operator reads it using an IAM role bound to its service account and writes a Kubernetes Secret in the app's namespace, refreshing it on rotation. The Deployment references that Secret with secretKeyRef as ConnectionStrings__Orders, which ASP.NET Core maps to ConnectionStrings:Orders, or mounts it as a file if I want rotation without restarts. What protects it: base64 is only an encoding, so protection comes from etcd encryption at rest with a KMS key, RBAC that lets only the workload and a few admins read Secrets, and limiting who can create pods in the namespace, since anyone who can deploy there can mount the Secret. I also keep it out of logs and out of the image. The alternative is the Secrets Store CSI Driver, which mounts the value from Secrets Manager directly so no Kubernetes Secret need exist.",
+          "rubric": [
+            "Source of truth in an external store (Secrets Manager, Key Vault, Vault), not git",
+            "Sync or mount mechanism: External Secrets Operator or Secrets Store CSI Driver",
+            "Consumption as env var with __ mapping or as a mounted file",
+            "States base64 is not encryption",
+            "Protection: etcd encryption at rest, RBAC, namespace pod-create rights",
+            "Workload identity via service account (Pod Identity or IRSA)"
+          ]
+        }
+      ],
+      "scenarios": [
+        {
+          "id": "kubernetes.config.s1",
+          "situation": "Before go-live, security reviews your cluster. The orders database password was created by hand with `kubectl create secret`, a copy of the YAML sits in the Helm chart repo, and contractors have edit rights in the namespace. The company already keeps ECS secrets in AWS Secrets Manager.",
+          "question": "What do you propose?",
+          "options": [
+            {
+              "text": "Rotate the password, store it in Secrets Manager, sync it with the External Secrets Operator using Pod Identity, delete the YAML from the repo, confirm etcd KMS encryption, and remove contractors' rights to create pods or read Secrets in the namespace.",
+              "verdict": "best",
+              "why": "Treats the git copy as leaked (rotation), moves the source of truth to the store the company already audits, and closes both read paths: RBAC on Secrets and pod creation."
+            },
+            {
+              "text": "Encrypt the YAML with Sealed Secrets so it can stay in git, and keep the current namespace permissions.",
+              "verdict": "ok",
+              "why": "Sealed Secrets makes git storage safe, but the leaked password is not rotated and contractors can still mount the decrypted Secret into a pod."
+            },
+            {
+              "text": "Keep the Secret but switch from env vars to a mounted file, since files are harder to read.",
+              "verdict": "bad",
+              "why": "Changes how the app reads it, not who can read it; the base64 copy in git and the broad namespace rights remain."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.rollout",
+      "title": "Probes, Rollouts, Graceful Shutdown",
+      "tease": "Every deploy drops a few hundred requests and the code is fine. What is killing them?",
+      "primer": {
+        "problem": "Deploys should be invisible to users: no failed requests while old copies stop and new ones start, and a broken version should stop spreading before it replaces every healthy copy. Kubernetes can do this only if the app says when it is alive and ready, and shuts down politely.",
+        "picture": "Like an ECS service with container health checks and minimum healthy percent, or IIS overlapped app pool recycling. **Probes** are three questions the kubelet asks the app: have you started, are you alive, are you ready for traffic. A **rolling update** swaps pods a few at a time, bounded by **maxSurge** and **maxUnavailable**, and moves on only as new pods turn ready. On the way out, each pod gets **SIGTERM**, a grace period to finish, then SIGKILL.",
+        "sketch": "rollout of 4 replicas, maxSurge 1, maxUnavailable 0\n old: [v1][v1][v1][v1]\n      [v1][v1][v1][v1][v2 starting]   surge +1\n      [v1][v1][v1][v1][v2 ready]      readiness passes\n      [v1][v1][v1][v2]                one v1 gets SIGTERM\n      ... repeat until [v2][v2][v2][v2]",
+        "terms": [
+          {
+            "term": "Readiness probe",
+            "def": "A periodic check; while it fails the pod is taken out of Service endpoints but not restarted."
+          },
+          {
+            "term": "Liveness probe",
+            "def": "A periodic check; when it fails past its threshold the kubelet kills and restarts the container."
+          },
+          {
+            "term": "Startup probe",
+            "def": "A check that holds off liveness and readiness until it first succeeds, protecting slow-starting apps."
+          },
+          {
+            "term": "maxSurge / maxUnavailable",
+            "def": "How many extra pods may exist, and how many may be missing, during a rolling update."
+          },
+          {
+            "term": "SIGTERM",
+            "def": "The polite stop signal sent to a container's main process; the .NET host treats it as a shutdown request."
+          },
+          {
+            "term": "terminationGracePeriodSeconds",
+            "def": "Seconds Kubernetes waits after SIGTERM before force-killing the container with SIGKILL; default 30."
+          }
+        ]
+      },
+      "lesson": {
+        "body": "Three probes, three consequences. **Readiness** failing removes the pod from Service endpoints; nothing restarts. Use it for 'can I serve right now'. **Liveness** failing makes the kubelet restart the container. Keep it shallow, 'is the process responsive', and never a database check, or one database blip restarts every pod at once. **Startup** suspends the other two until it first passes, so a slow start with migrations or cache warm-up is not killed. In ASP.NET Core, `AddHealthChecks()` with tagged checks and two `MapHealthChecks` endpoints, `/healthz/live` and `/healthz/ready`, provides both.\n\nThe default Deployment strategy is `RollingUpdate` with `maxSurge: 25%` and `maxUnavailable: 25%`; with 4 replicas, at most 5 pods exist and at least 3 are available. Set `maxUnavailable: 0` for capacity-tight services. Readiness gates progress, so a version that never becomes ready stalls with the old pods still serving, and after `progressDeadlineSeconds` the rollout is reported failed. Kubernetes does not roll back by itself: `kubectl rollout undo deployment/orders-api` returns to the previous ReplicaSet, or the pipeline redeploys the last good tag.\n\nShutdown is where requests die. When a pod terminates, its removal from endpoints and the SIGTERM happen in parallel, so for a few seconds load balancers and other nodes still send it traffic. The .NET host handles SIGTERM: `IHostApplicationLifetime.ApplicationStopping` fires and Kestrel stops accepting and drains in-flight requests within `HostOptions.ShutdownTimeout`, 30 seconds by default. Add a `preStop` hook that sleeps a few seconds so endpoint removal propagates before shutdown starts; the native `sleep` action, stable since 1.32, needs no shell, which matters for chiseled .NET images. Keep `terminationGracePeriodSeconds` above sleep plus drain, or SIGKILL cuts the drain short.",
+        "snippet": "spec:\n  strategy:\n    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }\n  template:\n    spec:\n      terminationGracePeriodSeconds: 45   # > preStop 10 + drain 30\n      containers:\n        - name: api\n          image: registry.example.com/orders-api:1.5.0\n          startupProbe:\n            httpGet: { path: /healthz/live, port: 8080 }\n            periodSeconds: 2\n            failureThreshold: 30           # up to 60 s to start\n          livenessProbe:\n            httpGet: { path: /healthz/live, port: 8080 }\n          readinessProbe:\n            httpGet: { path: /healthz/ready, port: 8080 }\n            periodSeconds: 5\n          lifecycle:\n            preStop:\n              sleep: { seconds: 10 }       # no shell needed",
+        "snippetLang": "yaml",
+        "source": {
+          "title": "Kubernetes documentation: Configure Liveness, Readiness and Startup Probes",
+          "url": "https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/"
+        }
+      },
+      "cards": [
+        {
+          "id": "kubernetes.rollout.c1",
+          "type": "mc",
+          "prompt": "Your liveness probe calls `/health`, which queries Postgres. Postgres fails over for 40 seconds. What happens?",
+          "options": [
+            "Pods leave the Service until Postgres returns, then rejoin",
+            "Every pod fails liveness and the kubelet restarts all of them, adding a restart storm to the outage",
+            "Nothing; liveness probes ignore dependency errors",
+            "The Deployment rolls back to the previous version"
+          ],
+          "answer": 1,
+          "why": "Liveness failure means restart, and restarting the API cannot fix Postgres. Leaving the Service and rejoining is what a readiness probe does, which is where dependency checks belong."
+        },
+        {
+          "id": "kubernetes.rollout.c2",
+          "type": "mc",
+          "prompt": "A Deployment with 4 replicas uses the default rolling update settings. What are the bounds during a rollout?",
+          "options": [
+            "At most 4 pods, at least 2 available",
+            "At most 5 pods, at least 3 available",
+            "At most 8 pods, at least 4 available",
+            "All old pods stop, then 4 new pods start"
+          ],
+          "answer": 1,
+          "why": "25% of 4 is 1, so maxSurge allows 5 pods in total and maxUnavailable allows 1 down, leaving 3 available. Stopping everything first is the `Recreate` strategy, used when two versions must never run together."
+        },
+        {
+          "id": "kubernetes.rollout.c3",
+          "type": "tf",
+          "prompt": "If a new version never passes its readiness probe, Kubernetes automatically rolls the Deployment back to the previous version.",
+          "answer": false,
+          "why": "The rollout stalls with old pods serving and is marked failed after `progressDeadlineSeconds`; going back is `kubectl rollout undo` or your pipeline. Unlike the ECS deployment circuit breaker with rollback enabled, there is no built-in automatic rollback."
+        },
+        {
+          "id": "kubernetes.rollout.c4",
+          "type": "cloze",
+          "prompt": "When a pod is deleted, its containers first receive ___, and only after `terminationGracePeriodSeconds` expires are they killed with SIGKILL.",
+          "answer": "SIGTERM",
+          "why": "The grace period is the app's window to drain. The .NET host maps SIGTERM to ApplicationStopping, so Kestrel can finish in-flight requests."
+        }
+      ],
+      "explain": [
+        {
+          "id": "kubernetes.rollout.e1",
+          "prompt": "Walk me through what happens to in-flight requests when Kubernetes replaces a pod of your ASP.NET Core API, and how you make deploys zero-downtime.",
+          "seconds": 120,
+          "modelAnswer": "With a rolling update, Kubernetes starts a new pod first if maxSurge allows, and only counts it once its readiness probe passes, so it never gets traffic while warming up. A startup probe protects slow starts and liveness stays shallow so dependency outages do not trigger restarts. Then an old pod is terminated. Two things happen in parallel: the pod is removed from the Service's endpoints, and its container gets SIGTERM. Endpoint removal takes a moment to reach every node and load balancer, so if the app stopped instantly, requests still routed to it would fail with 502s. So I add a preStop sleep of five to ten seconds, which delays SIGTERM until traffic has moved. Then the .NET host handles SIGTERM: ApplicationStopping fires, Kestrel stops accepting connections and drains in-flight requests within HostOptions.ShutdownTimeout. terminationGracePeriodSeconds must exceed the sleep plus drain, otherwise SIGKILL ends it early. With maxUnavailable zero, enough replicas and a PodDisruptionBudget, users notice nothing.",
+          "rubric": [
+            "Readiness gates new pods before they get traffic",
+            "Endpoint removal and SIGTERM happen in parallel, the source of 502s",
+            "preStop sleep to let endpoint removal propagate",
+            ".NET handles SIGTERM: ApplicationStopping, Kestrel drains, ShutdownTimeout",
+            "terminationGracePeriodSeconds larger than sleep plus drain",
+            "Rollout settings such as maxUnavailable 0 and shallow liveness"
+          ]
+        }
+      ],
+      "scenarios": [
+        {
+          "id": "kubernetes.rollout.s1",
+          "situation": "Each production deploy of a checkout API produces about five seconds of 502s at the load balancer. Readiness and liveness probes are set, `maxUnavailable` is 0, and logs show every old pod shutting down cleanly within two seconds of SIGTERM.",
+          "question": "What is the most effective fix?",
+          "options": [
+            {
+              "text": "Add a `preStop` sleep of about 10 seconds and make sure `terminationGracePeriodSeconds` covers the sleep plus the drain time.",
+              "verdict": "best",
+              "why": "The app is stopping before the load balancer and kube-proxy have removed it from rotation; a preStop delay keeps it serving until traffic has moved, then it drains as before."
+            },
+            {
+              "text": "Increase replicas from 3 to 6 so each stopping pod carries a smaller share of traffic.",
+              "verdict": "ok",
+              "why": "Halves the number of failed requests per pod but keeps the race, and doubles cost; it treats the symptom."
+            },
+            {
+              "text": "Set `terminationGracePeriodSeconds: 0` so old pods disappear faster and the rollout completes sooner.",
+              "verdict": "bad",
+              "why": "Kills containers immediately with no drain at all, turning a five-second blip into dropped in-flight requests on every pod."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.resources",
+      "title": "Requests, Limits and Autoscaling",
+      "tease": "Your API is slow at 30% CPU and nothing is wrong with the code. What is the kernel doing?",
+      "primer": {
+        "problem": "Many services share a handful of machines. The scheduler must know how much each one needs to place it, one greedy service must not starve its neighbours, copies should grow with load and shrink at night, and node maintenance must not take every copy down at once.",
+        "picture": "A **request** is a reservation, like CPU and memory on an ECS task definition: the scheduler places a pod only on a node with that much unreserved. A **limit** is a ceiling the kernel enforces: cross the memory limit and the container is killed (**OOMKilled**); hit the CPU limit and it is slowed (**throttled**), not killed. The **HPA** is ECS service auto scaling, adjusting `replicas` to hold a target. A **PodDisruptionBudget** caps how many copies maintenance may evict at once.",
+        "terms": [
+          {
+            "term": "Request",
+            "def": "The CPU and memory a container reserves; the scheduler uses it to decide which node has room."
+          },
+          {
+            "term": "Limit",
+            "def": "The maximum CPU or memory a container may use, enforced by the Linux kernel through cgroups."
+          },
+          {
+            "term": "OOMKilled",
+            "def": "Status of a container the kernel killed for exceeding its memory limit; exit code 137."
+          },
+          {
+            "term": "CPU throttling",
+            "def": "The kernel pausing a container for the rest of each 100 ms period once it uses its CPU limit."
+          },
+          {
+            "term": "QoS class",
+            "def": "Guaranteed, Burstable or BestEffort, derived from requests and limits; decides eviction order under node pressure."
+          },
+          {
+            "term": "HorizontalPodAutoscaler (HPA)",
+            "def": "A controller that changes a Deployment's replica count to keep a metric, such as CPU utilization, near a target."
+          },
+          {
+            "term": "PodDisruptionBudget (PDB)",
+            "def": "A rule such as minAvailable: 2 that limits how many pods voluntary evictions like node drains may remove."
+          }
+        ]
+      },
+      "lesson": {
+        "body": "Resources are set per container. `requests` drive **scheduling**: a node with 4 CPUs whose pods request 3.5 has room for 0.5 more, whatever actual usage is, and a pod requesting more than any node can offer stays `Pending`. `limits` drive **enforcement**. Memory is incompressible: cross the limit and the kernel kills the process, reason `OOMKilled`, exit code 137. CPU is compressible: at the limit the container is **throttled** for the rest of each 100 ms period, so p99 latency spikes while dashboards show modest average CPU. A common policy is memory limit equal to request, and no CPU limit, relying on requests for fair sharing.\n\n.NET is container-aware: with a memory limit set, the GC caps the heap at 75% of it by default, and `Environment.ProcessorCount` reflects the CPU limit. Without a memory limit the runtime sizes itself to the whole node.\n\nRequests and limits also set the **QoS class**: Guaranteed when requests equal limits for every container, BestEffort when nothing is set, Burstable otherwise. Under node memory pressure the kubelet evicts BestEffort pods first.\n\nThe **HPA** (`autoscaling/v2`) checks metrics every 15 seconds and computes `desired = ceil(current * currentValue / target)`. CPU utilization is measured against the request, so an HPA on pods without requests cannot work. It can also use memory or external metrics; for Kafka consumer lag, KEDA feeds the HPA. Leave `replicas` out of a manifest the HPA manages, or every deploy fights it.\n\nSince Kubernetes 1.35, in-place pod resize is stable: CPU and memory of a running pod can change without a restart, which the Vertical Pod Autoscaler can use. Changing resources in a Deployment's template still triggers a rollout.\n\nA **PodDisruptionBudget** limits voluntary disruptions such as `kubectl drain` during node upgrades. It does nothing against crashes or node failure.",
+        "snippet": "resources:\n  requests: { cpu: 250m, memory: 512Mi }\n  limits:   { memory: 512Mi }   # no CPU limit: no throttling\n---\napiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata: { name: orders-api, namespace: shop }\nspec:\n  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: orders-api }\n  minReplicas: 3\n  maxReplicas: 12\n  metrics:\n    - type: Resource\n      resource:\n        name: cpu\n        target: { type: Utilization, averageUtilization: 70 }  # of request\n---\napiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata: { name: orders-api, namespace: shop }\nspec:\n  minAvailable: 2\n  selector: { matchLabels: { app: orders-api } }",
+        "snippetLang": "yaml",
+        "source": {
+          "title": "Kubernetes documentation: Resource Management for Pods and Containers",
+          "url": "https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/"
+        }
+      },
+      "cards": [
+        {
+          "id": "kubernetes.resources.c1",
+          "type": "mc",
+          "prompt": "A container has `limits.memory: 512Mi` and its memory use grows to 600Mi. What happens?",
+          "options": [
+            "It is throttled until memory use drops",
+            "The kernel kills it, reason OOMKilled, exit code 137, and the kubelet restarts it",
+            "The scheduler moves it to a node with more memory",
+            "It keeps running, because limits are advisory"
+          ],
+          "answer": 1,
+          "why": "Memory cannot be throttled, so exceeding the limit means a kill and a restart. Throttling is the CPU-limit behaviour, and pods are never live-migrated between nodes."
+        },
+        {
+          "id": "kubernetes.resources.c2",
+          "type": "mc",
+          "prompt": "An HPA targets 70% CPU utilization. Pods request 500m CPU and average 700m. With 4 replicas, how many does the HPA aim for?",
+          "options": [
+            "4",
+            "6",
+            "8",
+            "None; utilization is measured against the limit"
+          ],
+          "answer": 2,
+          "why": "700m of a 500m request is 140% utilization; ceil(4 x 140 / 70) = 8. Utilization is relative to requests, which is why an HPA needs requests set."
+        },
+        {
+          "id": "kubernetes.resources.c3",
+          "type": "tf",
+          "prompt": "A PodDisruptionBudget with `minAvailable: 2` guarantees two replicas stay up when a node crashes.",
+          "answer": false,
+          "why": "PDBs only constrain voluntary evictions through the eviction API, such as `kubectl drain` or cluster autoscaler scale-down. Crashes and hardware failure ignore them; spreading replicas across nodes and zones covers those."
+        },
+        {
+          "id": "kubernetes.resources.c4",
+          "type": "cloze",
+          "prompt": "A pod stays `Pending` with 'Insufficient memory' on half-empty nodes, because the scheduler places pods by the sum of their resource ___, not by actual usage.",
+          "answer": "requests",
+          "why": "Requests are reservations, so a node can be full on paper and idle in practice. Oversized requests waste capacity; undersized ones cause noisy neighbours."
+        }
+      ],
+      "explain": [
+        {
+          "id": "kubernetes.resources.e1",
+          "prompt": "Explain requests and limits, and how you would set them for a .NET API you are deploying to Kubernetes for the first time.",
+          "seconds": 120,
+          "modelAnswer": "Requests are what the scheduler reserves: a pod only lands on a node with that much CPU and memory unreserved, and the HPA measures utilization against them. Limits are ceilings enforced by the kernel. Memory over the limit gets the container OOMKilled with exit code 137; CPU at the limit gets throttled each 100 millisecond period, which shows up as latency spikes rather than errors. For a first deploy I would load-test or watch staging, then set the memory request from steady-state usage plus headroom and the memory limit equal to it, so the pod is predictable and the .NET GC, which caps its heap at 75 percent of the limit, sizes itself correctly. For CPU I would set a request near typical usage and usually no CPU limit, to avoid throttling, unless the cluster policy requires one. Then an HPA on CPU around 70 percent with a sensible minimum, and a PodDisruptionBudget so node upgrades keep capacity. After a week I revisit the numbers from real metrics.",
+          "rubric": [
+            "Requests drive scheduling and HPA utilization",
+            "Memory limit breach means OOMKilled, exit 137",
+            "CPU limit means throttling and latency, not a kill",
+            "Sizing from measured usage, memory request equal to limit",
+            ".NET GC and ProcessorCount respect container limits",
+            "HPA and PDB as follow-ups, revisit with real metrics"
+          ]
+        }
+      ],
+      "scenarios": [
+        {
+          "id": "kubernetes.resources.s1",
+          "situation": "At peak, p99 latency of a C# API jumps from 80 ms to 900 ms. Grafana shows its pods averaging 35% of their 1-core CPU limit, memory flat, no restarts. The HPA targets 80% CPU and has not scaled out.",
+          "question": "What do you do first?",
+          "options": [
+            {
+              "text": "Check the CPU throttling metric (`container_cpu_cfs_throttled_periods_total`); if high, raise or remove the CPU limit, set the request from measured usage and lower the HPA target.",
+              "verdict": "best",
+              "why": "Average CPU hides bursts: the container exhausts its quota within each 100 ms period and waits. Throttling metrics confirm it, and removing the limit fixes the latency directly."
+            },
+            {
+              "text": "Lower the HPA target to 50% so it scales out sooner.",
+              "verdict": "ok",
+              "why": "More replicas spread the bursts and may help, but every pod keeps being throttled and you pay for capacity you could have used."
+            },
+            {
+              "text": "Double the memory limit, since GC pauses cause latency spikes.",
+              "verdict": "bad",
+              "why": "Memory is flat with no OOMKills; it is a guess against the evidence and leaves the actual throttling untouched."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "kubernetes.debugging",
+      "title": "Debugging a Broken Deploy",
+      "tease": "CrashLoopBackOff, ImagePullBackOff, Pending: three words, three different culprits. Which is which?",
+      "primer": {
+        "problem": "A deploy goes out and the new pods never become ready. At 2 a.m., or in an interview, you need a fixed order of questions that turns a status word into a cause within minutes, instead of redeploying and hoping. You also need to know how teams package these manifests for each environment.",
+        "picture": "Read pod status like an HTTP status code: it names the failing layer. **Pending**: the scheduler could not place it. **ImagePullBackOff**: the kubelet could not fetch the image. **CrashLoopBackOff**: the container starts and exits, so the bug is in the app or its config. `kubectl describe` shows **Events**, `kubectl logs --previous` shows the dead container's output. **Helm** is to manifests what an Azure DevOps pipeline template with per-environment variables is to pipeline steps.",
+        "sketch": "kubectl get pods\n  Pending           -> describe: Events (scheduler: resources, taints, PVC)\n  ImagePullBackOff  -> describe: Events (tag, registry auth)\n  CrashLoopBackOff  -> logs --previous, describe: exit code\n  Running 0/1       -> readiness probe path/port\n  Running 1/1, no traffic -> Service selector, endpoints",
+        "terms": [
+          {
+            "term": "CrashLoopBackOff",
+            "def": "The container keeps exiting, so the kubelet restarts it with growing delays, up to five minutes."
+          },
+          {
+            "term": "ImagePullBackOff",
+            "def": "The kubelet failed to pull the image and is retrying with back-off; the container never started."
+          },
+          {
+            "term": "Pending",
+            "def": "The pod exists but has not been placed on a node, or its containers have not been created yet."
+          },
+          {
+            "term": "Events",
+            "def": "Short-lived records written by the scheduler, kubelet and controllers explaining what happened to an object."
+          },
+          {
+            "term": "Ephemeral debug container",
+            "def": "A temporary container with tools, added to a running pod by kubectl debug, for images with no shell."
+          },
+          {
+            "term": "Helm chart and release",
+            "def": "A chart is a package of templated manifests plus values; a release is one numbered install of it in a cluster."
+          }
+        ]
+      },
+      "lesson": {
+        "body": "Start with `kubectl get pods -n shop`, read STATUS and RESTARTS, then follow the branch.\n\n**Pending** means not yet on a node. `kubectl describe pod` ends with **Events**, where the scheduler explains itself: `0/6 nodes are available: 6 Insufficient memory`, an untolerated taint, or an unbound PersistentVolumeClaim. Fix the requests, the node capacity or the cluster autoscaler.\n\n**ImagePullBackOff** or `ErrImagePull` means the kubelet cannot pull. Events say `not found` (wrong tag: the pipeline pushed `1.5.0`, the manifest says `v1.5.0`) or `401 Unauthorized` (missing `imagePullSecrets`, or the node role lacks ECR pull permission).\n\n**CrashLoopBackOff** means the image runs and exits, and the kubelet restarts it with growing back-off. The cause is in the app, so `kubectl logs <pod> --previous` shows the output of the run that died: a missing connection string, a failed migration, a wrong port. `describe` shows Last State: exit code 1 is an unhandled exception, 137 with reason `OOMKilled` is memory, and a kill at the same interval after every start, with probe failures in Events, is the liveness probe.\n\n**Running but 0/1 READY** is a failing readiness probe; check its path and port (.NET 8 and later images listen on 8080, not 80). Ready but no traffic: check the Service selector and its EndpointSlices.\n\n`kubectl get events --sort-by=.lastTimestamp` gives the namespace timeline, `kubectl rollout status` lets the pipeline fail the deploy, and `kubectl debug` attaches an ephemeral container with tools to a chiseled image that has no shell.\n\n**Helm** packages manifests as a **chart** of templates plus `values.yaml`, overridden per environment. `helm upgrade --install` creates a numbered **release** revision, and `helm rollback` returns to an earlier one. Helm 4, released in November 2025, is the current major version.",
+        "snippet": "kubectl get pods -n shop\n# NAME                        READY  STATUS            RESTARTS\n# orders-api-6d8f9-k2x7p      0/1    CrashLoopBackOff  5\n# billing-api-55c4b-q9m4c     0/1    ImagePullBackOff  0\n\nkubectl describe pod orders-api-6d8f9-k2x7p -n shop     # Last State, exit code, Events\nkubectl logs orders-api-6d8f9-k2x7p -n shop --previous  # output of the crashed run\nkubectl get events -n shop --sort-by=.lastTimestamp\n\nkubectl rollout status deploy/orders-api -n shop --timeout=5m\nkubectl rollout undo deploy/orders-api -n shop\nkubectl debug -it orders-api-6d8f9-k2x7p -n shop --image=busybox --target=api\n\nhelm upgrade --install orders ./charts/orders -f values.prod.yaml\nhelm history orders\nhelm rollback orders 41",
+        "snippetLang": "bash",
+        "source": {
+          "title": "Kubernetes documentation: Debug Pods",
+          "url": "https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/"
+        }
+      },
+      "cards": [
+        {
+          "id": "kubernetes.debugging.c1",
+          "type": "mc",
+          "prompt": "A new pod shows `CrashLoopBackOff` with 6 restarts. Which command most directly shows why the app is exiting?",
+          "options": [
+            "kubectl logs <pod> --previous",
+            "kubectl get nodes",
+            "kubectl describe service orders-api",
+            "helm history orders"
+          ],
+          "answer": 0,
+          "why": "The current container may have just restarted and logged nothing yet; `--previous` shows the run that crashed. `describe pod` complements it with exit code and reason, while the Service and Helm history say nothing about why the process exits."
+        },
+        {
+          "id": "kubernetes.debugging.c2",
+          "type": "mc",
+          "prompt": "A pod has been `Pending` for ten minutes. Where do you find the reason?",
+          "options": [
+            "In the container logs",
+            "In the pod's Events from `kubectl describe pod`, written by the scheduler",
+            "In the Deployment's rollout history",
+            "In the image registry's audit log"
+          ],
+          "answer": 1,
+          "why": "A Pending pod has never run, so it has no logs. The scheduler records FailedScheduling events naming the unmet constraint, such as insufficient memory or an untolerated taint."
+        },
+        {
+          "id": "kubernetes.debugging.c3",
+          "type": "tf",
+          "prompt": "`ImagePullBackOff` means the application started and crashed during startup.",
+          "answer": false,
+          "why": "The container never started: the kubelet could not pull the image, usually a wrong tag or missing registry credentials. Start-then-exit is CrashLoopBackOff."
+        },
+        {
+          "id": "kubernetes.debugging.c4",
+          "type": "cloze",
+          "prompt": "`helm ___ orders 41` returns the release `orders` to revision 41.",
+          "answer": "rollback",
+          "why": "Helm stores each upgrade as a numbered revision, listed by `helm history`. A rollback creates a new revision with the old manifests, much like `kubectl rollout undo` for a single Deployment."
+        }
+      ],
+      "explain": [
+        {
+          "id": "kubernetes.debugging.e1",
+          "prompt": "You shipped a deploy and the new pods are in CrashLoopBackOff. Talk me through how you debug it.",
+          "seconds": 120,
+          "modelAnswer": "First, impact: with a rolling update and readiness probes, the old ReplicaSet is probably still serving, which I confirm with kubectl get pods and rollout status. If users are affected I run kubectl rollout undo or redeploy the last good tag, then debug without pressure. CrashLoopBackOff means the image pulled and the process started, then exited, so the cause is the app or its configuration, not scheduling or the registry. I run kubectl logs on the pod with --previous to see the output of the crashed run, since the current one may be empty. Then kubectl describe pod for Last State: exit code 1 is an unhandled exception, typically missing configuration such as a connection string or a Secret key that was renamed; 137 with OOMKilled means the memory limit; kills at the same interval after start with probe failures in Events mean liveness is too aggressive, often a missing startup probe. I check namespace events too. The fix goes into git and through the pipeline, and I add a check, such as failing the pipeline on rollout status, so it is caught earlier next time.",
+          "rubric": [
+            "Checks impact first and rolls back if users are affected",
+            "Knows CrashLoopBackOff means started then exited, so app or config",
+            "Uses kubectl logs --previous",
+            "Uses describe for exit code and reason: 1, 137 OOMKilled, probe kills",
+            "Considers liveness or startup probe misconfiguration",
+            "Fix through git and pipeline, plus a guard against recurrence"
+          ]
+        }
+      ],
+      "scenarios": [
+        {
+          "id": "kubernetes.debugging.s1",
+          "situation": "Friday 17:00, the pipeline deploys `orders-api` 2.3.0 to production. Two new pods are in CrashLoopBackOff, the old pods still serve (`maxUnavailable: 0`), and `kubectl logs --previous` shows `ConnectionStrings:Orders not found`. The same release renamed the Secret key from `connection-string` to `connectionString`.",
+          "question": "What do you do?",
+          "options": [
+            {
+              "text": "Run `kubectl rollout undo` (or redeploy 2.2.x) to end the stalled rollout, fix the key reference in git so manifest and Secret agree, and redeploy through the pipeline with `rollout status` gating success.",
+              "verdict": "best",
+              "why": "Users are fine, but a stalled rollout blocks the next deploy and confuses the on-call; returning to a clean state and fixing the mismatch at its source is the safe Friday move."
+            },
+            {
+              "text": "Add the old key `connection-string` back to the Secret by hand so the new pods start.",
+              "verdict": "ok",
+              "why": "Gets 2.3.0 running quickly, but the live Secret now differs from git and whoever touches it next may remove the key again."
+            },
+            {
+              "text": "Set `maxUnavailable: 100%` and re-apply so the rollout stops waiting for the new pods.",
+              "verdict": "bad",
+              "why": "That would take down the healthy old pods and replace them with crashing ones, turning a stalled deploy into a full outage."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "boss": {
+    "questions": [
+      {
+        "id": "kubernetes.boss.1",
+        "prompt": "We run our C# API in Docker on ECS today. Walk me through what you would set up to run it on Kubernetes in production.",
+        "seconds": 180,
+        "modelOutline": "Map ECS concepts first: task definition to pod template, ECS service to Deployment, target group and ALB rules to Service plus Gateway API HTTPRoute (not the retired Ingress NGINX). Deployment in its own namespace with labels, image pinned by tag or digest, non-root .NET 8+ image on port 8080. Probes: startup, shallow liveness, readiness with dependency checks via ASP.NET Core health checks. Graceful shutdown: preStop sleep, terminationGracePeriodSeconds above drain time, Kestrel drains on SIGTERM. Config in a ConfigMap as `Section__Key` env vars; secrets from Secrets Manager through External Secrets Operator with Pod Identity, etcd encrypted, RBAC tight. Requests and memory limits from measured usage, HPA on CPU, PDB, replicas spread over zones. Pipeline: build, push to ECR, helm upgrade or kubectl apply from git, rollout status gating, rollback path. Observability: logs to stdout, metrics, alerts on restarts and throttling.",
+        "rubric": [
+          "Maps ECS concepts to Deployment, Service and Gateway API",
+          "Readiness, liveness and startup probes used correctly",
+          "Graceful shutdown with preStop and grace period",
+          "ConfigMap for settings, Secrets from an external store, not git",
+          "Requests and limits set from measurement; HPA and PDB",
+          "Declarative manifests or Helm deployed from a pipeline with rollout status",
+          "Rollback plan and basic observability"
+        ]
+      },
+      {
+        "id": "kubernetes.boss.2",
+        "prompt": "A deploy just went out and users see errors. Some new pods are Running 0/1, others are in CrashLoopBackOff. Walk me through diagnosing and recovering.",
+        "seconds": 180,
+        "modelOutline": "Stabilise first: check whether old pods still serve; if users are affected, `kubectl rollout undo` or redeploy the last good tag, and pause the pipeline. Then diagnose by status. CrashLoopBackOff: `kubectl logs --previous` for the crashed run, `describe pod` for exit code (1 exception, 137 OOMKilled) and probe kills; likely missing config or Secret, failed migration. Running 0/1: readiness failing; check probe path and port (8080 on .NET 8+), and whether readiness checks a dependency that is down. Errors despite healthy-looking pods: Service selector and EndpointSlices, Gateway route. Check namespace events sorted by time and diff the release against the previous one (helm history or git). Fix in git, redeploy via pipeline, gate on rollout status. Afterwards: why staging did not catch it, add a smoke test or progressive rollout.",
+        "rubric": [
+          "Restores service first with rollback and checks blast radius",
+          "Uses logs --previous for CrashLoopBackOff",
+          "Uses describe and exit codes, including OOMKilled 137",
+          "Diagnoses 0/1 READY as readiness probe, checks path and port",
+          "Checks Service selectors, endpoints and events",
+          "Diffs the release against the previous good one",
+          "Fixes through git and pipeline, adds a guard"
+        ]
+      },
+      {
+        "id": "kubernetes.boss.3",
+        "prompt": "Our data-processing service consumes from Kafka and load varies tenfold during the day. How would you run and scale the consumers on Kubernetes without losing or duplicating work during deploys and scale-downs?",
+        "seconds": 180,
+        "modelOutline": "Run consumers as a Deployment with no Service, since they pull. Parallelism is capped by partition count, so maxReplicas at most the partitions. Scale on consumer lag rather than CPU: KEDA's Kafka scaler feeds an HPA, with a scale-down stabilization window to avoid flapping and rebalance storms. Requests and memory limits from measured batch sizes; no CPU limit if throttling would build lag. Graceful shutdown: on SIGTERM stop polling, finish the in-flight batch, commit offsets, leave the group; terminationGracePeriodSeconds longer than one batch. Use cooperative-sticky assignment to reduce rebalance pauses. Processing is at-least-once, so make handlers idempotent with keys or upserts in Postgres or SQL Server. Liveness checks the poll loop, not the broker. PDB for node drains, rollout with maxUnavailable tuned. Monitor lag, rebalances and restarts.",
+        "rubric": [
+          "Deployment of consumers, replicas capped by partition count",
+          "Autoscale on consumer lag (KEDA or external metric), not just CPU",
+          "Scale-down stabilization to avoid rebalance storms",
+          "SIGTERM handling: finish batch, commit offsets, leave group; adequate grace period",
+          "Idempotent processing because delivery is at-least-once",
+          "Sensible requests and limits; probes that do not restart on broker blips",
+          "PDB and monitoring of lag and rebalances"
+        ]
+      }
+    ]
+  }
+}

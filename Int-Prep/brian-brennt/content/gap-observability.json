@@ -1,0 +1,690 @@
+{
+  "tier": {
+    "id": "observability",
+    "name": "Observability",
+    "level": 1,
+    "tease": "1 in 100 users waits 9 seconds. Your average latency looks fine. Where do you look?"
+  },
+  "nodes": [
+    {
+      "id": "observability.signals",
+      "title": "Logs, metrics, traces: which one?",
+      "tease": "Your logs say 'timeout' 4,000 times. Which request was it, and in which service?",
+      "primer": {
+        "problem": "When a user says the export button hangs, you need to find their request among millions, follow it across the API, the queue and the worker, and see whether it is one unlucky user or everyone. Without planned telemetry you are grepping text files on five machines and guessing.",
+        "picture": "Three signals, three jobs. **Metrics** are cheap numbers over time, like the counters in Windows Performance Monitor: they tell you *that* something is wrong. **Traces** are the request's itinerary across services, like a SQL Server execution plan for a whole distributed call: they tell you *where*. **Logs** are the detailed diary lines, like `ILogger` output: they tell you *why*. The **trace id** stamped on every log line is the thread that ties them together.",
+        "sketch": "alert (metric: error rate up)\n   |  click exemplar / filter by time\n   v\ntrace 4bf92f... : api -> kafka -> worker (worker span red)\n   |  filter logs by trace_id\n   v\nlog: {\"level\":\"Error\",\"trace_id\":\"4bf92f...\",\"msg\":\"S3 403\"}",
+        "terms": [
+          {
+            "term": "Telemetry signal",
+            "def": "One kind of observability data: metrics, traces or logs, each collected and stored differently."
+          },
+          {
+            "term": "Structured logging",
+            "def": "Writing log events as named fields, usually JSON, instead of free text, so they can be filtered and aggregated."
+          },
+          {
+            "term": "Correlation id",
+            "def": "An identifier carried through every step of one request so all its records can be found together."
+          },
+          {
+            "term": "Trace id",
+            "def": "The W3C-standard 128-bit id shared by every span and log line belonging to one distributed request."
+          },
+          {
+            "term": "Exemplar",
+            "def": "A sample trace id attached to a metric data point, letting you jump from a latency spike to one real request."
+          }
+        ]
+      },
+      "lesson": {
+        "body": "Observability means you can answer new questions about production without shipping new code. The three signals trade cost against detail. **Metrics** are pre-aggregated numbers: a counter of requests per route costs the same whether you serve ten requests or ten million, so they are what you alert on and keep for months. **Traces** record one request as a tree of timed spans across services; they show where the time went but are usually sampled because storing every one is expensive. **Logs** carry the richest detail per event and are the most expensive per byte, so you keep them shorter and make them queryable.\n\n**Structured logging** is the non-negotiable part. In ASP.NET Core, `logger.LogInformation(\"Order {OrderId} failed after {Attempts}\", id, n)` keeps `OrderId` and `Attempts` as fields, not just text; string interpolation (`$\"Order {id}\"`) throws that away and creates a unique message per call. A logging **scope** (`BeginScope`) adds fields like `TenantId` to every line inside it.\n\nThe glue is the **trace id**. With OpenTelemetry in .NET, `Activity.Current` holds the active span, and the OpenTelemetry logging provider stamps `TraceId` and `SpanId` on every `ILogger` record automatically. Application Insights does the same with its `operation_Id`. A custom `X-Correlation-Id` header predates this; today the W3C `traceparent` header does the job across vendors.\n\nThe workflow is: a metric tells you *that* (error rate on `/export` jumped), a trace tells you *where* (the worker's S3 call is slow), the logs filtered by that trace id tell you *why* (403, expired credentials). OpenTelemetry logs are stable in .NET and Java; in Python and JavaScript they were still in development as of late 2026, so check the status page before promising them.",
+        "snippet": "using var scope = logger.BeginScope(new Dictionary<string, object>\n{\n    [\"TenantId\"] = tenantId\n});\n\n// Good: template with named holes -> OrderId, Attempts become fields\nlogger.LogWarning(\"Order {OrderId} failed after {Attempts} attempts\", orderId, attempts);\n\n// Bad: interpolation -> one opaque string, no fields, unique message per order\nlogger.LogWarning($\"Order {orderId} failed after {attempts} attempts\");\n\n// With the OpenTelemetry logging provider, each record also carries\n// TraceId and SpanId from Activity.Current, so it joins the trace.",
+        "snippetLang": "csharp",
+        "source": {
+          "title": "OpenTelemetry: Observability primer",
+          "url": "https://opentelemetry.io/docs/concepts/observability-primer/"
+        }
+      },
+      "cards": [
+        {
+          "id": "observability.signals.c1",
+          "type": "mc",
+          "prompt": "Which signal should drive your paging alerts for a high-traffic API?",
+          "options": [
+            "Traces, because they show every hop",
+            "Logs, because they contain the error message",
+            "Metrics, because they are cheap, aggregated and complete",
+            "Whichever the vendor dashboard shows first"
+          ],
+          "answer": 2,
+          "why": "Metrics cover every request at fixed cost, so a rate or percentile is trustworthy. Traces are usually sampled, so counting them undercounts; logs work for alerting but are costly to aggregate at volume."
+        },
+        {
+          "id": "observability.signals.c2",
+          "type": "mc",
+          "prompt": "In ASP.NET Core, why prefer `LogInformation(\"User {UserId} logged in\", id)` over `LogInformation($\"User {id} logged in\")`?",
+          "options": [
+            "Interpolation is slower to compile",
+            "The template keeps UserId as a queryable field and one template per message",
+            "Interpolated strings are not written to the console provider",
+            "The template version hides the user id from the log"
+          ],
+          "answer": 1,
+          "why": "Message templates make structured logs: the backend can filter on `UserId` and group by template. Interpolation renders a plain string first, so the field is lost and every id produces a different message."
+        },
+        {
+          "id": "observability.signals.c3",
+          "type": "tf",
+          "prompt": "Because traces show every span of a request, you can count traces to compute an accurate request error rate.",
+          "answer": false,
+          "why": "Most systems sample traces, often at a few percent, so trace counts are a skewed subset. Error rates come from metrics, which count every request."
+        },
+        {
+          "id": "observability.signals.c4",
+          "type": "cloze",
+          "prompt": "With the OpenTelemetry logging provider in .NET, every ILogger record gets the TraceId and SpanId of ___, which is how logs join their trace.",
+          "answer": "Activity.Current",
+          "why": "In .NET a span is a `System.Diagnostics.Activity`; the ambient `Activity.Current` flows through async calls, and the logging provider copies its ids onto each record."
+        }
+      ],
+      "explain": [
+        {
+          "id": "observability.signals.e1",
+          "prompt": "Explain logs, metrics and traces, and walk me through how you would use them together to debug a slow endpoint.",
+          "seconds": 120,
+          "modelAnswer": "They answer different questions at different costs. Metrics are aggregated numbers, request counts, error counts, latency histograms, so they are cheap, complete and what I alert on. Traces follow one request across services as a tree of timed spans, so they show where time goes, but they are usually sampled. Logs are detailed events, the richest and most expensive, so they must be structured to be useful. In .NET I log with message templates so fields like OrderId stay queryable, and the OpenTelemetry provider stamps the trace id on every line. To debug a slow endpoint: the latency histogram shows p99 on that route jumped at 14:05 while the median stayed flat, so it is a subset of requests. I open an exemplar or filter traces for that route above two seconds and see the time sits in one downstream call, say a database query or an S3 read. Then I filter logs by that trace id to see the actual error or the parameters that made it slow. Metric for that, trace for where, logs for why.",
+          "rubric": [
+            "Metrics: aggregated, cheap, complete, used for alerting",
+            "Traces: per-request span tree, usually sampled",
+            "Logs: richest detail, must be structured",
+            "Trace id on log lines as the join key",
+            "Concrete flow: metric -> trace -> logs",
+            "Mentions percentiles, not averages, for latency"
+          ]
+        }
+      ],
+      "scenarios": [
+        {
+          "id": "observability.signals.s1",
+          "situation": "Your team's ASP.NET Core API, a Kafka topic and a .NET worker process uploads for a client. Support says some uploads 'vanish'. Today each service logs free-text lines to its own CloudWatch log group, with no shared id, and you have one sprint.",
+          "question": "What do you do first?",
+          "options": [
+            {
+              "text": "Add OpenTelemetry to all three services so W3C trace context flows through HTTP and Kafka headers, and switch logs to structured templates that carry the trace id.",
+              "verdict": "best",
+              "why": "One change gives a join key across every hop and makes logs filterable; you can then follow a vanished upload end to end."
+            },
+            {
+              "text": "Generate a GUID in the API, put it in a custom header and Kafka message field, and log it everywhere by hand.",
+              "verdict": "ok",
+              "why": "It works and is what many teams did before W3C trace context, but you hand-roll propagation that OpenTelemetry already does and get no timing data."
+            },
+            {
+              "text": "Raise every service to Debug log level so the missing uploads show up somewhere.",
+              "verdict": "bad",
+              "why": "More unstructured text with no shared id is still unjoinable, and Debug volume multiplies the log bill."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "observability.metrics",
+      "title": "Prometheus metrics and cardinality",
+      "tease": "One innocent user_id label took the monitoring server down. How does a label do that?",
+      "primer": {
+        "problem": "You need to know, every few seconds, how many requests each endpoint serves, how many fail and how long they take, across dozens of instances, cheaply enough to keep for months. You also need to avoid a metrics bill or memory blow-up caused by one careless line of code.",
+        "picture": "Prometheus **scrapes**: every 15 seconds or so it calls `/metrics` on each instance and stores the numbers. Each unique combination of metric name plus **labels** is its own **time series**, like each distinct `GROUP BY` row in SQL Server becoming its own table. `http_requests_total{route=\"/orders\",status=\"500\"}` is one series. Add a label with a million values and you created a million tables. Queries in **PromQL** then compute rates and percentiles across those series.",
+        "terms": [
+          {
+            "term": "Time series",
+            "def": "One stream of timestamped values identified by a metric name plus one exact set of label values."
+          },
+          {
+            "term": "Label",
+            "def": "A key-value pair on a metric, like route or status, used to filter and group in queries."
+          },
+          {
+            "term": "Cardinality",
+            "def": "The number of distinct time series a metric produces, roughly the product of each label's distinct values."
+          },
+          {
+            "term": "Counter",
+            "def": "A number that only goes up, reset on restart, such as requests served; you query its rate."
+          },
+          {
+            "term": "Gauge",
+            "def": "A number that can go up and down, such as queue depth, memory in use or active connections."
+          },
+          {
+            "term": "Histogram",
+            "def": "Counts observations into buckets, such as request durations, so percentiles can be computed later across instances."
+          },
+          {
+            "term": "Percentile (p99)",
+            "def": "The value below which 99 percent of observations fall; p99 latency is what your slowest one percent experience."
+          }
+        ]
+      },
+      "lesson": {
+        "body": "Prometheus pulls metrics over HTTP and stores each unique name-plus-labels combination as a time series. Pick the type by what the number means. A **counter** only increases (`orders_created_total`); its raw value is meaningless, so you query `rate(orders_created_total[5m])` for per-second throughput, and `rate` handles restarts. A **gauge** goes up and down (`kafka_consumer_lag`, `jobs_in_progress`). A **histogram** counts observations into buckets (`le=\"0.1\"`, `le=\"0.5\"`, ...), and `histogram_quantile(0.99, ...)` estimates a percentile from the buckets. Because buckets add up, you can aggregate across all pods; a client-side summary computes quantiles per instance and those cannot be averaged. Prometheus 3.8 made **native histograms** stable, with automatic exponential buckets, though scraping them is still opt-in in the scrape config.\n\n**Cardinality** is the trap. Every distinct label value multiplies series: 20 routes x 5 status codes x 30 pods is 3,000 series, fine. Add `user_id` or a raw URL with ids in it and you get millions, which exhausts memory and, on hosted backends, explodes the bill. Labels must be bounded: route templates (`/orders/{id}`), status class, region. Unbounded values belong in logs and trace attributes.\n\n**Averages lie.** If 99 requests take 50 ms and one takes 10 s, the mean is about 150 ms and looks healthy while one user in a hundred waits ten seconds. Track p50, p95 and p99 from histograms.\n\nTwo checklists tell you what to measure. **RED** for request-driven services: Rate, Errors, Duration. **USE** for resources like a connection pool or a disk: Utilization, Saturation, Errors. A RED dashboard per service plus USE for its database and queue covers most interviews.",
+        "snippet": "# Throughput per route (counter -> rate)\nsum by (route) (rate(http_server_requests_total[5m]))\n\n# Error ratio\nsum(rate(http_server_requests_total{status=~\"5..\"}[5m]))\n  / sum(rate(http_server_requests_total[5m]))\n\n# p99 latency across all pods (histogram buckets add up)\nhistogram_quantile(0.99,\n  sum by (le, route) (rate(http_server_request_duration_seconds_bucket[5m])))",
+        "snippetLang": "text",
+        "source": {
+          "title": "Prometheus: Metric types",
+          "url": "https://prometheus.io/docs/concepts/metric_types/"
+        }
+      },
+      "cards": [
+        {
+          "id": "observability.metrics.c1",
+          "type": "mc",
+          "prompt": "Which metric type fits the number of Kafka messages currently waiting to be consumed?",
+          "options": [
+            "Counter",
+            "Histogram",
+            "Summary",
+            "Gauge"
+          ],
+          "answer": 3,
+          "why": "Lag rises and falls, so it is a gauge. A counter only increases, so it suits messages consumed in total, not messages waiting."
+        },
+        {
+          "id": "observability.metrics.c2",
+          "type": "mc",
+          "prompt": "A teammate adds a `customer_email` label to `http_requests_total`. What is the main risk?",
+          "options": [
+            "Cardinality explosion: one new series per email, exhausting memory and budget",
+            "PromQL cannot filter on string labels",
+            "Prometheus will reject labels containing @",
+            "Counters cannot carry more than three labels"
+          ],
+          "answer": 0,
+          "why": "Every distinct label value makes a new time series, so an unbounded value like an email multiplies storage and memory. It is also personal data in a system rarely treated as sensitive; put it in logs or trace attributes."
+        },
+        {
+          "id": "observability.metrics.c3",
+          "type": "tf",
+          "prompt": "You can average p99 values reported by summaries from ten pods to get the fleet-wide p99.",
+          "answer": false,
+          "why": "Quantiles do not average mathematically. Histograms solve this: sum the bucket counts across pods, then run `histogram_quantile` once."
+        },
+        {
+          "id": "observability.metrics.c4",
+          "type": "cloze",
+          "prompt": "For request-driven services, the RED method says to measure Rate, Errors and ___.",
+          "answer": "Duration",
+          "why": "RED covers what users feel. USE (Utilization, Saturation, Errors) is its partner for resources such as a connection pool, CPU or disk."
+        }
+      ],
+      "explain": [
+        {
+          "id": "observability.metrics.e1",
+          "prompt": "Why do we look at p99 latency rather than average latency, and how would you compute it across a fleet of pods?",
+          "seconds": 120,
+          "modelAnswer": "Averages hide the tail. Latency distributions are skewed: if most requests take 50 milliseconds and one percent take ten seconds, the mean barely moves, but one user in a hundred is having a terrible time, and with many calls per page view most users hit that tail sometimes. The p99 says what the slowest one percent see, and p50 next to it shows whether the whole distribution shifted or just the tail. To compute it across pods I record durations in a histogram, which counts observations into buckets. Bucket counts add, so in PromQL I take the rate of the bucket series, sum by le and route across all pods, and pass that to histogram_quantile with 0.99. The result is an estimate whose accuracy depends on bucket boundaries, so I put buckets near my target, say around 300 milliseconds if that is the SLO. Native histograms, stable since Prometheus 3.8, choose exponential buckets automatically. What I would not do is average per-pod p99s from summaries; quantiles do not average.",
+          "rubric": [
+            "Skewed distributions: mean hides the tail",
+            "p99 means slowest one percent; compare with p50",
+            "Histogram buckets are additive across instances",
+            "histogram_quantile over summed bucket rates",
+            "Bucket boundaries determine accuracy",
+            "Per-instance quantiles cannot be averaged"
+          ]
+        }
+      ],
+      "scenarios": [
+        {
+          "id": "observability.metrics.s1",
+          "situation": "Your .NET API exposes `http_server_request_duration_seconds` with a `path` label holding the raw URL, like `/orders/81723`. The hosted Prometheus bill tripled this month and queries time out.",
+          "question": "What do you do?",
+          "options": [
+            {
+              "text": "Replace the raw path with the route template (`/orders/{id}`), drop the old series, and keep order ids in trace attributes and logs.",
+              "verdict": "best",
+              "why": "Route templates are bounded, so series count returns to routes x status x instances, and the ids stay searchable where unbounded values belong."
+            },
+            {
+              "text": "Drop the path label entirely and keep one histogram per service.",
+              "verdict": "ok",
+              "why": "It fixes cardinality, but you lose per-endpoint latency and cannot tell which route regressed."
+            },
+            {
+              "text": "Raise the scrape interval from 15 seconds to 5 minutes to cut the volume.",
+              "verdict": "bad",
+              "why": "Series count, not sample frequency, is the problem; you still have millions of series, now with coarser data and rates that hide short incidents."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "observability.tracing",
+      "title": "Tracing with OpenTelemetry",
+      "tease": "The trace stops dead at the Kafka topic. Where did the request go?",
+      "primer": {
+        "problem": "One user click becomes an HTTP call, a database query, a Kafka message and work in another service minutes later. When it is slow or fails, you need to see the whole chain with timings, from any vendor's tooling, without rewriting code when the company changes monitoring provider.",
+        "picture": "A **trace** is a tree of **spans**; each span is a timed operation with attributes, like one node of a SQL Server execution plan but spanning services. In .NET a span is a `System.Diagnostics.Activity`. Ids travel between services in the W3C **traceparent** header, the way you would forward a header in an `HttpClient` `DelegatingHandler`. For Kafka the same header rides in message headers. **OpenTelemetry** is the vendor-neutral SDK and wire format (OTLP); the **Collector** is a relay that batches, filters, samples and forwards to any backend.",
+        "sketch": "[api] POST /export      trace 4bf9..  span a1\n  |-- [api] SQL INSERT                 span b2 (parent a1)\n  |-- [api] kafka send  -> headers: traceparent=00-4bf9..-c3..-01\n        [worker] kafka process         span d4 (parent c3)\n          |-- [worker] S3 PutObject    span e5\n\napps --OTLP--> Collector --(batch, sample)--> Jaeger / Tempo / X-Ray / vendor",
+        "terms": [
+          {
+            "term": "Span",
+            "def": "One timed operation in a trace, with a name, start, duration, status, attributes and a parent span id."
+          },
+          {
+            "term": "Context propagation",
+            "def": "Passing the trace id and parent span id across process boundaries so the next service continues the same trace."
+          },
+          {
+            "term": "traceparent",
+            "def": "The W3C header holding version, 32-hex trace id, 16-hex parent span id and sampling flags."
+          },
+          {
+            "term": "OTLP",
+            "def": "The OpenTelemetry Protocol, the standard wire format for sending traces, metrics and logs over gRPC or HTTP."
+          },
+          {
+            "term": "Collector",
+            "def": "A standalone OpenTelemetry process that receives telemetry, processes it, and exports it to one or more backends."
+          },
+          {
+            "term": "Head vs tail sampling",
+            "def": "Head sampling decides at the trace's start; tail sampling decides after the whole trace is seen."
+          }
+        ]
+      },
+      "lesson": {
+        "body": "OpenTelemetry (OTel) gives you an API, per-language SDKs, automatic instrumentation for common libraries, and OTLP. In .NET, `AddOpenTelemetry().WithTracing(...)` with the ASP.NET Core, HttpClient and SQL client instrumentations produces spans with no hand-written code; your own spans come from an `ActivitySource`. Traces are stable in nearly every language SDK.\n\n**Propagation** is what makes it distributed. Outgoing HTTP calls get a `traceparent` header like `00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01`: version, trace id, parent span id, flags (01 = sampled). The receiving service extracts it and makes its spans children of that parent. **Queues break this unless you carry it**: the producer injects the context into Kafka message headers, and the consumer extracts it when processing. With the Confluent .NET client you typically inject and extract through the `Propagators` API yourself; Java's Kafka instrumentation does it for you. For a batch consumer handling 500 messages from 500 different traces, the processing span cannot have 500 parents, so OTel messaging conventions use **span links** to each producer span instead.\n\nThe **Collector** sits between apps and backends: apps send OTLP to it, and it batches, retries, scrubs attributes, adds resource info and exports to Jaeger, Tempo, X-Ray or a vendor. Switching vendor becomes a Collector config change.\n\n**Sampling** controls cost. **Head sampling** (e.g. `ParentBased(TraceIdRatioBased(0.1))`) decides at the root and is cheap, but it drops 90% of errors too. **Tail sampling** in the Collector waits until a trace is complete, then keeps every trace with an error or over two seconds plus a few percent of the rest. It needs all spans of one trace to reach the same Collector instance, so a load-balancing exporter routes by trace id, and it holds traces in memory while it waits.",
+        "snippet": "// Producer: inject the current context into Kafka headers (Confluent.Kafka)\nvar headers = new Headers();\nPropagators.DefaultTextMapPropagator.Inject(\n    new PropagationContext(Activity.Current!.Context, Baggage.Current),\n    headers,\n    (h, key, value) => h.Add(key, Encoding.UTF8.GetBytes(value)));\nawait producer.ProduceAsync(\"exports\", new Message<string, string>\n    { Key = jobId, Value = payload, Headers = headers });\n\n// Consumer: extract it and start a CONSUMER span under that parent\nvar parent = Propagators.DefaultTextMapPropagator.Extract(default, msg.Message.Headers,\n    (h, key) => h.TryGetLastBytes(key, out var b)\n        ? new[] { Encoding.UTF8.GetString(b) } : Array.Empty<string>());\nusing var span = Source.StartActivity(\"exports process\", ActivityKind.Consumer,\n    parent.ActivityContext);",
+        "snippetLang": "csharp",
+        "source": {
+          "title": "OpenTelemetry: Context propagation",
+          "url": "https://opentelemetry.io/docs/concepts/context-propagation/"
+        }
+      },
+      "cards": [
+        {
+          "id": "observability.tracing.c1",
+          "type": "mc",
+          "prompt": "Your API's spans and your Kafka consumer's spans show up as two separate traces. Most likely cause?",
+          "options": [
+            "The consumer uses a different service.name",
+            "Trace context is not injected into and extracted from the Kafka message headers",
+            "The Collector's batch processor is reordering spans",
+            "Kafka strips all custom headers"
+          ],
+          "answer": 1,
+          "why": "HTTP instrumentation propagates context automatically; a queue does not unless the producer injects `traceparent` into message headers and the consumer extracts it. Kafka headers survive fine, and service.name only labels spans."
+        },
+        {
+          "id": "observability.tracing.c2",
+          "type": "mc",
+          "prompt": "You want to keep every trace that contains an error and only 5% of the healthy ones. Where is that decided?",
+          "options": [
+            "Head sampling with TraceIdRatioBased(0.05) in the SDK",
+            "Log level filtering in each service",
+            "Tail sampling in the Collector",
+            "The backend's retention setting"
+          ],
+          "answer": 2,
+          "why": "Only a tail sampler sees the whole trace, so it can know an error happened. Head sampling decides at the root before any error exists, so it drops 95% of failing traces too."
+        },
+        {
+          "id": "observability.tracing.c3",
+          "type": "tf",
+          "prompt": "A batch Kafka consumer processing messages from many traces should use span links to the producer spans rather than giving the processing span many parents.",
+          "answer": true,
+          "why": "A span has at most one parent. Links express 'caused by these other spans' without merging unrelated traces, which is what the OTel messaging conventions recommend for batches."
+        },
+        {
+          "id": "observability.tracing.c4",
+          "type": "cloze",
+          "prompt": "In .NET, an OpenTelemetry span is represented by the class System.Diagnostics.___.",
+          "answer": "Activity",
+          "why": "OTel .NET builds on the runtime's own `Activity` and `ActivitySource`, so libraries emit spans without depending on the OTel SDK; the SDK just listens and exports."
+        }
+      ],
+      "explain": [
+        {
+          "id": "observability.tracing.e1",
+          "prompt": "How does a trace follow a request from an HTTP API through Kafka into a background worker? What can go wrong?",
+          "seconds": 120,
+          "modelAnswer": "Each service runs the OpenTelemetry SDK. When the API receives the request, the ASP.NET Core instrumentation starts a server span, either continuing an incoming traceparent header or starting a new trace. Database and HTTP client calls become child spans automatically. When the API produces to Kafka, a producer span is created and the propagator injects the W3C traceparent, trace id, the producer span id and the sampled flag, into the message headers. The worker extracts that context when it consumes and starts a consumer span whose parent is the producer span, so the whole flow is one trace even if the worker runs minutes later. If the consumer processes a batch, it uses span links to each message's producer span because a span has one parent. What goes wrong: a client library with no instrumentation, so nobody injects headers and the trace splits in two; a proxy or serializer that drops headers; inconsistent sampling decisions, which ParentBased samplers avoid; and very long gaps that make one trace hard to read, where links can be clearer.",
+          "rubric": [
+            "Server span from incoming request or new trace",
+            "traceparent contents: trace id, parent span id, flags",
+            "Inject on produce into message headers, extract on consume",
+            "Consumer span parented to producer span",
+            "Span links for batch consumers",
+            "Failure modes: missing instrumentation, dropped headers, sampling"
+          ]
+        }
+      ],
+      "scenarios": [
+        {
+          "id": "observability.tracing.s1",
+          "situation": "Your team sends traces straight from six services to a vendor, sampling 100%. The vendor bill is now larger than the compute bill, finance wants it halved, and the on-call lead refuses to lose traces for failed requests.",
+          "question": "What do you propose?",
+          "options": [
+            {
+              "text": "Route all services through an OpenTelemetry Collector tier with a load-balancing exporter by trace id and a tail sampling policy: keep all errors and slow traces, a small percentage of the rest.",
+              "verdict": "best",
+              "why": "Tail sampling cuts volume sharply while keeping exactly the traces on-call needs, and the Collector also makes a future vendor switch a config change."
+            },
+            {
+              "text": "Set head sampling to 10% in every SDK with a ParentBased sampler.",
+              "verdict": "ok",
+              "why": "It cuts cost by 90% and keeps traces whole, but it discards 90% of error traces, which breaks the on-call lead's requirement."
+            },
+            {
+              "text": "Turn tracing off in the four least important services.",
+              "verdict": "bad",
+              "why": "Traces now have holes where those services sit, so slow requests through them become undiagnosable, and the saving is uneven and unpredictable."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "observability.alerting",
+      "title": "Alerts, SLOs and burn rates",
+      "tease": "CPU hit 95% at 3 a.m. and no user noticed. Should that alert have woken you?",
+      "primer": {
+        "problem": "Teams page on everything: CPU, memory, every exception. On-call gets fifty alerts a night, learns to ignore them, and misses the one that matters. You need alerts that fire only when users are being hurt and are worth waking a human for.",
+        "picture": "Think of a **service level objective** as a budget, like a sprint capacity. 'Ninety-nine point nine percent of export requests succeed over 30 days' leaves an **error budget** of 0.1%, about 43 minutes of full outage a month. Instead of alerting on CPU (a cause), you alert on how fast you are spending that budget (a symptom). Spending a month's budget in two days pages someone; slow leaks become a ticket. Dashboards then show causes for the human who was paged.",
+        "terms": [
+          {
+            "term": "SLI",
+            "def": "Service level indicator: a measured ratio of good events to total events, such as successful requests over all requests."
+          },
+          {
+            "term": "SLO",
+            "def": "Service level objective: a target for an SLI over a window, such as 99.9 percent over 30 days."
+          },
+          {
+            "term": "Error budget",
+            "def": "The failure an SLO allows, one minus the target; 99.9 percent leaves 0.1 percent to spend."
+          },
+          {
+            "term": "Burn rate",
+            "def": "How fast you are consuming the error budget; burn rate 1 spends exactly the budget over the window."
+          },
+          {
+            "term": "Alert fatigue",
+            "def": "When too many noisy or unactionable alerts teach on-call engineers to ignore pages, including real ones."
+          }
+        ]
+      },
+      "lesson": {
+        "body": "Alert on **symptoms**, not causes. Users feel errors, latency and missing results; they do not feel CPU at 95%. A CPU alert pages you when nothing is wrong (a batch job ran) and stays silent when something is (a deadlock at 5% CPU). Causes belong on dashboards for diagnosis. Every page should be urgent, actionable and user-affecting; anything else is a ticket or nothing.\n\nAn **SLI** is good events over valid events, measured where users see it, ideally at the load balancer or API gateway: 'requests that returned non-5xx in under 500 ms' divided by all requests. An **SLO** puts a target and a window on it: 99.9% over 30 days. The **error budget** is the 0.1% left over, about 43 minutes of total outage in 30 days. The budget is also a negotiating tool: when it is spent, the team slows releases and fixes reliability.\n\n**Burn-rate alerts** replace fixed thresholds. Burn rate 1 spends the budget exactly over 30 days. The Google SRE Workbook suggests paging at burn rate **14.4 over one hour** (2% of the month's budget gone in an hour) and at **6 over six hours** (5%), and opening a ticket at **1 over three days**. Each alert also checks a short window, such as 5 minutes for the 1-hour alert, so it stops firing soon after the problem is fixed. A slow leak no longer pages anyone at night; a full outage pages within minutes.\n\n**Dashboards**: one per service, top row the SLO and RED metrics, below that the USE metrics of its dependencies, with deploy markers. On-call opens it from the alert link. Each alert should carry a runbook link and a one-line description of user impact. Review alerts monthly: delete any that fired without anyone acting.",
+        "snippet": "# SLO: 99.9% of requests succeed -> error budget 0.001\n# Page: burn rate 14.4 over 1h, confirmed over 5m\n(\n  sum(rate(http_server_requests_total{status=~\"5..\"}[1h]))\n    / sum(rate(http_server_requests_total[1h])) > (14.4 * 0.001)\n)\nand\n(\n  sum(rate(http_server_requests_total{status=~\"5..\"}[5m]))\n    / sum(rate(http_server_requests_total[5m])) > (14.4 * 0.001)\n)",
+        "snippetLang": "text",
+        "source": {
+          "title": "Google SRE Workbook: Alerting on SLOs",
+          "url": "https://sre.google/workbook/alerting-on-slos/"
+        }
+      },
+      "cards": [
+        {
+          "id": "observability.alerting.c1",
+          "type": "mc",
+          "prompt": "Which of these should page an on-call engineer at night?",
+          "options": [
+            "Checkout error ratio burning the monthly error budget 14 times too fast",
+            "CPU above 90% on one of eight pods for ten minutes",
+            "A single NullReferenceException in the logs",
+            "Disk 70% full with growth of 1% per week"
+          ],
+          "answer": 0,
+          "why": "Fast budget burn means users are failing right now and the budget will be gone soon. High CPU on one pod may hurt nobody, one exception is noise, and slow disk growth is a daytime ticket."
+        },
+        {
+          "id": "observability.alerting.c2",
+          "type": "mc",
+          "prompt": "A 30-day SLO of 99.9% availability leaves roughly how much total downtime?",
+          "options": [
+            "About 4 minutes",
+            "About 7 hours",
+            "About 1 day",
+            "About 43 minutes"
+          ],
+          "answer": 3,
+          "why": "0.1% of 43,200 minutes is 43.2 minutes. 99.99% would leave about 4 minutes, which is why each extra nine costs so much more engineering."
+        },
+        {
+          "id": "observability.alerting.c3",
+          "type": "tf",
+          "prompt": "A burn rate of 1 means the service will use exactly its whole error budget by the end of the SLO window.",
+          "answer": true,
+          "why": "Burn rate is consumption relative to the budgeted pace; 1 lands exactly on budget, and 14.4 sustained for an hour spends 2% of a 30-day budget."
+        },
+        {
+          "id": "observability.alerting.c4",
+          "type": "cloze",
+          "prompt": "Page on ___, such as user-facing errors and latency, and keep causes like CPU and memory on dashboards.",
+          "answer": "symptoms",
+          "why": "Symptoms track user pain directly. Causes have many harmless spikes and miss failures with unusual causes, so as pages they are noisy and incomplete at once."
+        }
+      ],
+      "explain": [
+        {
+          "id": "observability.alerting.e1",
+          "prompt": "Our on-call gets forty alerts a night and ignores most of them. How would you fix our alerting?",
+          "seconds": 120,
+          "modelAnswer": "First I would audit: list every alert from the last month and whether anyone took action. Anything that fired without action gets deleted or turned into a ticket or a dashboard panel. Then I would rebuild paging around symptoms users feel. For each user-facing service, define an SLI, the ratio of good requests to all requests, measured at the edge, with good meaning non-5xx and under a latency threshold, and agree an SLO with the product owner, say 99.9% over 30 days. Page on burn rate rather than raw thresholds: a fast-burn alert at around 14.4 times over one hour confirmed over five minutes, a medium one at six times over six hours, and slow burns go to a ticket queue. Causes such as CPU, memory, queue depth and connection pool usage move to the service dashboard, linked from every alert along with a runbook. Finally, I would make alert review a monthly ritual so noise does not creep back, and track pages per shift as a metric of its own.",
+          "rubric": [
+            "Audit and delete unactionable alerts",
+            "Symptoms over causes",
+            "SLI as good over total, measured near users",
+            "SLO agreed with the business, error budget",
+            "Multi-window burn-rate alerts, page vs ticket",
+            "Runbooks, dashboards for causes, periodic review"
+          ]
+        }
+      ],
+      "scenarios": [
+        {
+          "id": "observability.alerting.s1",
+          "situation": "Your service has an alert 'error rate > 1% for 1 minute'. It pages two or three times a week for blips that recover on their own, and last month it missed a slow failure that returned 0.5% errors for four days.",
+          "question": "What do you change?",
+          "options": [
+            {
+              "text": "Define a 99.9% SLO and replace the threshold with multi-window burn-rate alerts: page on fast burn, ticket on slow burn.",
+              "verdict": "best",
+              "why": "Fast-burn windows ignore one-minute blips, while the slow-burn alert catches 0.5% for days, which is five times the budget pace; both are tied to user impact."
+            },
+            {
+              "text": "Raise the threshold to 2% for 10 minutes.",
+              "verdict": "ok",
+              "why": "It cuts blip pages, but the four-day slow failure stays invisible, and the numbers are still arbitrary rather than tied to a budget."
+            },
+            {
+              "text": "Keep the alert and add CPU and memory alerts to catch the slow failure earlier.",
+              "verdict": "bad",
+              "why": "Cause alerts add noise and would not have caught a 0.5% error leak, which likely showed no resource symptom at all."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "observability.agents",
+      "title": "Observing async jobs and LLM agents",
+      "tease": "A 40-minute generation job: one trace or forty? And who is paying for the tokens?",
+      "primer": {
+        "problem": "Long-running jobs and LLM agents fail in ways a request dashboard misses: a job sits in a queue for an hour, an agent loops on a tool twenty times, a prompt change doubles the token bill, or a trace quietly stores a customer's document. You need to see progress, cost and quality without leaking data.",
+        "picture": "Treat a job like a Kafka message's life: enqueue, wait, run, finish, each with its own timing. An agent run is a trace whose spans are model calls and tool calls, much like an execution plan where each operator shows its cost, except here the cost is **tokens** and money. OpenTelemetry's **GenAI semantic conventions** name the attributes (`gen_ai.usage.input_tokens`, `gen_ai.request.model`) so any backend understands them. Prompt and response text is opt-in, like turning on sensitive data logging in EF Core: off by default.",
+        "terms": [
+          {
+            "term": "Span link",
+            "def": "A reference from one span to another in a different trace, meaning related or caused-by, without parenthood."
+          },
+          {
+            "term": "Queue time",
+            "def": "Time a job spends waiting between enqueue and the start of processing, separate from processing time."
+          },
+          {
+            "term": "Semantic conventions",
+            "def": "OpenTelemetry's agreed names and meanings for attributes and metrics, so tools interpret data the same way."
+          },
+          {
+            "term": "gen_ai.* attributes",
+            "def": "OpenTelemetry GenAI convention attributes for model, provider, operation and token usage on model and agent spans."
+          },
+          {
+            "term": "Token usage",
+            "def": "Input and output tokens a model call consumed; the main driver of LLM cost and a large part of latency."
+          },
+          {
+            "term": "Online evaluation",
+            "def": "Scoring a sample of live agent outputs, by rules or a judge model, to monitor quality over time."
+          }
+        ]
+      },
+      "lesson": {
+        "body": "**Async jobs.** Measure what the user waits for, split into parts: **queue time** (enqueued to started), **run time**, and end-to-end. Export gauges for queue depth and age of the oldest job, a counter of jobs by outcome, and a histogram of durations by job type. Age of oldest job catches stuck workers that depth alone misses. For tracing, one 40-minute trace with thousands of spans is hard to read and may outlive the tail sampler's buffer. A common pattern: the API's request trace ends at enqueue; the worker starts a new trace per job or per step, **linked** to the enqueue span; and a `job.id` attribute on every span and log line ties them together. Report progress as an event or a gauge so 'still running' is distinguishable from 'stuck'.\n\n**LLM agents.** The OpenTelemetry GenAI semantic conventions define spans for model calls (`chat {model}`), tool calls (`execute_tool`) and agent runs (`invoke_agent {agent name}`), with attributes such as `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens`, plus metrics `gen_ai.client.token.usage` and `gen_ai.client.operation.duration`. As of late 2026 they are still marked **Development**, so names can change; pin the instrumentation version. Cost is tokens times price per model, so record tokens per call and aggregate by agent, tenant and model; a step-count histogram catches loops.\n\n**Data.** Prompts, tool arguments and outputs often contain customer documents or personal data. The conventions keep content capture **off by default**. Record ids, sizes, model, token counts, tool names, durations and outcomes; if content is needed for evaluation, send it to a separate store with tight access and short retention, after redaction. Keep `gen_ai.conversation.id` and user ids out of metric labels: they are unbounded.\n\n**Quality** needs its own signal: sample live outputs into an online evaluation, rules or a judge model, and chart the score next to latency and cost.",
+        "snippet": "span: invoke_agent storyboard-writer        (trace A, 38 s)\n  gen_ai.operation.name   = invoke_agent\n  gen_ai.agent.name       = storyboard-writer\n  gen_ai.usage.input_tokens  = 18234\n  gen_ai.usage.output_tokens = 2911\n  job.id                  = job_7f3c        <- also on logs\n  |-- chat claude-sonnet-...                 (11 s)\n  |     gen_ai.provider.name  = anthropic\n  |     gen_ai.request.model  = claude-sonnet-...\n  |-- execute_tool search_assets             (2 s)\n  |-- chat claude-sonnet-...                 (19 s)\n  links: -> enqueue span in trace Z (API request)\n# no prompt or completion text unless content capture is opted in",
+        "snippetLang": "text",
+        "source": {
+          "title": "OpenTelemetry: Semantic conventions for generative AI systems",
+          "url": "https://opentelemetry.io/docs/specs/semconv/gen-ai/"
+        }
+      },
+      "cards": [
+        {
+          "id": "observability.agents.c1",
+          "type": "mc",
+          "prompt": "Which metric best catches a worker pool that has silently stopped picking up jobs?",
+          "options": [
+            "Average job duration",
+            "Total jobs completed since startup",
+            "Age of the oldest job in the queue",
+            "Worker CPU utilization"
+          ],
+          "answer": 2,
+          "why": "If nothing is consumed, the oldest job keeps aging even when depth is low. Average duration and completed totals just stop changing, which looks the same as a quiet night."
+        },
+        {
+          "id": "observability.agents.c2",
+          "type": "mc",
+          "prompt": "Where should an agent's per-tenant token cost come from?",
+          "options": [
+            "A metric label per conversation id",
+            "gen_ai.usage.input_tokens and output_tokens per model call, multiplied by model price and aggregated by tenant",
+            "Estimating tokens from prompt character count in the logs",
+            "The provider's monthly invoice"
+          ],
+          "answer": 1,
+          "why": "Recording the reported usage on every call lets you split cost by tenant, agent and model at any granularity. A conversation-id label explodes cardinality, and the invoice cannot tell you which feature spent it."
+        },
+        {
+          "id": "observability.agents.c3",
+          "type": "tf",
+          "prompt": "As of late 2026 the OpenTelemetry GenAI semantic conventions are stable, so attribute names will not change.",
+          "answer": false,
+          "why": "They are still marked Development, and older instrumentations used names such as `gen_ai.system` that were since replaced by `gen_ai.provider.name`. Pin versions and expect renames."
+        },
+        {
+          "id": "observability.agents.c4",
+          "type": "cloze",
+          "prompt": "To connect a worker's job trace to the API request trace that enqueued it, without making one huge trace, you use a span ___.",
+          "answer": "link",
+          "why": "A link says 'caused by that span' across traces. Each trace stays readable and is sampled on its own terms, and you can still click from the job back to the request."
+        }
+      ],
+      "explain": [
+        {
+          "id": "observability.agents.e1",
+          "prompt": "You are shipping an LLM agent that runs as a background job for minutes at a time. How would you make it observable in production?",
+          "seconds": 150,
+          "modelAnswer": "I would cover four things: the job, the agent's steps, cost, and quality, without leaking data. For the job, metrics for queue depth, age of the oldest job, queue time and run time histograms by job type, and a counter by outcome. The API's trace ends at enqueue; the worker starts its own trace linked to the enqueue span, with a job id on every span and log line, and emits progress so stuck and slow look different. For the agent, OpenTelemetry spans following the GenAI conventions: invoke_agent for the run, a chat span per model call with model, provider and token usage, and execute_tool spans for tools, plus a histogram of steps per run to catch loops. Those conventions are still in development, so I pin versions. Cost comes from token counts times price, aggregated by tenant, agent and model, with an alert on cost per run drifting. Content capture stays off; I log ids, sizes and outcomes, and send a redacted sample of outputs to an online evaluation whose score sits on the dashboard next to latency and cost.",
+          "rubric": [
+            "Queue time vs run time, oldest-job age, outcomes",
+            "Separate job trace linked to enqueue span, job id everywhere",
+            "GenAI spans: agent run, model calls, tool calls with token usage",
+            "Cost from tokens by tenant/agent/model; loop detection",
+            "Content capture off by default, redaction, no unbounded labels",
+            "Online evaluation of output quality"
+          ]
+        }
+      ],
+      "scenarios": [
+        {
+          "id": "observability.agents.s1",
+          "situation": "A media client's agent generates audio scripts from uploaded manuscripts. Product wants to debug bad outputs, finance wants cost per customer, and legal reminds you the manuscripts are unpublished and confidential. Today traces include full prompts and completions.",
+          "question": "What do you do?",
+          "options": [
+            {
+              "text": "Turn content capture off in tracing, keep token usage, model and tool spans with tenant as a span attribute, and send a redacted, access-controlled sample of outputs with short retention to an evaluation store.",
+              "verdict": "best",
+              "why": "It serves all three: cost by tenant from token attributes, debugging through structure plus a controlled sample, and confidential text out of the general-purpose telemetry backend."
+            },
+            {
+              "text": "Keep full content in traces but shorten trace retention to seven days.",
+              "verdict": "ok",
+              "why": "It limits exposure time, but every engineer with dashboard access can still read unpublished manuscripts, and many vendors copy data into indexes and backups."
+            },
+            {
+              "text": "Add tenant id and prompt hash as metric labels so finance and product can slice everything.",
+              "verdict": "bad",
+              "why": "Prompt hashes are unbounded, so cardinality explodes, and the content problem in traces is untouched."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "boss": {
+    "questions": [
+      {
+        "id": "observability.boss.1",
+        "prompt": "We run asynchronous generation jobs that can take ten minutes or more: an API accepts the request, puts it on a queue, and workers call several models. Design the observability for this system.",
+        "seconds": 180,
+        "modelOutline": "Start with what users feel: time from submit to result and the share of jobs that succeed, as SLIs with an SLO. Metrics: RED on the API; queue depth, age of the oldest job, queue time and run time histograms per job type, outcome counters; model-call latency and token usage. Tracing with OpenTelemetry: API trace ends at enqueue, traceparent in message headers, worker trace per job linked to the enqueue span, job id on every span and log line; tail sampling in a Collector keeping errors and slow jobs. Structured logs with trace and job ids, no customer content. Alerting: burn-rate alerts on the job SLO, oldest-job age for stuck workers; causes on dashboards. Cost per job from token counts.",
+        "rubric": [
+          "SLIs for end-to-end job latency and success, with an SLO",
+          "Queue time separate from run time; oldest-job age",
+          "Context propagated through the queue; linked worker traces",
+          "Job id and trace id on structured logs",
+          "Collector with tail sampling",
+          "Burn-rate or symptom-based alerting, causes on dashboards",
+          "Token usage and cost per job",
+          "No sensitive content in telemetry"
+        ]
+      },
+      {
+        "id": "observability.boss.2",
+        "prompt": "Our p99 latency on the main API doubled after yesterday's release, but the average barely moved. Walk me through how you would find the cause.",
+        "seconds": 180,
+        "modelOutline": "Confirm and scope with metrics first: histogram_quantile by route, instance and version label against the deploy marker; is it one route, one pod, one tenant, or everything? The average not moving means a tail, a small share of slow requests. Then traces: filter for that route above the p99 threshold after the release, or click exemplars, and compare span breakdowns with fast traces; look for a new N+1 query, a lock, a cold cache, a synchronous external call, or connection pool waits. Check USE metrics of dependencies: database, pool saturation, GC pauses. Read logs by trace id for those slow requests. Decide: roll back if the SLO budget is burning, fix forward if not. Afterwards add the missing alert or panel.",
+        "rubric": [
+          "Explains why the mean hides a tail regression",
+          "Slices the histogram by route, instance, version, deploy marker",
+          "Uses exemplars or trace search for slow requests",
+          "Compares slow vs fast trace span breakdowns",
+          "Checks dependency saturation (USE): DB, pool, GC",
+          "Uses trace id to read logs for the slow requests",
+          "Rollback decision tied to error budget or impact",
+          "Follow-up: alert or dashboard gap closed"
+        ]
+      },
+      {
+        "id": "observability.boss.3",
+        "prompt": "We are putting LangGraph agents into production on AWS. How do we know what they cost, whether they are working well, and that they do not leak customer data through our monitoring?",
+        "seconds": 180,
+        "modelOutline": "Instrument with OpenTelemetry following the GenAI semantic conventions: a span per agent run, per model call with model, provider and input and output tokens, per tool call; note the conventions are still Development, so pin versions. Export via a Collector to the chosen backend, X-Ray, a vendor or an LLM tracing tool. Cost: tokens times price, aggregated by agent, tenant and model, cost-per-run histograms, alerts on drift; step-count histograms catch loops. Quality: online evaluation of sampled outputs, rule checks and judge-model scores, plus guardrail trigger counts, charted with latency and cost. Data: content capture off by default, redaction in the Collector, separate access-controlled eval store with short retention, no conversation ids as metric labels.",
+        "rubric": [
+          "OpenTelemetry GenAI spans for runs, model calls and tools",
+          "Knows the GenAI conventions are not yet stable",
+          "Token usage turned into cost by tenant, agent and model",
+          "Loop or step-count detection",
+          "Online evaluation and guardrail metrics for quality",
+          "Content capture off, redaction, restricted eval store",
+          "Collector as the place to scrub and route",
+          "Avoids high-cardinality labels"
+        ]
+      }
+    ]
+  }
+}
