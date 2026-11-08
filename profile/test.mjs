@@ -2,7 +2,9 @@
 // Offline checks for the profile repo: skills.yml is well-formed, the matcher behaves, the CV rule holds.
 //   node test.mjs
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { teaches, tierLabel, readManifest, contentDir } from './lib/packs.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { compare, allowed, hashes, subset, deletable, unbundle, statePaths } from './lib/state.mjs';
@@ -180,6 +182,30 @@ test('cv: wanted skills stay off the shared CV; no shared row is over the cap', 
   const perRow = {};
   for (const s of shared) { const r = CV_ROW_OF[s.category] ?? s.category; perRow[r] = (perRow[r] ?? 0) + 1; }
   for (const [r, n] of Object.entries(perRow)) assert.ok(n <= CV_ROW_MAX, `${r} row has ${n}`);
+});
+
+test('a tier id is not a pack: reports say "no pack" until packs.json registers one', () => {
+  const m = { tiers: ['aws', 'kubernetes'], packs: ['content/gap-kubernetes.json'] };
+  assert.equal(tierLabel(m, { id: 'kubernetes', tier: 'kubernetes' }), 'kubernetes');
+  assert.equal(tierLabel(m, { id: 'go', tier: 'go' }), 'no pack', 'tailor set the tier; nobody wrote the pack');
+  assert.equal(tierLabel(m, { id: 'terraform', tier: 'aws' }), 'aws', 'an original tier teaches it');
+  assert.equal(tierLabel(m, { id: 'figma', tier: 'cv' }), 'no pack');
+  assert.equal(tierLabel(m, { id: 'figma' }), 'no pack');
+  assert.equal(tierLabel(m, undefined), 'no pack');
+  assert.equal(teaches(m, { id: 'kubernetes' }), true, 'a registered gap pack teaches its skill before skills.yml has the tier');
+});
+
+test('every pack in packs.json exists and validates; every listed tier has a pack', () => {
+  const pipeline = loadPipeline(); const m = readManifest(pipeline); const dir = path.dirname(contentDir(pipeline));
+  const tiers = new Set();
+  for (const rel of m.packs) {
+    const f = path.join(dir, rel);
+    assert.ok(existsSync(f), `${rel} is in packs.json but missing`);
+    const v = spawnSync(process.execPath, [path.join(contentDir(pipeline), 'validate.js'), f], { encoding: 'utf8' });
+    assert.equal(v.status, 0, `${rel}: ${v.stdout}${v.stderr}`);
+    tiers.add(JSON.parse(readFileSync(f, 'utf8')).tier.id);
+  }
+  assert.deepEqual(m.tiers.filter((t) => !tiers.has(t)), []);
 });
 
 test('helpers: tex escaping, url key, slug', () => {

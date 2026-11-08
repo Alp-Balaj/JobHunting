@@ -22,7 +22,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import * as yaml from 'js-yaml';
 import { ROOT, OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, urlKey, hasEvidence, companyKey, inKosovo } from '../lib/common.mjs';
 import { loadApplications, saveApplications, removeApplication, pushTargets, freezePdf, cvOf, attachCv, deleteCv, STATUSES } from '../lib/applications.mjs';
-import { hasPack, packPath, readManifest } from '../lib/packs.mjs';
+import { hasPack, packPath, readManifest, teaches } from '../lib/packs.mjs';
 import { bundle, unbundle } from '../lib/state.mjs';
 import { readFile, writeFile, newBlock, profileFiles, hashOf } from '../lib/desk-files.mjs';
 import { createMcp } from './mcp.mjs';
@@ -168,7 +168,8 @@ function state() {
     scan: { scannedAt: scan.scannedAt, stats: scan.stats, total: scan.jobs.length, summary: scan.summary ?? null },
     gapsGeneratedAt: gaps.generatedAt,
     jobs, applications, files, companies: cos,
-    backlog: gaps.backlog || [],
+    // hasPack from the manifest now, not from gaps.json: a tier id in skills.yml is not a lesson, and packs land between scans.
+    backlog: (gaps.backlog || []).map((b) => ({ ...b, hasPack: teaches(manifest, byId.get(b.id)) })),
     skills: skills.map((s) => ({ id: s.id, name: s.name, category: s.category, state: s.state, evidence: s.evidence, tier: s.tier ?? null, confirm: s.confirm ?? null, proven: hasEvidence(s), hasPack: hasPack(pipeline, s), pending: pendingPacks.includes(s.id) })),
     profileFiles: profileFiles(),
     pendingPacks, statuses: STATUSES, mode: DESK_MODE, version: VERSION,

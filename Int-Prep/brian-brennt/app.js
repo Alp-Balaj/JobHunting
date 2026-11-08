@@ -194,6 +194,12 @@ const isDue = (id) => { const r = S.cards[id]; return !!r && r.reps > 0 && r.due
 // The date that matters: the nearest upcoming interview among open applications (targets.json, from
 // profile/track.mjs), else the manually set interview date.
 const nextTarget = () => { const t = todayStr(); return (C?.targets?.applications || []).filter(a => a.interview && a.interview >= t).sort((a, b) => a.interview < b.interview ? -1 : 1)[0] || null; };
+// "Before the interview": a committed skill the game cannot teach yet is the gap that needs action first, so
+// applications holding one come first and, within each, its pack-less skills lead. Both sorts are stable.
+const packless = (s) => !(s.tier && C.tiers[s.tier]);
+const beforeInterview = () => (C?.targets?.applications || []).filter(a => a.skills.length)
+  .map(a => ({ ...a, skills: [...a.skills].sort((x, y) => packless(y) - packless(x)) }))
+  .sort((a, b) => b.skills.some(packless) - a.skills.some(packless));
 const effectiveDate = () => nextTarget()?.interview || S.settings.interviewDate || '';
 const rolling = () => S.settings.mode === 'rolling' || (S.settings.mode !== 'sprint' && (!effectiveDate() || parseDate(effectiveDate()).getTime() < parseDate(todayStr()).getTime()));
 const daysLeft = () => (rolling() || !effectiveDate()) ? ROLLING_HORIZON_DAYS : Math.max(0, Math.ceil((parseDate(effectiveDate()).getTime() - Date.now()) / DAY));
@@ -439,6 +445,7 @@ function renderHome() {
   const interviewDay = !rolling() && left === 0;
   const fewItems = allItemsCount() === 0;
   const focus = C.today?.focus || [];
+  const committed = beforeInterview(); const noPack = new Set(committed.flatMap(a => a.skills.filter(packless).map(s => s.id))).size;
   const focusLine = focus.length ? `Market wants: ${focus.slice(0, 3).map(f => `${esc(f.name)} ${f.share}%`).join(' · ')}` : 'Run `node gaps.mjs --push` in profile/ to see what the market wants.';
   const hero = rolling()
     ? `<div class="eyebrow">Daily practice</div>
@@ -482,7 +489,8 @@ function renderHome() {
   ${(C.targets?.applications || []).some(a => a.skills.length) ? `<section class="panel">
     <div class="panel-head"><h2>Before the interview</h2><span class="small muted num">${C.targets.applications.length} open</span></div>
     <p class="small muted" style="margin-bottom:10px">Skills you put on an application CV before having them. Each is a tier to beat before that interview. From profile/applications.yml.</p>
-    <div class="stack">${C.targets.applications.filter(a => a.skills.length).map(a => `<div class="docket-item" style="flex-wrap:wrap;gap:6px"><span class="label" style="flex:1 1 100%"><b>${esc(a.company)}</b> <span class="small muted">· ${esc(a.title)}${a.interview ? ` · interview ${esc(a.interview)}` : ' · no date yet'}</span></span>${a.skills.map(s => { const t = s.tier && C.tiers[s.tier]; const beaten = t && S.bosses[t.id]?.beaten; return t ? `<button class="btn small${beaten ? '' : ' primary'}" data-start="deep" data-tier="${esc(t.id)}" style="min-height:30px">${esc(s.name)}${beaten ? ' ✓' : ''}</button>` : `<span class="chip">${esc(s.name)} · no pack yet</span>`; }).join('')}</div>`).join('')}</div>
+    ${noPack ? `<p class="small" style="margin-bottom:10px"><b class="num">${noPack}</b> committed ${noPack === 1 ? 'skill has' : 'skills have'} no pack yet, listed first. Nothing to drill until one is written.</p>` : ''}
+    <div class="stack">${committed.map(a => `<div class="docket-item" style="flex-wrap:wrap;gap:6px"><span class="label" style="flex:1 1 100%"><b>${esc(a.company)}</b> <span class="small muted">· ${esc(a.title)}${a.interview ? ` · interview ${esc(a.interview)}` : ' · no date yet'}</span></span>${a.skills.map(s => { const t = s.tier && C.tiers[s.tier]; const beaten = t && S.bosses[t.id]?.beaten; return t ? `<button class="btn small${beaten ? '' : ' primary'}" data-start="deep" data-tier="${esc(t.id)}" style="min-height:30px">${esc(s.name)}${beaten ? ' ✓' : ''}</button>` : `<span class="chip">${esc(s.name)} · no pack yet</span>`; }).join('')}</div>`).join('')}</div>
   </section>` : ''}
 
   ${focus.length ? `<section class="panel">

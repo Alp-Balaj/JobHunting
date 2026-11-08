@@ -24,6 +24,7 @@ import {
   OUT_DIR, loadPipeline, loadSkills, buildMatchers, detectSkills, loadJobs, postingText, urlKey,
   repoPath, hasEvidence, todayStr,
 } from './lib/common.mjs';
+import { readManifest, teaches, tierLabel } from './lib/packs.mjs';
 
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
@@ -36,6 +37,7 @@ const jobSel = opt('--job');
 
 const skills = loadSkills();
 const byId = new Map(skills.map((s) => [s.id, s]));
+const manifest = readManifest(pipeline);   // which tiers the game actually teaches; a tier id alone is not a pack
 const matchers = buildMatchers(skills);
 const { scan, jd } = loadJobs(pipeline);
 
@@ -78,7 +80,8 @@ const agg = new Map();
 for (const r of rows) {
   for (const state of ['learning', 'not-yet']) {
     for (const s of r.skills[state]) {
-      const cur = agg.get(s.id) ?? { id: s.id, name: s.name, state, tier: byId.get(s.id)?.tier ?? null, postings: 0, examples: [] };
+      const sk = byId.get(s.id);
+      const cur = agg.get(s.id) ?? { id: s.id, name: s.name, state, tier: sk?.tier ?? null, hasPack: teaches(manifest, sk), postings: 0, examples: [] };
       cur.postings++;
       if (cur.examples.length < 3) cur.examples.push({ idx: r.idx, title: r.title, company: r.company, url: r.url });
       agg.set(s.id, cur);
@@ -113,7 +116,7 @@ bl += `Pick from the top. A skill becomes a brian-brennt tier with \`node learn.
 bl += `| Skill | id | State | Postings | Share | Tier | Example postings |\n|-------|----|-------|---------:|------:|------|------------------|\n`;
 for (const b of backlog.slice(0, knobs.top_backlog)) {
   const ex = b.examples.map((e) => `[#${e.idx} ${esc(e.company)}](${e.url})`).join(', ');
-  bl += `| ${esc(b.name)} | \`${b.id}\` | ${b.state} | ${b.postings} | ${rows.length ? Math.round((100 * b.postings) / rows.length) : 0}% | ${b.tier ?? '—'} | ${ex} |\n`;
+  bl += `| ${esc(b.name)} | \`${b.id}\` | ${b.state} | ${b.postings} | ${rows.length ? Math.round((100 * b.postings) / rows.length) : 0}% | ${tierLabel(manifest, byId.get(b.id))} | ${ex} |\n`;
 }
 if (unconfirmed.length) {
   bl += `\n## Claimed, not evidenced\n\nThese are \`have\` in skills.yml but have no evidence, so they are **not rendered on the CV**. Add a cv block or URL under \`evidence\`, or demote them.\n\n`;
@@ -123,7 +126,7 @@ writeFileSync(path.join(OUT_DIR, 'backlog.md'), bl);
 
 const today = {
   date: todayStr(), generatedAt, postings: rows.length,
-  focus: backlog.slice(0, 8).map((b) => ({ id: b.id, name: b.name, state: b.state, tier: b.tier, postings: b.postings, share: rows.length ? Math.round((100 * b.postings) / rows.length) : 0 })),
+  focus: backlog.slice(0, 8).map((b) => ({ id: b.id, name: b.name, state: b.state, tier: b.hasPack ? b.tier : null, hasPack: b.hasPack, postings: b.postings, share: rows.length ? Math.round((100 * b.postings) / rows.length) : 0 })),
 };
 writeFileSync(path.join(OUT_DIR, 'today.json'), JSON.stringify(today, null, 2));
 if (flag('--push')) {
@@ -136,5 +139,5 @@ if (flag('--push')) {
 // ── console summary ─────────────────────────────────────────────────────────
 console.log(`gaps: ${rows.length} postings, ${withJd} with full description → out/gaps.md`);
 console.log(`backlog: top ${Math.min(5, backlog.length)} of ${backlog.length}`);
-for (const b of backlog.slice(0, 5)) console.log(`  ${String(b.postings).padStart(3)}  ${b.name} (${b.state}${b.tier ? `, tier ${b.tier}` : ''})`);
+for (const b of backlog.slice(0, 5)) console.log(`  ${String(b.postings).padStart(3)}  ${b.name} (${b.state}, ${b.hasPack ? `tier ${tierLabel(manifest, byId.get(b.id))}` : 'no pack'})`);
 if (unconfirmed.length) console.log(`unconfirmed 'have' without evidence (not on CV): ${unconfirmed.map((s) => s.id).join(', ')}`);

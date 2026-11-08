@@ -18,12 +18,21 @@ export function readManifest(pipeline) {
   return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : { tiers: [], packs: [] };
 }
 
-/** Does the game already teach this skill? Either an original tier it maps to, or a registered gap pack. */
-export function hasPack(pipeline, skill) {
-  const m = readManifest(pipeline);
-  if (skill.tier && skill.tier !== 'cv' && m.tiers.includes(skill.tier)) return true;
-  return m.packs.includes(packRel(skill));
+/** Does this manifest teach the skill? Either an original tier it maps to, or a registered gap pack. */
+export function teaches(manifest, skill) {
+  if (!skill) return false;
+  if (skill.tier && skill.tier !== 'cv' && manifest.tiers.includes(skill.tier)) return true;
+  return manifest.packs.includes(packRel(skill));
 }
+
+/** Does the game already teach this skill? teaches() against content/packs.json. */
+export function hasPack(pipeline, skill) { return teaches(readManifest(pipeline), skill); }
+
+/**
+ * What a report prints in a "Tier" column: the tier id when the game teaches the skill, else "no pack".
+ * A tier id in skills.yml (tailor.mjs sets one for every commitment) is a promise, not a lesson.
+ */
+export function tierLabel(manifest, skill) { return teaches(manifest, skill) ? tierIdFor(skill) : 'no pack'; }
 
 /** The brief: which postings asked for this skill, and in what words. From out/gaps.json when present. */
 export function briefFor(skill) {
