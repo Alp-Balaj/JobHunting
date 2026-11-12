@@ -139,7 +139,7 @@ lib/manual.mjs     data/manual.json — hand-added postings, folded into every s
 lib/render.mjs     jobs.md from the jobs.json document (scan.mjs and add-job.mjs both write it)
 recon.mjs          board URL → what shape it is (API / feed / HTML / SPA) + robots.txt
 providers/_TEMPLATE.mjs  fill-in-the-blanks provider, three shapes
-providers/         23 source adapters (20 vendored, plus rippling, telegrafi and talenta) + the HTTP/registry kernel
+providers/         24 source adapters (20 vendored, plus rippling, telegrafi, talenta and zohorecruit) + the HTTP/registry kernel
 config/portals.yml what to scan
 config/profile.yml who he is, and the pre-filters
 data/jobs.md       scan output — untrusted, see above. "Seen" column: **new** = first seen

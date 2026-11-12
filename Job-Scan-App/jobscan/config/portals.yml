@@ -183,3 +183,16 @@ tracked_companies:
   - name: Quinstreet
     careers_url: "https://job-boards.greenhouse.io/quinstreet"
     enabled: true
+
+  # ── KODE Labs: Detroit HQ, engineering team in Prishtina. Zoho Recruit career
+  # site; the listing page carries every opening (providers/zohorecruit.mjs).
+  # Half its openings leave the location empty and say where only in the text,
+  # so fetchDetails reads those postings' pages (21 on 2026-11-12, ~45 s) and
+  # `offices` turns a description that names Prishtina into a Kosovo row. A row
+  # whose text names no listed office stays unlocated and is filtered out.
+  - name: KODE Labs
+    careers_url: "https://kodelabs.zohorecruit.com/jobs/Careers"
+    fetchDetails: true
+    offices:
+      "Prishtina, Kosovo": [prishtin, kosov]
+    enabled: true

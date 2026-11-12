@@ -177,6 +177,69 @@ await test('rippling: an empty board is [], a body that is not a list says what 
   await assert.rejects(() => rippling.fetch({ name: 'Evil', careers_url: 'https://evil.example.com/acme/jobs' }, stubCtx({})), /cannot derive the board/);
 });
 
+// Zoho Recruit: the list is entity-encoded JSON in <input id="jobs">; a posting page holds its record in a JS string.
+const zohoList = (rows) => `<html><body><input type="hidden" value="${JSON.stringify(rows).replace(/"/g, '&#34;').replace(/&(?!#34;)/g, '&amp;')}" id="jobs"></body></html>`;
+const zohoPage = (row) => `<script>var jobs = JSON.parse('${JSON.stringify([row]).replace(/\\/g, '\\\\').replace(/"/g, '\\x22').replace(/'/g, "\\'")}');</script>`;
+const ZOHO = { name: 'Acme', careers_url: 'https://acme.zohorecruit.com/jobs/Careers' };
+
+await test('zohorecruit: claims a career site on any Zoho region, nothing else', () => {
+  for (const url of ['https://acme.zohorecruit.com/jobs/Careers', 'https://acme.zohorecruit.eu/jobs/Careers/123/Dev']) {
+    const r = resolveProvider({ name: 'x', careers_url: url }, providers);
+    assert.ok(r && 'provider' in r && r.provider.id === 'zohorecruit', `${url} was not claimed`);
+  }
+  const zoho = providers.get('zohorecruit');
+  assert.equal(zoho.detect({ careers_url: 'https://acme.zohorecruit.eu/jobs/Careers/123/Dev' }).url, 'https://acme.zohorecruit.eu/jobs/Careers');
+  for (const bad of ['http://acme.zohorecruit.com/jobs/Careers', 'https://acme.zohorecruit.com.evil.example/jobs/Careers', 'https://acme.zohorecruit.com/recruit/Portal.na', 'not a url', null, 42]) {
+    assert.equal(zoho.detect({ careers_url: bad }), null, `claimed ${bad}`);
+  }
+});
+
+await test('zohorecruit: list rows → posting links with the site\'s slug, unpublished and id-less rows dropped, no redirects', async () => {
+  const calls = [];
+  const ctx = { async fetchText(url, opts) { calls.push({ url, opts }); return zohoList([
+    { id: '702378000006153003', Posting_Title: 'Senior Frontend (Angular) Developer', City: 'Prishtine', Country: 'Kosovo', Publish: true },
+    { id: '702378000005238077', Posting_Title: 'Senior Backend Developer', City: '', Publish: true },
+    { id: '1', Posting_Title: 'Bad id', Publish: true },
+    { id: '702378000000000009', Posting_Title: 'Hidden', Publish: false },
+  ]); } };
+  const jobs = await providers.get('zohorecruit').fetch(ZOHO, ctx);
+  assert.deepEqual(jobs, [
+    { title: 'Senior Frontend (Angular) Developer', url: 'https://acme.zohorecruit.com/jobs/Careers/702378000006153003/Senior-Frontend-Angular-Developer', company: 'Acme', location: 'Prishtine, Kosovo' },
+    { title: 'Senior Backend Developer', url: 'https://acme.zohorecruit.com/jobs/Careers/702378000005238077/Senior-Backend-Developer', company: 'Acme', location: '' },
+  ]);
+  assert.equal(calls.length, 1, 'no posting pages without fetchDetails');
+  assert.equal(calls[0].opts.redirect, 'error');
+});
+
+await test('zohorecruit: fetchDetails reads only unlocated rows; an office the text names becomes the location', async () => {
+  const pages = {
+    '/702378000000000001/': zohoPage({ Posting_Title: 'Backend', Job_Description: '<p>Join our team in Prishtina, Kosova. It\'s Java.</p>' }),
+    '/702378000000000002/': zohoPage({ Posting_Title: 'Data', Job_Description: '<p>Headquartered in Detroit.</p>' }),
+  };
+  const seen = [];
+  const ctx = { sleep: async () => {}, async fetchText(url, opts) {
+    seen.push(url); assert.equal(opts.redirect, 'error');
+    if (url.endsWith('/jobs/Careers')) return zohoList([
+      { id: '702378000000000001', Posting_Title: 'Backend' }, { id: '702378000000000002', Posting_Title: 'Data' },
+      { id: '702378000000000003', Posting_Title: 'Sales', City: 'Detroit', Country: 'United States' }]);
+    return pages[Object.keys(pages).find((k) => url.includes(k))];
+  } };
+  const jobs = await providers.get('zohorecruit').fetch({ ...ZOHO, fetchDetails: true, offices: { 'Prishtina, Kosovo': ['prishtin', 'kosov'] } }, ctx);
+  assert.equal(seen.length, 3, 'the located row is not read');
+  assert.deepEqual(jobs.map((j) => j.location), ['Prishtina, Kosovo', '', 'Detroit, United States']);
+  assert.match(jobs[0].description, /Join our team in Prishtina, Kosova\. It's Java\./);
+  const probe = await providers.get('zohorecruit').fetch({ ...ZOHO, fetchDetails: true }, { ...ctx, maxPages: 1 });
+  assert.equal(probe.length, 3); assert.equal(seen.length, 4, 'a health probe reads no posting pages');
+});
+
+await test('zohorecruit: an empty page is [], a page without the list says so, a bad URL never reaches the network', async () => {
+  const zoho = providers.get('zohorecruit');
+  assert.deepEqual(await zoho.fetch(ZOHO, stubCtx({ zohorecruit: '' })), []);
+  assert.deepEqual(await zoho.fetch(ZOHO, stubCtx({ zohorecruit: '<input type="hidden" value="" id="jobs">' })), []);
+  await assert.rejects(() => zoho.fetch(ZOHO, stubCtx({ zohorecruit: '<html>login</html>' })), /no <input id="jobs">/);
+  await assert.rejects(() => zoho.fetch({ name: 'Evil', careers_url: 'https://evil.example.com/jobs/Careers', provider: 'zohorecruit' }, stubCtx({})), /cannot derive the career site/);
+});
+
 const TELEGRAFI_FEED = `<?xml version="1.0" encoding="UTF-8" ?><rss version="2.0"><channel><title>Telegrafi Jobs - Job Board</title>
   <item><title><![CDATA[Backend Developer (C# & .NET) at Acme sh.p.k]]></title>
     <link>https://jobs.telegrafi.com/companies/acme/jobs/backend-developer-1</link><pubDate>Thu, 05 Nov 2026 02:00:00 GMT</pubDate>
@@ -385,6 +448,12 @@ await test('ledger: by default a vanished row is dropped at once; `keep` carries
 
 // ───────────────────────── fetch-jd: posting page → readable text ─────────────────────────
 const { extractJobText, looksLikeChallenge, selectRows, urlKey } = await import('./fetch-jd.mjs');
+
+await test('fetch-jd: a Zoho Recruit posting page gives its description, not the page chrome', () => {
+  const r = extractJobText(`<html><head><title>Acme - Backend</title></head><body>${'<div>menu</div>'.repeat(5)}${zohoPage({ Posting_Title: 'Backend', City: 'Prishtine', Country: 'Kosovo', Job_Type: 'Full time', Job_Description: '<p>' + 'Build the API in Java. '.repeat(20) + '</p>' })}</body></html>`);
+  assert.equal(r.method, 'zohorecruit');
+  assert.match(r.text, /^Backend · Prishtine, Kosovo · Full time\n\nBuild the API in Java\./);
+});
 
 await test('fetch-jd prefers JSON-LD JobPosting.description and strips its markup', () => {
   const desc = '<p>We need <b>Kubernetes</b> and Go.</p><ul><li>Terraform</li><li>AWS</li></ul>' + ' filler'.repeat(40);
