@@ -194,6 +194,9 @@ await pool(entries, CONCURRENCY, async (entry) => {
         location: String(job.location || '').trim(),
         url: job.url,
         source: provider.id,
+        // The portals.yml entry the row came from: several entries share a provider (every Ashby
+        // company is "ashby"), and the desk's Sources tab counts and lists postings per entry.
+        via: entry.name,
         postedAt: job.postedAt ?? null,
         salary: job.salary ?? null,
         description: job.description ? String(job.description).slice(0, DESCRIPTION_CAP) : '',
@@ -249,7 +252,7 @@ if (classify) {
     seen.delete(key);
     const tkey = titleKey(job, boardNameOf(entry));
     if (tkey && byTitle.get(tkey) === key) byTitle.delete(tkey);
-    excluded.push({ title: job.title, company: job.company, location: job.location, url: job.url, source: job.source, apply: verdict, applyWhy: why });
+    excluded.push({ title: job.title, company: job.company, location: job.location, url: job.url, source: job.source, via: job.via, apply: verdict, applyWhy: why });
     const stat = stats.find((s) => s.name === entry.name);
     if (stat) { stat.count--; stat.dropped.eligibility = (stat.dropped.eligibility ?? 0) + 1; }
   }

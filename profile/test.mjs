@@ -9,7 +9,9 @@ import { teaches, tierLabel, readManifest, contentDir, packPath, packRel } from 
 import os from 'node:os';
 import path from 'node:path';
 import { compare, allowed, hashes, subset, deletable, unbundle, statePaths } from './lib/state.mjs';
-import { kindOf, checkWrite } from './lib/desk-files.mjs';
+import { kindOf, checkWrite, PORTALS, FILTERS } from './lib/desk-files.mjs';
+import { editPortals, checkPortals, checkEntry } from './lib/sources.mjs';
+import * as yaml from 'js-yaml';
 import { createMcp } from './dashboard/mcp.mjs';
 import { wantedIds, attachCv, cvOf } from './lib/applications.mjs';
 import { loadSkills, loadProfile, loadPipeline, buildMatchers, detectSkills, hasEvidence, evidenceShape, repoPath, tex, urlKey, slugify, companyKey, inKosovo, skillRows, bulletTags, inSharedRow, inRowWhenWanted, CV_ROW_MAX, CV_ROW_OF } from './lib/common.mjs';
@@ -385,6 +387,55 @@ await testAsync('hearings: the game serves them behind its passphrase; promote.m
     assert.equal(fromFile.status, 1); assert.match(fromFile.stderr, /not beaten yet \(50% stable\)/);
     assert.match(promote().stderr, /--progress <export.json>/, 'without progress it still refuses and says how');
   } finally { game.kill(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('sources: one entry changes in the text, every comment and the other stanzas stay byte for byte', () => {
+  const text = [
+    '# portals: what to scan', 'keep_applied: ../x.yml', '', 'job_boards:', '  # remote feeds', '  - name: RemoteOK', '    provider: remoteok', '    remote_board: true', '    enabled: true', '',
+    '  - name: Remotive', '    provider: remotive   # its own API', '    enabled: true', '', 'tracked_companies:', '  # verified 2026-11-06', '  - name: Sent', '    careers_url: "https://jobs.ashbyhq.com/sent"', '    enabled: true', '',
+    '  # Zoho, offices from the text', '  - name: KODE Labs', '    careers_url: "https://kodelabs.zohorecruit.com/jobs/Careers"', '    offices:', '      "Prishtina, Kosovo": [prishtin, kosov]', '    enabled: true', '',
+  ].join('\n');
+  const doc = yaml.load(text);
+  // A toggle is a one-line change; the inline comment on another key of the stanza survives.
+  const off = editPortals(text, { op: 'put', section: 'job_boards', index: 1, entry: { ...doc.job_boards[1], enabled: false } });
+  assert.deepEqual(off.split('\n').filter((l, i) => l !== text.split('\n')[i]), ['    enabled: false']);
+  assert.match(off, /provider: remotive {3}# its own API/);
+  // A new key goes before enabled:, a removed one goes, the links keep their quotes.
+  const sent = editPortals(text, { op: 'put', section: 'tracked_companies', index: 0, entry: { name: 'Sent', careers_url: 'https://jobs.ashbyhq.com/sent', provider: 'ashby', enabled: true } });
+  assert.match(sent, /careers_url: "https:\/\/jobs.ashbyhq.com\/sent"\n {4}provider: ashby\n {4}enabled: true/);
+  // A change to a nested value rewrites that stanza only; the comment above it stays.
+  const kode = editPortals(text, { op: 'put', section: 'tracked_companies', index: 1, entry: { ...doc.tracked_companies[1], offices: { 'Prishtina, Kosovo': ['prishtin'] } } });
+  assert.match(kode, /# Zoho, offices from the text\n {2}- name: KODE Labs/);
+  assert.deepEqual(yaml.load(kode).tracked_companies[1].offices, { 'Prishtina, Kosovo': ['prishtin'] });
+  assert.deepEqual(yaml.load(kode).job_boards, doc.job_boards);
+  // Append, delete and move: the result parses to exactly the intended lists.
+  const add = yaml.load(editPortals(text, { op: 'put', section: 'tracked_companies', entry: { name: 'Acme: Inc', careers_url: 'https://jobs.lever.co/acme', enabled: true } }));
+  assert.deepEqual(add.tracked_companies.map((e) => e.name), ['Sent', 'KODE Labs', 'Acme: Inc']);
+  const del = editPortals(text, { op: 'delete', section: 'job_boards', index: 0 });
+  assert.deepEqual(yaml.load(del).job_boards.map((e) => e.name), ['Remotive']);
+  assert.match(del, /# remote feeds\n {2}- name: Remotive/, 'the comment above a removed entry stays');
+  const mv = yaml.load(editPortals(text, { op: 'move', section: 'tracked_companies', index: 0 }));
+  assert.deepEqual([mv.job_boards.map((e) => e.name), mv.tracked_companies.map((e) => e.name)], [['RemoteOK', 'Remotive', 'Sent'], ['KODE Labs']]);
+  assert.equal(yaml.load(editPortals('job_boards: []\n', { op: 'put', section: 'job_boards', entry: { name: 'A', provider: 'remoteok' } })).job_boards[0].name, 'A');
+  // A layout the form cannot read is refused, not guessed at.
+  assert.throws(() => editPortals('job_boards: [{name: A, provider: x}]\n', { op: 'delete', section: 'job_boards', index: 0 }), /YAML editor/);
+});
+
+test('sources: an entry is checked; the whole file is checked when it is edited as text', () => {
+  const providers = ['remoteok', 'ashby'];
+  assert.deepEqual(checkEntry({ name: 'A', careers_url: 'https://jobs.ashbyhq.com/a', enabled: true }, 'tracked_companies', { providers }), []);
+  assert.match(checkEntry({ name: 'A' }, 'job_boards', { providers }).join(), /names its provider/);
+  assert.match(checkEntry({ name: 'A', provider: 'nope' }, 'job_boards', { providers }).join(), /no provider "nope"/);
+  assert.match(checkEntry({ name: 'A', careers_url: 'javascript:alert(1)' }, 'tracked_companies').join(), /http\(s\) link/);
+  assert.match(checkEntry({ name: 'A', provider: 'ashby', max_pages: 0 }, 'tracked_companies').join(), /max_pages/);
+  assert.match(checkEntry({ name: 'A', provider: 'ashby' }, 'tracked_companies', { others: ['A'] }).join(), /two entries/);
+  assert.match(checkPortals('job_boards:\n  - name: A\n    provider: remoteok\n  - name: A\n    provider: remoteok\n', { providers }).errors.join(), /two entries/);
+  assert.match(checkPortals('job_boards: {a: 1}\n').errors.join(), /must be a list/);
+  assert.match(checkPortals('job_boards:\n  - name: A\n    provider: remoteok\n    enabled: false\n').warnings.join(), /no entry is enabled/);
+  assert.equal(kindOf(PORTALS), 'portals'); assert.equal(kindOf(FILTERS), 'filters');
+  assert.match(checkWrite(FILTERS, 'filters: {}', 'filters:\n  title_include: [node]\n', { strict: true }).errors.join(), /not by an agent/);
+  assert.deepEqual(checkWrite(FILTERS, '', 'filters:\n  title_include: [node]\n').errors, []);
+  assert.match(checkWrite(FILTERS, '', 'filters:\n  title_include: node\n').errors.join(), /must be a list/);
 });
 
 console.log(`\n${fail.length ? '✖' : '▸'} ${pass} passed, ${fail.length} failed\n`);

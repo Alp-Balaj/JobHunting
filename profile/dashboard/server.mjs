@@ -26,6 +26,7 @@ import { loadApplications, saveApplications, removeApplication, pushTargets, fre
 import { hasPack, packPath, readManifest, teaches } from '../lib/packs.mjs';
 import { bundle, unbundle } from '../lib/state.mjs';
 import { readFile, writeFile, newBlock, profileFiles, hashOf } from '../lib/desk-files.mjs';
+import { readPortals, writePortals, listEntries, checkEntry, editPortals, routes, routeOne, probes, SECTIONS, FORM_KEYS } from '../lib/sources.mjs';
 import { createMcp } from './mcp.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -136,7 +137,7 @@ function state() {
     const idx = i + 1; const key = urlKey(j.url); const g = gapByIdx.get(idx); const d = jd.get(key); const a = appByUrl.get(j.url); const s = sl[key] || {};
     const co = companyKey(j.company); const muted = !!cos[co]?.muted;   // a muted company's postings are hidden like any other hidden row
     return {
-      idx, key, title: j.title, company: j.company, companyKey: co, location: j.location, kosovo: inKosovo(j.location), url: j.url, source: j.source,
+      idx, key, title: j.title, company: j.company, companyKey: co, location: j.location, kosovo: inKosovo(j.location), url: j.url, source: j.source, via: j.via ?? null,
       apply: j.apply ?? null, applyWhy: j.applyWhy ?? '', applyFlags: Array.isArray(j.applyFlags) ? j.applyFlags : [],
       postedAt: j.postedAt ? new Date(j.postedAt).toISOString().slice(0, 10) : null,
       firstSeen: j.firstSeen ? new Date(j.firstSeen).toISOString().slice(0, 10) : null,
@@ -170,7 +171,7 @@ function state() {
     candidate: profile.candidate, paths: P,
     scan: { scannedAt: scan.scannedAt, stats: scan.stats, total: scan.jobs.length, summary: scan.summary ?? null },
     gapsGeneratedAt: gaps.generatedAt,
-    jobs, applications, files, companies: cos,
+    jobs, applications, files, companies: cos, sources: sourcesState(scan, jobs),
     // hasPack from the manifest now, not from gaps.json: a tier id in skills.yml is not a lesson, and packs land between scans.
     backlog: (gaps.backlog || []).map((b) => ({ ...b, hasPack: teaches(manifest, byId.get(b.id)) })),
     skills: skills.map((s) => ({ id: s.id, name: s.name, category: s.category, state: s.state, evidence: s.evidence, tier: s.tier ?? null, confirm: s.confirm ?? null, proven: hasEvidence(s), hasPack: hasPack(pipeline, s), pending: pendingPacks.includes(s.id) })),
@@ -179,6 +180,79 @@ function state() {
     running: running ? { id: running.id, label: running.label, done: running.done, ok: running.ok } : null,
   };
 }
+
+// The Sources tab: every portals.yml entry with where it routes, what the last scan and the last probe made
+// of it, and how many of the desk's postings came from it.
+function sourcesState(scan, jobs) {
+  const { text, doc, error } = readPortals();
+  const r = routes(); const pr = probes();
+  const entries = error ? [] : listEntries(doc);
+  const statBy = new Map((scan.stats || []).map((x) => [x.name, x]));
+  // A row scanned before rows carried `via` is credited to the one entry its provider serves, when there is one.
+  const byProvider = new Map();
+  for (const { entry } of entries) { const p = r.routes?.[entry?.name]?.provider; if (p) byProvider.set(p, byProvider.has(p) ? null : entry.name); }
+  // Failing that, a company board is named after its employer.
+  const byEmployer = new Map(entries.filter((x) => x.section === 'tracked_companies').map(({ entry }) => [`${r.routes?.[entry?.name]?.provider}:${companyKey(String(entry?.name ?? ''))}`, entry.name]));
+  const viaOf = (j) => j.via || byProvider.get(j.source) || byEmployer.get(`${j.source}:${companyKey(j.company)}`) || null;
+  const count = new Map();
+  for (const j of jobs) {
+    const v = viaOf(j); if (!v) continue;
+    const c = count.get(v) || { live: 0, fresh: 0, wanted: 0, applied: 0, gone: 0 };
+    if (j.gone) c.gone++; else { c.live++; if (j.isNew) c.fresh++; }
+    if (j.wanted) c.wanted++; if (j.application) c.applied++;
+    count.set(v, c);
+  }
+  for (const j of jobs) if (!j.via) j.via = viaOf(j);
+  const excluded = new Map();
+  for (const x of scan.excluded || []) { const v = x.via || byProvider.get(x.source); if (v) { if (!excluded.has(v)) excluded.set(v, []); excluded.get(v).push({ title: x.title, company: x.company, location: x.location, url: x.url, applyWhy: x.applyWhy }); } }
+  return {
+    hash: hashOf(text), error, routeError: r.error || null,
+    providers: (r.providers || []).map((p) => p.id),
+    detecting: (r.providers || []).filter((p) => p.detects).map((p) => p.id),
+    retainDays: doc?.retain_days ?? 0,
+    entries: entries.map(({ section, index, entry }) => {
+      const name = String(entry?.name ?? ''); const route = r.routes?.[name] || null;
+      const extra = Object.fromEntries(Object.entries(entry || {}).filter(([k]) => !FORM_KEYS.includes(k)));
+      return {
+        name, section, index, entry, extra: Object.keys(extra).length ? yaml.dump(extra, { lineWidth: -1, flowLevel: 2 }).trimEnd() : '',
+        enabled: entry?.enabled !== false, route, stat: statBy.get(name) || null, probe: pr[name] || null,
+        postings: count.get(name) || { live: 0, fresh: 0, wanted: 0, applied: 0, gone: 0 }, excluded: excluded.get(name) || [],
+      };
+    }),
+  };
+}
+
+// One entry from the form: its fields, plus the keys the form has no field for, typed as YAML.
+function entryFromBody(body) {
+  const e = body.entry && typeof body.entry === 'object' && !Array.isArray(body.entry) ? body.entry : {};
+  const out = {};
+  const str = (v, max) => (v === undefined || v === null ? undefined : String(v).replace(/\s+/g, ' ').trim().slice(0, max) || undefined);
+  out.name = str(e.name, 80);
+  const url = str(e.careers_url, 500); if (url) out.careers_url = url;
+  const provider = str(e.provider, 40); if (provider) out.provider = provider;
+  for (const k of ['remote_board', 'fetchDetails']) if (e[k] === true) out[k] = true;
+  const scope = str(e.remote_scope, 80); if (scope) out.remote_scope = scope;
+  if (e.max_pages !== undefined && e.max_pages !== null && e.max_pages !== '') out.max_pages = Number(e.max_pages);
+  if (body.extra !== undefined && String(body.extra).trim()) {
+    let x; try { x = yaml.load(String(body.extra).slice(0, 20000)); } catch (err) { throw fail(400, `Other settings are not valid YAML: ${err.message.split('\n')[0]}`); }
+    if (!x || typeof x !== 'object' || Array.isArray(x)) throw fail(400, 'Other settings must be key: value lines');
+    for (const [k, v] of Object.entries(x)) {
+      if (FORM_KEYS.includes(k)) throw fail(400, `${k} has its own field; set it there`);
+      if (!/^[A-Za-z_][\w-]{0,40}$/.test(k)) throw fail(400, `${k} is not a setting name`);
+      out[k] = v;
+    }
+  }
+  out.enabled = e.enabled !== false;
+  return out;
+}
+
+function sourceChange(change, base) {
+  const { text, error } = readPortals();
+  if (error) throw fail(409, `portals.yml does not parse (${error}); fix it in the YAML editor first`);
+  if (base && base !== hashOf(text)) throw Object.assign(fail(409, 'portals.yml changed since this page loaded it (another tab, Claude, or a sync); look again and redo the change'), { conflict: true });
+  writePortals(editPortals(text, change));
+}
+const findSource = (name) => { const { doc } = readPortals(); const hit = listEntries(doc).find((x) => x.entry?.name === name); if (!hit) throw fail(404, `no source named ${name}`); return hit; };
 
 // ───────────────────────────── actions ─────────────────────────────
 async function action(body) {
@@ -344,6 +418,58 @@ async function action(body) {
       saveCompanies(all);
       return { sync: true, state: st(), key };
     }
+    case 'source-save': {
+      // Add (no `name`) or change (`name` = the entry as loaded) one source. `section` may differ from where it is: a move.
+      const section = String(body.section || ''); if (!SECTIONS.includes(section)) throw fail(400, 'section is job_boards or tracked_companies');
+      idle();
+      const entry = entryFromBody(body);
+      const { doc } = readPortals(); const all = listEntries(doc);
+      const cur = body.name !== undefined ? findSource(String(body.name)) : null;
+      const others = all.filter((x) => x !== all.find((y) => cur && y.section === cur.section && y.index === cur.index)).map((x) => String(x.entry?.name ?? '').trim());
+      const errs = checkEntry(entry, section, { others, providers: routes().providers.map((p) => p.id) });
+      if (errs.length) throw fail(422, errs.join('\n'));
+      if (!cur) sourceChange({ op: 'put', section, entry }, body.base);
+      else {
+        sourceChange({ op: 'put', section: cur.section, index: cur.index, entry }, body.base);
+        if (cur.section !== section) sourceChange({ op: 'move', section: cur.section, index: cur.index });
+      }
+      return { sync: true, state: st(), name: entry.name };
+    }
+    case 'source-toggle': {
+      idle();
+      const cur = findSource(String(body.name ?? ''));
+      sourceChange({ op: 'put', section: cur.section, index: cur.index, entry: { ...cur.entry, enabled: !!body.enabled } }, body.base);
+      return { sync: true, state: st() };
+    }
+    case 'source-delete': {
+      idle();
+      const cur = findSource(String(body.name ?? ''));
+      sourceChange({ op: 'delete', section: cur.section, index: cur.index }, body.base);
+      return { sync: true, state: st() };
+    }
+    case 'source-route': {
+      // Which provider a form's entry would go to, before it is saved. No network.
+      const entry = entryFromBody({ entry: { ...body.entry, name: body.entry?.name || 'new source' }, extra: body.extra });
+      return { sync: true, route: routeOne(entry) };
+    }
+    case 'source-probe': {
+      // Fetch one source the way the scan would, without changing the scan (jobscan/probe.mjs). A saved entry by
+      // name, or the form's entry as typed (on stdin, never in argv).
+      if (body.entry) {
+        const entry = entryFromBody(body);
+        const errs = checkEntry(entry, SECTIONS.includes(body.section) ? body.section : 'tracked_companies', { providers: routes().providers.map((p) => p.id) });
+        if (errs.length) throw fail(422, errs.join('\n'));
+        return run(`Test ${entry.name}`, [{ ...node(P.jobscan, 'probe.mjs', '--stdin'), stdin: JSON.stringify(entry) }]);
+      }
+      const { entry } = findSource(String(body.name ?? ''));
+      return run(`Test ${entry.name}`, [{ ...node(P.jobscan, 'probe.mjs', entry.name), optional: true }]);
+    }
+    case 'source-detect': {
+      // detect-ats.mjs: which ATS a careers page runs on, by its URL or by what the page embeds.
+      let u; try { u = new URL(String(body.url || '').trim()); } catch { throw fail(400, 'that is not a link'); }
+      if (!/^https?:$/.test(u.protocol) || u.href.length > 2000) throw fail(400, 'the link must be http(s)');
+      return run(`Detect the ATS behind ${u.hostname}`, [{ ...node(P.jobscan, 'detect-ats.mjs', u.href), optional: true }]);
+    }
     case 'shortlist': {
       const key = String(body.key || ''); if (!/^[0-9a-f]{16}$/.test(key)) throw Object.assign(new Error('bad key'), { code: 400 });
       const sl = shortlist(); const cur = sl[key] || {};
@@ -433,7 +559,7 @@ const server = http.createServer(async (req, res) => {
       try {
         if (req.method === 'GET') return json(res, 200, readFile(rel));
         if (req.method === 'PUT') {
-          if (!['profile', 'block'].includes(readFile(rel).kind)) return json(res, 400, { error: `${rel} is not edited here` });
+          if (!['profile', 'block', 'portals', 'filters'].includes(readFile(rel).kind)) return json(res, 400, { error: `${rel} is not edited here` });
           idle();
           return json(res, 200, { ok: true, saved: new Date().toISOString(), ...writeFile(rel, await readBody(req), { base: req.headers['x-base'] || undefined }) });
         }
