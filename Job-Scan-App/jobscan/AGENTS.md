@@ -131,7 +131,7 @@ scan.mjs           the scanner — config in, data/jobs.md out
 fetch-jd.mjs       shortlisted rows → full posting text in data/jd/ (untrusted, see above)
 add-job.mjs        one posting added by hand → data/manual.json, its text in data/jd/, a row in jobs.json / jobs.md
 detect-ats.mjs     careers URL → which provider handles it → portals.yml stanza
-smoke-test.mjs     offline pipeline verification (47 checks, no network)
+smoke-test.mjs     offline pipeline verification (48 checks, no network)
 lib/filter.mjs     the profile filters and dedup keys scan.mjs applies (pure; the tests import it)
 lib/eligibility.mjs  can a posting be applied for from the home country: the Apply verdict, and which rows are left out (pure)
 lib/ledger.mjs     data/seen.json — first/last seen per posting; a row that left its board is dropped unless an application for it is open

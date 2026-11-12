@@ -13,6 +13,22 @@
 import { htmlToText } from './_html-to-text.mjs';
 
 const FEED_URL = 'https://remoteok.com/api';
+
+// The feed arrives double-encoded: the UTF-8 bytes of every non-ASCII character were read as
+// Latin-1 and encoded again, so "we’ll" comes as "weâ\u0080\u0099ll" and an em dash as "â\u0080\u0094".
+// Each run of Latin-1 code units that is a well-formed UTF-8 sequence is turned back into the
+// character it spells; anything else (a real "é" on its own is not valid UTF-8) is left as it is,
+// so the day the feed is fixed upstream this does nothing.
+const MOJIBAKE_RE = /[\u00c2-\u00df][\u0080-\u00bf]|[\u00e0-\u00ef][\u0080-\u00bf]{2}|[\u00f0-\u00f4][\u0080-\u00bf]{3}/g;
+const UTF8 = new TextDecoder('utf-8', { fatal: true });
+
+/** "weâ\u0080\u0099ll" → "we’ll". Exported for the tests. */
+export function repairMojibake(value) {
+  if (typeof value !== 'string' || !/[\u00c2-\u00f4]/.test(value)) return value;
+  return value.replace(MOJIBAKE_RE, (run) => {
+    try { return UTF8.decode(Uint8Array.from(run, (c) => c.charCodeAt(0))); } catch { return run; }
+  });
+}
 const BODY_CAP = 12_000;
 
 /** RemoteOK's `epoch` is seconds; `date` is ISO. Prefer the number. */
@@ -50,6 +66,7 @@ export default {
       .filter(j => j && typeof j === 'object'
         && typeof j.position === 'string' && j.position.trim() !== ''
         && typeof j.url === 'string' && /^https?:\/\//i.test(j.url.trim()))
+      .map(j => ({ ...j, position: repairMojibake(j.position), company: repairMojibake(j.company), location: repairMojibake(j.location), description: repairMojibake(j.description) }))
       .map(j => ({
         title: j.position.trim(),
         url: j.url.trim(),

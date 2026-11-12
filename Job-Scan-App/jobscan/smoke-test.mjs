@@ -589,6 +589,19 @@ await test('talenta: ".NET" and other names a slug cannot spell are put back, so
   assert.ok(titleMatches(row('junior-net-developer'), ['.net']));
 });
 
+await test('remoteok: double-encoded text is turned back into the characters it spells; clean text is left alone', async () => {
+  const { repairMojibake } = await import('./providers/remoteok.mjs');
+  const twice = (t) => Buffer.from(t, 'utf8').toString('latin1');   // what the feed does to it
+  assert.equal(repairMojibake(twice('we’ll build — fast 🚀 in Kraków')), 'we’ll build — fast 🚀 in Kraków');
+  assert.equal(repairMojibake('Senior Engineer – Kraków, café'), 'Senior Engineer – Kraków, café');   // already right: untouched
+  assert.equal(repairMojibake('plain ascii'), 'plain ascii');
+  assert.equal(repairMojibake('caf\u00e9 \u00c2 alone'), 'caf\u00e9 \u00c2 alone');   // Latin-1 that is not a UTF-8 sequence
+  assert.equal(repairMojibake(undefined), undefined);
+  const jobs = await providers.get('remoteok').fetch({ name: 'RemoteOK' }, stubCtx({ 'remoteok.com': [{ legal: 'x' }, { position: twice('Ingénieur Backend'), company: 'Acme', url: 'https://remoteok.com/remote-jobs/1', location: '', description: twice('<p>You’ll own the API.</p>') }] }));
+  assert.equal(jobs[0].title, 'Ingénieur Backend');
+  assert.match(jobs[0].description, /You’ll own the API/);
+});
+
 await test('fetch-jd: a pasted description is stored as method "pasted"; a sweep still passes over walled sources', () => {
   const rec = pastedRecord('https://www.talenta.jobs/companies/acme/x-Ab3dEf9h', '  We need a developer.\r\n\r\n\r\n\r\n' + 'Requirements: C#, .NET, SQL. '.repeat(10));
   assert.equal(rec.method, 'pasted'); assert.equal(rec.status, 'ok'); assert.ok(!/\r|\n{3,}/.test(rec.text));
