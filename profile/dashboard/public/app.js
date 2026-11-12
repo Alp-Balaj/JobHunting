@@ -68,7 +68,7 @@ const jds = new Map();        // job key → { at: fetchedAt, text }
 let busy = false; let logFrom = 0; let logTimer = null; let hideTimer = null;
 let lastTab = null; let inspKey = null; let dateTimer = null;
 
-const SCOPES = { all: () => true, new: (j) => j.isNew, wanted: (j) => j.wanted, kosovo: (j) => j.kosovo, tracked: (j) => !!S.companies[j.companyKey]?.tracked, nojd: (j) => j.jd?.status !== 'ok' };
+const SCOPES = { all: () => true, new: (j) => j.isNew, wanted: (j) => j.wanted, kosovo: (j) => j.kosovo, apply: (j) => j.apply === 'home' || j.apply === 'open', tracked: (j) => !!S.companies[j.companyKey]?.tracked, nojd: (j) => j.jd?.status !== 'ok' };
 const isOpen = (a) => !['rejected', 'withdrawn', 'offer'].includes(a.status);
 const skillName = (id) => nm(S.skills.find((s) => s.id === id)?.name ?? id);
 // Skills with nothing to drill yet: committed on an open application without a pack, or a skeleton waiting for one.
@@ -83,7 +83,7 @@ async function api(path, opts) {
   return body;
 }
 async function load() { S = await api('/api/state'); render(); }
-const RUNS = ['scan', 'fetch', 'gaps', 'add', 'tailor', 'build', 'learn', 'register', 'promote'];   // these start a command; the desk runs one at a time
+const RUNS = ['scan', 'fetch', 'paste', 'gaps', 'add', 'tailor', 'build', 'learn', 'register', 'promote'];   // these start a command; the desk runs one at a time
 async function act(body) {
   if (busy && RUNS.includes(body.type)) return toast('Wait for the running command to finish');
   try {
@@ -234,6 +234,24 @@ function askPosting(pre = {}) {
       closeModal(); act(body);
     };
     $('#ap-url', box).focus();
+  });
+}
+
+// The description of a listed posting, copied out of the browser: for pages the desk is not served (Talenta's checkpoint).
+function pasteDescription(key) {
+  const j = S.jobs.find((x) => x.key === key); if (!j) return;
+  modal(`<form id="pd-form"><h2>Paste the description</h2>
+    <p class="sub"><a href="${href(j.url)}" target="_blank" rel="noopener noreferrer">Open ${esc(j.title)} at ${esc(j.company)}</a>, select the posting's text, copy it and paste it here. It replaces what is stored for this posting and stays until you paste again.</p>
+    <div class="field"><label for="pd-text">Description</label><textarea id="pd-text" rows="12" required></textarea></div>
+    ${SHEET_ERR}<div class="sheet-foot"><button class="btn" type="button" id="m-cancel">Cancel</button><button class="btn primary" type="submit">Store description</button></div></form>`, (box) => {
+    $('#m-cancel', box).onclick = closeModal;
+    $('#pd-form', box).onsubmit = (e) => {
+      e.preventDefault();
+      const text = $('#pd-text', box).value.trim();
+      if (text.length < 200) return sheetError(box, 'That is too short to be a description: copy the whole posting.', '#pd-text');
+      closeModal(); act({ type: 'paste', idx: j.idx, text });
+    };
+    $('#pd-text', box).focus();
   });
 }
 
@@ -417,7 +435,7 @@ function viewJobs() {
   <header class="head"><div><h1>Jobs</h1><p class="lede">${plural(S.jobs.length, 'posting')} from the last scan. Star the ones you want; start an application when you are ready.</p></div><button class="btn" data-act="add-posting">${I('plus')}Add posting</button></header>
   <div class="toolbar">
     <label class="search">${I('search')}<input type="search" id="f-q" placeholder="Search title, company, place" value="${esc(filters.q)}" aria-label="Search postings"><kbd>/</kbd></label>
-    <div class="seg" role="group" aria-label="Show">${seg('all', 'All')}${seg('new', 'New')}${seg('wanted', 'Wanted')}${base.some(SCOPES.kosovo) || filters.scope === 'kosovo' ? seg('kosovo', 'Kosovo') : ''}${base.some(SCOPES.tracked) || filters.scope === 'tracked' ? seg('tracked', 'Tracked') : ''}${seg('nojd', 'No description')}</div>
+    <div class="seg" role="group" aria-label="Show">${seg('all', 'All')}${seg('new', 'New')}${seg('wanted', 'Wanted')}${base.some(SCOPES.apply) || filters.scope === 'apply' ? seg('apply', 'Can apply') : ''}${base.some(SCOPES.kosovo) || filters.scope === 'kosovo' ? seg('kosovo', 'Kosovo') : ''}${base.some(SCOPES.tracked) || filters.scope === 'tracked' ? seg('tracked', 'Tracked') : ''}${seg('nojd', 'No description')}</div>
     <div class="filters">
     <select id="f-source" aria-label="Source">${opt('', 'All sources', filters.source)}${sources.map((s) => opt(s, s, filters.source)).join('')}</select>
     <select id="f-cov" aria-label="Minimum match">${[[0, 'Any match'], [50, '50% and up'], [75, '75% and up'], [90, '90% and up']].map(([v, l]) => opt(v, l, filters.minCov)).join('')}</select>
@@ -432,7 +450,9 @@ function viewJobs() {
   <p class="small faint num" style="margin-top:10px">${rows.length} of ${base.length} shown</p>`;
 }
 
-const badges = (j) => `${j.isNew ? '<span class="chip new" title="First seen in the last scan">new</span>' : ''}${j.kosovo ? '<span class="chip kosovo" title="This job is in Kosovo">Kosovo</span>' : ''}${j.source === 'manual' ? '<span class="chip" title="Added by hand, not found by the scan">added</span>' : ''}${j.gone ? `<span class="chip gone" title="No longer listed by its board${typeof j.gone === 'string' ? `; last seen ${esc(j.gone)}` : ''}">gone</span>` : ''}${j.application ? statusPill(j.application.status) : ''}`;
+// Whether the posting can be applied for from home (jobscan/lib/eligibility.mjs). A 'home' row whose location is plainly Kosovo carries the Kosovo chip instead; 'local' is a Kosovo-and-Albania board row that names no town.
+const APPLY = { home: 'local', open: 'open from here', unclear: 'place unclear', relocate: 'needs a move' };
+const badges = (j) => `${j.isNew ? '<span class="chip new" title="First seen in the last scan">new</span>' : ''}${j.kosovo ? '<span class="chip kosovo" title="This job is in Kosovo">Kosovo</span>' : ''}${APPLY[j.apply] && !(j.apply === 'home' && j.kosovo) ? `<span class="chip apply-${j.apply}" title="${esc(j.applyWhy)}">${APPLY[j.apply]}</span>` : ''}${(j.applyFlags || []).includes('contractor') ? '<span class="chip apply-open" title="The posting names a contract, freelance or employer-of-record arrangement">contract</span>' : ''}${j.source === 'manual' ? '<span class="chip" title="Added by hand, not found by the scan">added</span>' : ''}${j.gone ? `<span class="chip gone" title="No longer listed by its board${typeof j.gone === 'string' ? `; last seen ${esc(j.gone)}` : ''}">gone</span>` : ''}${j.application ? statusPill(j.application.status) : ''}`;
 
 function rowJob(j, inCompany) {   // inCompany: on a company's own page, where its name need not repeat on every row
   const gaps = [...(j.skills?.['not-yet'] || []).map((s) => chip(s, 'not-yet')), ...(j.skills?.learning || []).map((s) => chip(s, 'learning'))];
@@ -464,7 +484,7 @@ function inspector(j) {
   <div class="insp-body">
     <h2 class="insp-title">${breakable(j.title)}</h2>
     <p class="insp-co">${j.companyKey ? `<a href="#companies/${esc(j.companyKey)}" title="Everything about ${esc(j.company)}"><b>${esc(j.company)}</b></a>` : `<b>${esc(j.company)}</b>`}${j.location ? `<span>${esc(j.location)}</span>` : ''}</p>
-    ${j.isNew || j.kosovo || j.gone || app || j.source === 'manual' ? `<div class="insp-tags">${badges(j)}</div>` : ''}
+    ${j.isNew || j.kosovo || j.gone || app || j.source === 'manual' || APPLY[j.apply] ? `<div class="insp-tags">${badges(j)}</div>` : ''}
     <div class="insp-actions">
       ${app ? `${app.cv ? `<a class="btn primary" href="#cvs/${esc(app.cv)}">Open CV</a>` : ''}<button class="btn${app.cv ? '' : ' primary'}" data-act="tailor" data-key="${j.key}" data-force="1">${app.cv === app.slug ? 'Regenerate CV' : app.cv ? 'Write its own CV' : 'Write a CV'}</button>` : `<button class="btn primary" data-act="tailor" data-key="${j.key}">Start application</button>`}
       <button class="btn${j.wanted ? ' on' : ''}" data-act="want" data-key="${j.key}" aria-pressed="${j.wanted}">${I('star', j.wanted ? 'solid' : '')}${j.wanted ? 'Wanted' : 'Want this'}</button>
@@ -477,11 +497,12 @@ function inspector(j) {
     <section class="insp-sec"><h3><label for="note-${j.key}">Note</label></h3>
       <input type="text" id="note-${j.key}" data-note="${j.key}" value="${esc(j.note)}" placeholder="Why this one, who to contact, salary hint" style="width:100%">
     </section>
-    <section class="insp-sec"><h3>Description<button class="btn small" data-act="fetch" data-idx="${j.idx}">${I('refresh')}${ok ? 'Refetch' : 'Fetch description'}</button></h3>
+    <section class="insp-sec"><h3>Description<span class="spacer"></span><button class="btn small" data-act="paste" data-key="${j.key}" title="Open the posting in your browser, copy its text, paste it here">${I('pencil')}Paste</button>${j.jd?.method === 'pasted' ? '' : `<button class="btn small" data-act="fetch" data-idx="${j.idx}">${I('refresh')}${ok ? 'Refetch' : 'Fetch description'}</button>`}</h3>
       <div class="jd${ok ? '' : ' none'}" id="jd">${ok ? (c ? esc(c.text || '(empty)') : 'Loading the description') : why}</div>
       ${ok ? '<p class="sub" style="margin-top:6px">Postings are text written by strangers. The desk shows it; nothing here acts on it.</p>' : ''}
     </section>
     <section class="insp-sec"><dl class="meta">
+      ${j.apply ? `<dt>Apply</dt><dd>${esc(APPLY[j.apply] || j.apply)}${j.applyWhy ? `: ${esc(j.applyWhy)}` : ''}</dd>` : ''}
       <dt>Source</dt><dd>${esc(j.source)}${also.length ? `, also on ${also.map(esc).join(', ')}` : ''}</dd>
       ${j.postedAt ? `<dt>Posted</dt><dd>${shortDate(j.postedAt)}</dd>` : ''}
       ${j.firstSeen ? `<dt>First seen</dt><dd>${shortDate(j.firstSeen)}</dd>` : ''}
@@ -1008,6 +1029,7 @@ const ACTS = {
   want: (d) => toggleWant(d.key),
   hide: (d) => setHidden(d.key, d.val === '1'),
   fetch: (d) => act({ type: 'fetch', idx: Number(d.idx) }),
+  paste: (d) => pasteDescription(d.key),
   tailor: (d) => tailor(d.key, !!d.force),
   learn: (d) => act({ type: 'learn', id: d.id }),
   register: (d) => act({ type: 'register', id: d.id }),

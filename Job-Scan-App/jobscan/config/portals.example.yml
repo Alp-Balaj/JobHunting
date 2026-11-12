@@ -12,6 +12,11 @@
 # such as "USA" is still a candidate restriction and is checked). Without it,
 # RemoteOK lost a fifth of its engineering rows for having no location field.
 #
+# `remote_scope: Germany` on a feed says where its remote postings are remote:
+# a row there that names no country ("Homeoffice, Remote") is judged as remote
+# within that place when the scan decides whether it can be applied for from
+# home (lib/eligibility.mjs).
+#
 # A posting that drops off its board drops out of jobs.md the same scan, except
 # the ones with an open application: `keep_applied` names profile/applications.yml
 # (relative to this folder) and a row on it stays, marked "gone since", until the

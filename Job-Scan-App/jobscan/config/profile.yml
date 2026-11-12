@@ -36,8 +36,15 @@ filters:
     - "full-stack"
     - software engineer
     - software developer
+    - developer                    # bare: "AI Agentic Developer", "Senior Laravel Developer", "Android Developer"
     - api
     - microservice
+
+    # ── Albanian titles (Talenta, Telegrafi Jobs) ──
+    - zhvillues                    # zhvillues, zhvilluese: developer
+    - programer
+    - programues
+    - softuer                      # softuer, softuerik: "Inxhinier i Sistemeve Softuerike"
 
     # ── languages / runtimes you'd actually take ──
     - node
@@ -77,6 +84,8 @@ filters:
     - "generative ai"
     - rag
     - ai developer
+    - agentic
+    - "ai agent"
 
     # ── platform / systems / infra ──
     - platform engineer
@@ -269,54 +278,63 @@ filters:
 
 # ── Read by your agent when scoring. Not used by the scanner. ────────────────
 context: |
-  Full-stack developer, backend-leaning, finishing a BSc at UBT Prishtinë.
-  Core competence: HTTP services and APIs, relational databases (Postgres),
-  message queues and async flows, and browser/E2E test automation. Develops on
-  Windows. Reads and writes application code across the stack rather than
-  specialising narrowly.
+  Software developer with 4+ years of paid work, backend-leaning full-stack:
+  C#/.NET (ASP.NET Core, clean architecture, microservices), SQL Server and
+  PostgreSQL, Kafka, Redis, MongoDB, Elasticsearch, Docker, AWS and Azure
+  DevOps, with Angular (RxJS, NgRx) on the front end. Mentors juniors and runs
+  code reviews. BSc Computer Science, UBT Prishtinë (2022-2025). Also ships AI
+  agent tooling: MCP servers and agentic workflows at work, and in production
+  on his own products (ASP.NET Core and TypeScript), with tests.
 
-  Based in Kosovo (non-EU). Needs remote-friendly employers, or employers that
-  sponsor / support relocation. NOT eligible for US-only roles, and not for EU
+  The pitch: a senior .NET backend engineer who puts AI agents and MCP servers
+  into production. Postings that want both halves are the best matches there
+  are; say so when one turns up.
+
+  Based in Kosovo (non-EU). NOT eligible for US-only roles, and not for EU
   roles that require existing EU work authorization with no sponsorship. Remote
-  contractor arrangements paying in EUR are ideal.
+  contractor arrangements paying in EUR are ideal: B2B, freelance or employer
+  of record. Target: about EUR 4,000 a month by April 2027. The scan's Apply
+  column already sorts by this (home, open, unclear, relocate); trust it for
+  order, and still read the body for the hard filters.
 
   ── How to score role families ──────────────────────────────────────────────
   The scanner casts a deliberately wide net. Do not treat every match as an
   equally good fit. Rank against these tiers and say which tier you used.
 
-  TIER 1 — core, evidence exists. Score on merit, up to 5.
-    Backend engineering. Full-stack. API / service work. Anything centred on
-    HTTP services, Postgres, or queue-backed async flows. This is the actual
-    background; judge these on stack overlap and seniority, nothing else.
+  TIER 1 — core, paid evidence. Score on merit, up to 5.
+    .NET / C# backend. Full-stack with Angular or React. API, microservice and
+    event-driven work (Kafka, queues). Mid-level and senior alike: four years
+    with mentoring and delivery ownership is a credible senior at most
+    companies; a posting that wants 7+ years or staff scope is a gap, say so.
 
-  TIER 2 — strong adjacent, real transferable evidence. Cap at 4 unless the
-  posting explicitly welcomes a developer moving into the role.
-    QA / test automation / SDET — the E2E and browser automation experience is
-    directly relevant, and being able to read the system under test is the
-    differentiator over a career manual tester. Frontend — real but shallower
-    than the backend work; strongest where the role is full-stack-leaning.
+  TIER 2 — strong adjacent, real evidence. Cap at 4 unless the posting
+  explicitly welcomes the profile.
+    AI agent / LLM application engineering where the posting wants a software
+    engineer who builds agents, tool use, MCP integrations and the backend
+    under them. The evidence is real and shipped, but most of it is his own
+    products, not a large team's production system. Backend in TypeScript /
+    Node.js or Python: used in shipped projects, not the day job.
+    QA / test automation / SDET: xUnit, Jest and Playwright are part of the
+    daily work. Frontend-only roles: real but shallower than the backend.
 
-  TIER 3 — plausible with a story, thin production evidence. Cap at 3.
-    AI / LLM application engineering. There is genuine hands-on work here
-    (a thesis project integrating AI into a recipe application), but it is
-    academic, not production at scale. Score well only where the posting wants
-    a software engineer who can wire up models and APIs — not where it wants
-    ML fundamentals, training, or research. Never claim ML depth that isn't
-    there.
-    Platform / DevOps / SRE — adjacent through backend and CI familiarity, but
-    no evidence of running production infrastructure at scale. Treat "systems
-    engineer" carefully: in EU postings it often means sysadmin/infrastructure,
-    in US postings it can mean low-level C. Read the body before scoring.
+  TIER 3 — plausible with a story, thin evidence. Cap at 3.
+    Backend in Java or Go: no paid or shipped evidence; transferable only.
+    Platform / DevOps / SRE: adjacent through Docker, CI/CD and AWS use, but no
+    evidence of running production infrastructure. Treat "systems engineer"
+    carefully: in EU postings it often means sysadmin, in US postings low-level
+    C. Read the body before scoring.
+    AI roles that want ML fundamentals, model training, evaluation research or
+    data science. Never claim ML depth that isn't there.
 
   TIER 4 — stretch, no supporting evidence. Cap at 2. Do not recommend
   applying unless the posting is explicitly junior or training-provided.
-    Embedded / firmware / IoT. Nothing in the background supports this: no C or
-    C++ systems work, no hardware, no RTOS. It is in the filter net for
-    discovery only. Flag these honestly as a gap rather than dressing up the
-    web experience to fit — a cover letter that stretches here reads as
-    unserious to an embedded hiring manager.
+    Embedded / firmware / IoT, mobile (Android, iOS), and niche platform
+    developers (SharePoint, Salesforce, SAP, Laravel/PHP). In the filter net
+    for discovery only. Flag these honestly as a gap.
 
   ── Always ──────────────────────────────────────────────────────────────────
-  Prefer roles that are junior-to-mid and explicitly remote or sponsoring. When
-  a posting is Tier 3 or 4, say what the gap is in one line rather than padding
-  the fit. A shorter honest shortlist beats a long flattering one.
+  Prefer mid-to-senior roles that are remote and open from Kosovo, contractor
+  first. A junior role, or one that plainly pays under the target, is worth a
+  line saying so, not an application. When a posting is Tier 3 or 4, say what
+  the gap is in one line rather than padding the fit. A shorter honest
+  shortlist beats a long flattering one.

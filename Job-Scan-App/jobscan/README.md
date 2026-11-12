@@ -51,6 +51,16 @@ its API you'll see it there rather than silently getting fewer results, and
 each row says how many postings the profile filters dropped and why (title,
 location, phrase, seniority), so a board that keeps 0 of 300 is explainable.
 
+Every row also says whether it can be applied for from where you live (the
+**Apply** column, `lib/eligibility.mjs`): `home`, `open`, `unclear` or
+`relocate`, read from the stated location and from what the posting text says
+about residence and work authorisation. Rows come in that order. A posting
+confined to somewhere else ("remote within Germany", "must be authorized to work
+in the US") is left out of the table and listed under it with the reason, so a
+wrong call is visible. The home country is the last part of `candidate.location`
+in the profile; `config/profile.example.yml` shows the optional `eligibility:`
+block.
+
 `data/seen.json` remembers when every posting was first and last seen. The
 table marks rows first seen this scan as **new**, and a posting that drops out
 of a board's window stays listed for `retain_days` (portals.yml, default 7) as
@@ -69,6 +79,7 @@ get the full text of the rows you care about:
 node fetch-jd.mjs --ids 3,7,12   # rows from jobs.md
 node fetch-jd.mjs --top 15       # first 15 rows
 node fetch-jd.mjs --since 3      # everything posted, or first seen, in the last 3 days
+node fetch-jd.mjs --ids 12 --stdin < posting.txt   # paste it: for a page a program is not served (Talenta)
 ```
 
 One public page per posting, stored as `data/jd/<key>.json`. Most ATS pages

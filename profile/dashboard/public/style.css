@@ -198,6 +198,9 @@ input[type=search]::-webkit-search-cancel-button { -webkit-appearance: none; wid
 .chip.learning { background: var(--learn-soft); color: var(--learn); }
 .chip.not-yet, .chip.gap { background: var(--gap-soft); color: var(--gap); }
 .chip.new { background: var(--tint-soft); color: var(--tint-text); }
+.chip.apply-home, .chip.apply-open { background: var(--have-soft); color: var(--have); }
+.chip.apply-unclear { color: var(--ink-2); }
+.chip.apply-relocate { background: var(--learn-soft); color: var(--learn); }
 .chip.gone { color: var(--ink-2); }
 .chip.more { background: transparent; color: var(--ink-3); padding-inline: 2px; }
 .chip i { font-style: normal; font-weight: 400; font-size: 0.75rem; }
