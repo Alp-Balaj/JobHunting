@@ -137,12 +137,13 @@ function state() {
     const co = companyKey(j.company); const muted = !!cos[co]?.muted;   // a muted company's postings are hidden like any other hidden row
     return {
       idx, key, title: j.title, company: j.company, companyKey: co, location: j.location, kosovo: inKosovo(j.location), url: j.url, source: j.source,
+      apply: j.apply ?? null, applyWhy: j.applyWhy ?? '', applyFlags: Array.isArray(j.applyFlags) ? j.applyFlags : [],
       postedAt: j.postedAt ? new Date(j.postedAt).toISOString().slice(0, 10) : null,
       firstSeen: j.firstSeen ? new Date(j.firstSeen).toISOString().slice(0, 10) : null,
       isNew: Boolean(j.firstSeen && scan.scannedAt && new Date(j.firstSeen).toISOString().slice(0, 10) === String(scan.scannedAt).slice(0, 10)),
       gone: j.seenToday === false ? (j.lastSeen ? new Date(j.lastSeen).toISOString().slice(0, 10) : true) : false,
       alsoAt: Array.isArray(j.alsoAt) ? j.alsoAt : [],
-      jd: d ? { status: d.status, chars: d.chars || 0, fetchedAt: d.fetchedAt } : null,
+      jd: d ? { status: d.status, chars: d.chars || 0, fetchedAt: d.fetchedAt, method: d.method ?? null } : null,
       coverage: g?.coverage ?? null, requirements: g?.requirements ?? null,
       skills: g ? g.skills : null,
       application: a ? { slug: a.slug, status: a.status, interview: a.interview ?? null, cv: fileBySlug.has(cvOf(a)) ? cvOf(a) : null } : null,
@@ -198,6 +199,14 @@ async function action(body) {
     case 'fetch': {
       const idx = body.idx; if (!Number.isInteger(idx) || idx < 1 || idx > 5000) throw Object.assign(new Error('bad idx'), { code: 400 });
       return run(`Fetch description for #${idx}`, [{ ...node(P.jobscan, 'fetch-jd.mjs', '--ids', String(idx), '--force'), optional: true }, node(ROOT, 'gaps.mjs', '--push')]);
+    }
+    case 'paste': {
+      // The description of a listed posting, copied by Alp from the page in his own browser: for pages a program
+      // is not served (Talenta's checkpoint). The text goes in on stdin, never through a shell or an argv entry.
+      const idx = body.idx; if (!Number.isInteger(idx) || idx < 1 || idx > 5000) throw Object.assign(new Error('bad idx'), { code: 400 });
+      const pasted = String(body.text ?? '').trim().slice(0, 20000);
+      if (pasted.length < 200) throw Object.assign(new Error('That is too short to be a description: copy the whole posting.'), { code: 400 });
+      return run(`Store the pasted description for #${idx}`, [{ ...node(P.jobscan, 'fetch-jd.mjs', '--ids', String(idx), '--stdin'), stdin: pasted, show: `node fetch-jd.mjs --ids ${idx} --stdin` }, node(ROOT, 'gaps.mjs', '--push')]);
     }
     case 'gaps': return run('Redo gap analysis', [node(ROOT, 'gaps.mjs', '--push')]);
     case 'add': {

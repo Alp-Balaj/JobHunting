@@ -36,6 +36,7 @@ import * as yaml from 'js-yaml';
 import { loadProviders, resolveProvider } from './providers/_registry.mjs';
 import { makeHttpCtx, sleep } from './providers/_http.mjs';
 import { makeKeep, dedupKey, titleKey } from './lib/filter.mjs';
+import { makeEligibility, dropSet, RANK } from './lib/eligibility.mjs';
 import { loadLedger, saveLedger, applyLedger, DEFAULT_RETAIN_DAYS } from './lib/ledger.mjs';
 import { loadManual, mergeManual, MANUAL_NAME } from './lib/manual.mjs';
 import { renderMarkdown, DROP_LABEL as dropLabel } from './lib/render.mjs';
@@ -119,6 +120,14 @@ function openApplicationUrls() {
 }
 const KEEP_URLS = openApplicationUrls();
 
+/**
+ * A tracked company's entry is named after the employer, so its rows may merge by company and title
+ * with the same opening on a board (Talenta lists it without a body, the employer's ATS with one).
+ * A board's name is not an employer: a row that only has the board's name for a company never merges.
+ */
+const TRACKED = new Set(portals.tracked_companies ?? []);
+const boardNameOf = (entry) => (TRACKED.has(entry) ? null : entry.name);
+
 /** Entries from both sections; job_boards and tracked_companies route identically. */
 const entries = [...(portals.job_boards ?? []), ...(portals.tracked_companies ?? [])]
   .filter((e) => e && e.enabled !== false)
@@ -131,6 +140,10 @@ if (!entries.length) {
 
 // ── filters (all optional — absent config means "keep everything") ───────────
 const keep = makeKeep(profile.filters ?? {});
+// Can it be applied for from where the candidate lives? Decided once every board is in, so a row
+// merged from two boards is judged on the fullest location and text it got (lib/eligibility.mjs).
+const classify = makeEligibility(profile);
+const DROP = dropSet(profile);
 
 // ── scan ─────────────────────────────────────────────────────────────────────
 async function pool(items, size, worker) {
@@ -189,7 +202,7 @@ await pool(entries, CONCURRENCY, async (entry) => {
       if (why) { dropped[why] = (dropped[why] ?? 0) + 1; continue; }
 
       const key = dedupKey(normalized, provider);
-      const tkey = titleKey(normalized, entry.name);
+      const tkey = titleKey(normalized, boardNameOf(entry));
       const twin = seen.get(key) ?? (tkey && byTitle.has(tkey) ? seen.get(byTitle.get(tkey)) : null);
       if (twin) {
         // Same opening, another URL or another board: keep one row, remember the rest.
@@ -198,10 +211,14 @@ await pool(entries, CONCURRENCY, async (entry) => {
           if (!twin.alsoAt.some((a) => a.url === normalized.url)) twin.alsoAt.push({ url: normalized.url, source: provider.id });
         }
         if (!twin.description && normalized.description) twin.description = normalized.description;
+        // The row with the body is the employer's own listing: its location is the stated one, where a
+        // board row rebuilt from a link (Talenta) only has the board's countries.
+        if (normalized.description && normalized.location && twin.description === normalized.description && normalized.location.length > twin.location.length) twin.location = normalized.location;
         if (!twin.postedAt && normalized.postedAt) twin.postedAt = normalized.postedAt;
         merged++;
         continue;
       }
+      normalized.entry = entry.name;
       seen.set(key, normalized);
       if (tkey) byTitle.set(tkey, key);
       kept++;
@@ -214,6 +231,31 @@ await pool(entries, CONCURRENCY, async (entry) => {
     console.log(`  ✖  ${entry.name.padEnd(28)} ${err.message.slice(0, 70)}`);
   }
 });
+
+// ── eligibility ──────────────────────────────────────────────────────────────
+// A row confined to places the candidate cannot work from leaves the table and is listed under it
+// with the reason, so a wrong call is visible instead of silent. A row with an open application
+// stays whatever it says.
+/** @type {any[]} */
+const excluded = [];
+if (classify) {
+  const byName = new Map(entries.map((e) => [e.name, e]));
+  for (const [key, job] of [...seen]) {
+    const entry = byName.get(job.entry) ?? {};
+    delete job.entry;
+    const { verdict, why, flags } = classify(job, entry);
+    job.apply = verdict; job.applyWhy = why; if (flags.length) job.applyFlags = flags;
+    if (!DROP.has(verdict) || KEEP_URLS.has(String(job.url).trim())) continue;
+    seen.delete(key);
+    const tkey = titleKey(job, boardNameOf(entry));
+    if (tkey && byTitle.get(tkey) === key) byTitle.delete(tkey);
+    excluded.push({ title: job.title, company: job.company, location: job.location, url: job.url, source: job.source, apply: verdict, applyWhy: why });
+    const stat = stats.find((s) => s.name === entry.name);
+    if (stat) { stat.count--; stat.dropped.eligibility = (stat.dropped.eligibility ?? 0) + 1; }
+  }
+} else {
+  for (const job of seen.values()) delete job.entry;
+}
 
 // ── postings added by hand ───────────────────────────────────────────────────
 const manual = loadManual(path.join(OUT_DIR, 'manual.json'));
@@ -238,7 +280,8 @@ const freshness = (j) => j.postedAt ?? j.firstSeen ?? 0;
 const cutoff = SINCE_DAYS ? now - SINCE_DAYS * 86_400_000 : 0;
 const jobs = applied.jobs
   .filter((j) => !cutoff || freshness(j) >= cutoff)
-  .sort((a, b) => freshness(b) - freshness(a) || a.company.localeCompare(b.company));
+  // What can be applied for today first (home, open), then the unclear, then the ones that need a move.
+  .sort((a, b) => (RANK[a.apply] ?? 2) - (RANK[b.apply] ?? 2) || freshness(b) - freshness(a) || a.company.localeCompare(b.company));
 const newToday = jobs.filter((j) => j.seenToday && j.firstSeen === now).length;
 const carried = jobs.filter((j) => !j.seenToday).length;
 
@@ -270,9 +313,11 @@ const summary = {
   sources: entries.length + (manual.length ? 1 : 0),
 };
 
-const scan = { scannedAt: summary.scannedAt, summary, stats, jobs };
+summary.excluded = excluded.length;
+summary.home = classify ? (profile?.eligibility?.home ?? String(profile?.candidate?.location ?? '').split(',').pop().trim()) : null;
+const scan = { scannedAt: summary.scannedAt, summary, stats, jobs, excluded };
 writeFileSync(path.join(OUT_DIR, `jobs${SUFFIX}.json`), JSON.stringify(scan, null, 2));
 if (!JSON_ONLY) writeFileSync(path.join(OUT_DIR, `jobs${SUFFIX}.md`), renderMarkdown(scan));
 
 const failed = stats.filter((s) => s.status !== 'ok').length;
-console.log(`\n▸ ${jobs.length} unique postings (${newToday} new, ${carried} carried) → data/jobs.md${seeded ? `, ${seeded} descriptions from feeds → data/jd/` : ''}${failed ? `  (${failed} source(s) had trouble)` : ''}`);
+console.log(`\n▸ ${jobs.length} unique postings (${newToday} new, ${carried} carried${excluded.length ? `, ${excluded.length} left out as not open from ${summary.home}` : ''}) → data/jobs.md${seeded ? `, ${seeded} descriptions from feeds → data/jd/` : ''}${failed ? `  (${failed} source(s) had trouble)` : ''}`);

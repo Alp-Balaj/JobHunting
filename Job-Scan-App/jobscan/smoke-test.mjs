@@ -254,7 +254,7 @@ await test('talenta: title and employer from the slugs; a place named in them is
     { title: 'Shitese Prizren Gjakove', company: 'Bigco', location: 'Kosovo', url: 'https://www.talenta.jobs/companies/bigco/shitese-prizren-gjakove-zv_0hCsP' },
     { title: 'Online Data Analyst Kosovo Albanian Language', company: 'Bigco', location: 'Kosovo', url: 'https://www.talenta.jobs/companies/bigco/online-data-analyst-kosovo-albanian-language-GCBWopzD' },
     { title: 'Python Developer', company: 'Acme Tech Kosovo', location: 'Kosovo', url: 'https://www.talenta.jobs/companies/acme-tech-kosovo/python-developer-Ab3dEf9h' },
-    { title: 'Devops Engineer', company: 'Exampleco Albania', location: 'Albania', url: 'https://www.talenta.jobs/companies/exampleco-albania/devops-engineer-Ab3dEf9i' },
+    { title: 'DevOps Engineer', company: 'Exampleco Albania', location: 'Albania', url: 'https://www.talenta.jobs/companies/exampleco-albania/devops-engineer-Ab3dEf9i' },
     { title: 'Support Engineer Tirane Prishtine', company: 'Bigco', location: 'Kosovo or Albania', url: 'https://www.talenta.jobs/companies/bigco/support-engineer-tirane-prishtine-Ab3dEf9j' },
   ]);
   assert.deepEqual(parseTalentaSitemap('<urlset></urlset>'), []);
@@ -477,9 +477,9 @@ await test('render: jobs.md comes out of the jobs.json document, numbered like i
     ],
   });
   assert.match(md, /3 unique postings from 2\/2 sources: 1 new today, 1 no longer listed but kept/);
-  assert.match(md, /\| 1 \| \[A \\\| B\]\(https:\/\/x\/1\) \| X \| — \| 2026-11-05 \| \*\*new\*\* \|/);
+  assert.match(md, /\| 1 \| \[A \\\| B\]\(https:\/\/x\/1\) \| X \| — \| — \| 2026-11-05 \| \*\*new\*\* \|/);
   assert.match(md, /\| 2 \| .* \| gone since 2026-11-04 \|/);
-  assert.match(md, /\| 3 \| \[By hand\]\(https:\/\/z\/3\) \| Z \| Remote \| — \| 2026-11-05 \| — \| manual \|/);
+  assert.match(md, /\| 3 \| \[By hand\]\(https:\/\/z\/3\) \| Z \| Remote \| — \| — \| 2026-11-05 \| — \| manual \|/);
   assert.match(md, /\| Remotive \| ok \| 2 \| 9 \| title 6 \|/);
 });
 
@@ -488,6 +488,112 @@ await test('fetch-jd reports what a JobPosting states about itself, for add-job.
   const r = extractJobText(`<html><head><title>Job | JOIN</title><script type="application/ld+json">${ld}</script></head><body></body></html>`);
   assert.deepEqual(r.posting, { title: 'Developer C# / .NET', company: 'Vexcash AG', location: 'Berlin' });
   assert.equal(extractJobText('<html><body><main>' + 'plain page. '.repeat(60) + '</main></body></html>').posting, undefined);
+});
+
+// ───────────────────────── eligibility: can it be applied for from home ─────────────────────────
+const { makeEligibility, resolveHome, placesIn, dropSet } = await import('./lib/eligibility.mjs');
+const { titleMatches } = await import('./lib/filter.mjs');
+const { pastedRecord } = await import('./fetch-jd.mjs');
+const KOSOVO = { candidate: { location: 'Prishtinë, Kosovo' } };
+
+await test('eligibility: the home country comes from candidate.location; no location, no classifier', () => {
+  const home = resolveHome(KOSOVO);
+  assert.equal(home.code, 'XK'); assert.equal(home.inEU, false);
+  assert.ok(home.terms.includes('prishtina') && home.terms.includes('kosova'));
+  assert.equal(resolveHome({ candidate: { location: 'Lisbon, Portugal' } }).inEU, true);
+  assert.equal(makeEligibility({}), null);
+  assert.deepEqual([...dropSet({})], ['restricted']);
+  assert.deepEqual([...dropSet({ eligibility: { drop: ['restricted', 'relocate', 'nonsense'] } })], ['restricted', 'relocate']);
+});
+
+await test('eligibility: places are read longest name first, and ISO codes only as upper-case words', () => {
+  assert.deepEqual(placesIn('LATAM, Europe, the U.S., South Korea').map((p) => p.name), ['latam', 'europe', 'United States', 'South Korea']);
+  assert.deepEqual(placesIn('Lisbon, PT', { codes: true }).map((p) => p.code), ['PT', 'PT']);
+  assert.deepEqual(placesIn('a team of developers in it', { codes: true }), []);
+});
+
+await test('eligibility: the location decides between home, open, unclear, relocate and restricted', () => {
+  const c = makeEligibility(KOSOVO);
+  const v = (location, extra = {}, entry = {}) => c({ title: 'Backend Engineer', location, description: '', ...extra }, entry).verdict;
+  assert.equal(v('Prishtina, Kosovo'), 'home');
+  assert.equal(v('Kosovo or Albania'), 'home');
+  assert.equal(v('Portugal · Albania · Greece · Kosovo · Remote'), 'home');
+  assert.equal(v('Anywhere in the World'), 'open');
+  assert.equal(v('Europe, LATAM, APAC, the U.S., Canada'), 'open');
+  assert.equal(v('Time zone: CET (+/- 3 hours)'), 'open');
+  assert.equal(v('', {}, { remote_board: true }), 'unclear');
+  assert.equal(v('Homeoffice, Remote'), 'unclear');
+  assert.equal(v('Homeoffice, Remote', {}, { remote_scope: 'Germany' }), 'restricted');
+  assert.equal(v('Germany', {}, { remote_board: true }), 'restricted');
+  assert.equal(v('Remote, EU'), 'restricted');   // Europe includes Kosovo, the European Union does not
+  assert.equal(v('USA', {}, { remote_board: true }), 'restricted');
+  assert.equal(v('Lisbon, PT'), 'relocate');
+  assert.equal(v('Berlin'), 'relocate');
+  assert.equal(v('Albania'), 'relocate');
+  // the same EU-wide posting is open to a candidate who lives in the EU
+  assert.equal(makeEligibility({ candidate: { location: 'Lisbon, Portugal' } })({ title: 'x', location: 'Remote, EU', description: '' }).verdict, 'open');
+});
+
+await test('eligibility: the title can narrow or widen what the location field says', () => {
+  const c = makeEligibility(KOSOVO);
+  assert.equal(c({ title: 'Senior AI Engineer - EU', location: 'Anywhere in the World', description: '' }).verdict, 'restricted');
+  assert.equal(c({ title: 'DevOps Engineer (Remote Eligible in Bulgaria)', location: 'Anywhere in the World', description: '' }).verdict, 'restricted');
+  assert.equal(c({ title: 'AI Infrastructure Engineer - Remote EMEA', location: 'Ukraine · Spain · Remote', description: '' }).verdict, 'open');
+  assert.equal(c({ title: 'Senior Backend Engineer Prishtina', location: 'Kosovo or Albania', description: '' }).verdict, 'home');
+});
+
+await test('eligibility: a requirement in the text counts only when it names a place that leaves home out', () => {
+  const c = makeEligibility(KOSOVO);
+  const r = (description, location = 'Worldwide') => c({ title: 'Software Engineer', location, description });
+  assert.equal(r('Great team. Must be legally authorized to work in the US. Benefits.').verdict, 'restricted');
+  assert.match(r('Great team. Must be legally authorized to work in the US.').why, /authorized to work in the US/);
+  assert.equal(r('You must be based in the EU or the UK.').verdict, 'restricted');
+  assert.equal(r('REMOTE: United States, Canada, or South America ONLY').verdict, 'restricted');
+  assert.equal(r('US-based candidates only, please.').verdict, 'restricted');
+  assert.equal(r('You must be based in Europe and overlap with CET.').verdict, 'open');
+  assert.equal(r('You must be authorized to work in your country of residence.').verdict, 'open');
+  assert.equal(r('Our customers are based in the US and Germany.').verdict, 'open');   // about customers, not applicants
+  assert.equal(c({ title: 'Software Engineer', location: '', description: 'We hire globally: work from anywhere.' }, { remote_board: true }).verdict, 'open');
+  // a posting in Kosovo is not judged on what it says about other offices
+  assert.equal(r('Applicants for the Austin office must be authorized to work in the US.', 'Prishtina, Kosovo').verdict, 'home');
+});
+
+await test('eligibility: contractor and sponsorship are read from the text as flags', () => {
+  const c = makeEligibility(KOSOVO);
+  assert.deepEqual(c({ title: 'x', location: 'Worldwide', description: 'Type: full-time contractor, paid monthly.' }).flags, ['contractor']);
+  assert.deepEqual(c({ title: 'x', location: 'Berlin', description: 'We offer visa sponsorship and relocation support.' }).flags, ['sponsorship']);
+  assert.deepEqual(c({ title: 'x', location: 'Berlin', description: 'We are unable to offer visa sponsorship.' }).flags, []);
+  assert.deepEqual(c({ title: 'x', location: 'Berlin', description: 'A B2B SaaS company with a contract management product.' }).flags, []);
+});
+
+await test('render: the Apply column, and the rows left out listed with the reason', () => {
+  const md = renderMarkdown({
+    scannedAt: '2026-11-12T05:00:00.000Z', summary: { sources: 1, newToday: 0, carried: 0, raw: 2, dropped: 0, merged: 0, seededDescriptions: 0, home: 'Kosovo', excluded: 1 },
+    stats: [{ name: 'RemoteOK', status: 'ok', count: 1, raw: 2, dropped: { eligibility: 1 } }],
+    jobs: [{ title: 'A', company: 'X', location: 'Worldwide', url: 'https://x/1', source: 'remoteok', apply: 'open', applyFlags: ['contractor'], seenToday: true, firstSeen: 1 }],
+    excluded: [{ title: 'B', company: 'Y', location: 'Germany', url: 'https://y/2', source: 'remoteok', apply: 'restricted', applyWhy: 'remote within Germany' }],
+  });
+  assert.match(md, /\| 1 \| \[A\]\(https:\/\/x\/1\) \| X \| Worldwide \| open \(contractor\) \|/);
+  assert.match(md, /## Left out: not open from Kosovo/);
+  assert.match(md, /\| \[B\]\(https:\/\/y\/2\) \| Y \| Germany \| remote within Germany \| remoteok \|/);
+  assert.match(md, /\| RemoteOK \| ok \| 1 \| 2 \| not open from home 1 \|/);
+});
+
+await test('talenta: ".NET" and other names a slug cannot spell are put back, so the title filter finds them', async () => {
+  const { parseTalentaSitemap } = await import('./providers/talenta.mjs');
+  const row = (slug) => parseTalentaSitemap(`<urlset><url><loc>https://www.talenta.jobs/companies/acme/${slug}-Ab3dEf9h</loc></url></urlset>`)[0].title;
+  assert.equal(row('junior-net-developer'), 'Junior .NET Developer');
+  assert.equal(row('dotnet-engineer'), '.NET Engineer');
+  assert.equal(row('senior-mern-developer-reactjs-nodejs'), 'Senior Mern Developer React.js Node.js');
+  assert.equal(row('safety-net-coordinator'), 'Safety Net Coordinator');
+  assert.ok(titleMatches(row('junior-net-developer'), ['.net']));
+});
+
+await test('fetch-jd: a pasted description is stored as method "pasted"; a sweep still passes over walled sources', () => {
+  const rec = pastedRecord('https://www.talenta.jobs/companies/acme/x-Ab3dEf9h', '  We need a developer.\r\n\r\n\r\n\r\n' + 'Requirements: C#, .NET, SQL. '.repeat(10));
+  assert.equal(rec.method, 'pasted'); assert.equal(rec.status, 'ok'); assert.ok(!/\r|\n{3,}/.test(rec.text));
+  assert.equal(pastedRecord('https://x/1', 'too short').status, 'thin');
+  assert.equal(pastedRecord('https://x/1', '   '), null);
 });
 
 console.log(`\n${fail.length ? '✖' : '▸'} ${pass} passed, ${fail.length} failed\n`);

@@ -7,6 +7,7 @@
  *   node fetch-jd.mjs --since 7         # every row posted (or first seen) in the last 7 days
  *   node fetch-jd.mjs --url <posting>   # one URL, need not be in the scan
  *   node fetch-jd.mjs --all             # every row (slow; be kind to the boards)
+ *   node fetch-jd.mjs --ids 12 --stdin < posting.txt   # the description pasted; the page is not fetched
  *   add --force to refetch rows that already have a file
  *
  * Why this exists: the list endpoints most boards expose carry a title and a
@@ -121,6 +122,13 @@ export function selectRows(jobs, { ids, top, since, all }) {
   return out;
 }
 
+/** The data/jd/ record for a description a person copied out of their browser; null when it is empty. */
+export function pastedRecord(url, raw) {
+  const text = String(raw ?? '').replace(/\r\n/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, TEXT_CAP);
+  if (!text) return null;
+  return { url, fetchedAt: new Date().toISOString(), status: text.length < 200 ? 'thin' : 'ok', title: '', method: 'pasted', text, chars: text.length };
+}
+
 /** One page → the record stored in data/jd/, and what the page's JSON-LD says about the posting (may be empty). */
 export async function fetchPosting(ctx, url) {
   const rec = { url, fetchedAt: new Date().toISOString(), status: 'ok', title: '', method: null, text: '', chars: 0 };
@@ -158,6 +166,19 @@ async function main() {
   }
 
   mkdirSync(JD_DIR, { recursive: true });
+
+  // ── pasted: one row, the text from stdin, no request ─────────────────────────
+  if (flag('--stdin')) {
+    if (rows.length !== 1) { console.error('--stdin takes exactly one posting: --ids <row> or --url <posting>.'); process.exit(2); }
+    const r = rows[0];
+    const rec = pastedRecord(r.url, readFileSync(0, 'utf8'));
+    if (!rec) { console.error('--stdin given but nothing was piped in'); process.exit(2); }
+    const key = urlKey(r.url);
+    writeFileSync(path.join(JD_DIR, `${key}.json`), JSON.stringify({ key, idx: r.idx || undefined, company: r.company, ...rec, title: r.title }, null, 2));
+    console.log(`  ✓  #${r.idx} ${r.title} · ${r.company}: ${rec.chars} chars pasted${rec.status === 'thin' ? ' (under 200: too short to analyse)' : ''}. Now: cd ../../profile && node gaps.mjs`);
+    return;
+  }
+
   const ctx = makeHttpCtx();
   const tally = { ok: 0, skipped: 0, failed: 0 };
   console.log(`fetching ${rows.length} posting(s) → data/jd/\n`);
@@ -167,6 +188,7 @@ async function main() {
     const label = `#${String(r.idx).padStart(3)} ${String(r.title).slice(0, 44).padEnd(44)} ${String(r.company).slice(0, 20).padEnd(20)}`;
     let prev = null;
     if (existsSync(dst)) { try { prev = JSON.parse(readFileSync(dst, 'utf8')); } catch { /* rewrite it */ } }
+    if (prev?.status === 'ok' && prev.method === 'pasted') { tally.skipped++; console.log(`  =  ${label} pasted by hand (${prev.chars} chars); paste again to replace it`); continue; }
     if (prev?.status === 'ok' && !flag('--force')) { tally.skipped++; console.log(`  =  ${label} cached (${prev.chars} chars)`); continue; }
     const { rec } = await fetchPosting(ctx, r.url);
     // A description that was read once (or pasted in by hand) is not replaced by a failed refetch.

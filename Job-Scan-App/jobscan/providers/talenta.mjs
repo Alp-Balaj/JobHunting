@@ -14,10 +14,15 @@
 //
 // So a row here is thin by construction: the title and the employer are the
 // slugs put back into words ("senior-backend-engineer" → "Senior Backend
-// Engineer"; case and symbols are gone, ".NET" reads "Net"), there is no
+// Engineer"; case and symbols are gone, and a handful of names that cannot be
+// spelled without them, ".NET" first, are put back), there is no
 // description, and no date (the sitemap's <lastmod> is a bulk refresh, not when
 // the job was posted). fetch-jd.mjs leaves these rows alone for the same reason
-// this file does not open the pages; the link works in a browser.
+// this file does not open the pages; the link works in a browser, and the text
+// copied from there goes in with `fetch-jd.mjs --ids <row> --stdin` or the
+// desk's "Paste description". An employer that also runs a public ATS board
+// (portals.yml, tracked_companies) gives the same opening with its body, and
+// the scan merges the two rows.
 //
 // Location: the sitemap does not say where a job is. When the title or the
 // employer's name carries a Kosovo town or the country ("…-prishtine",
@@ -59,9 +64,21 @@ function assertTalentaUrl(url) {
   return url;
 }
 
-/** "senior-qa-engineer" → "Senior QA Engineer". */
+// Names a slug cannot spell: the symbols are gone ("net-developer" was ".NET Developer"). Put back
+// where the word can mean nothing else in a job title, so the title filter's ".net" and "node"
+// find them. "net" is left alone after a word it belongs to ("Net Promoter", "Safety Net").
+const TECH_WORDS = new Map([['dotnet', '.NET'], ['aspnet', 'ASP.NET'], ['nodejs', 'Node.js'], ['reactjs', 'React.js'], ['vuejs', 'Vue.js'], ['nextjs', 'Next.js'],
+  ['csharp', 'C#'], ['devops', 'DevOps'], ['php', 'PHP'], ['aws', 'AWS'], ['sap', 'SAP'], ['ios', 'iOS']]);
+const NET_NEIGHBOURS = new Set(['developer', 'engineer', 'programmer', 'backend', 'fullstack', 'full', 'software', 'senior', 'junior', 'mid', 'medior', 'lead', 'core', 'c', 'asp', 'zhvillues', 'programer']);
+
+/** "senior-qa-engineer" → "Senior QA Engineer"; "junior-net-developer" → "Junior .NET Developer". */
 function words(slug) {
-  return slug.split('-').map((w) => (ACRONYMS.has(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))).join(' ');
+  const parts = slug.split('-');
+  return parts.map((w, i) => {
+    if (TECH_WORDS.has(w)) return TECH_WORDS.get(w);
+    if (w === 'net' && (NET_NEIGHBOURS.has(parts[i + 1]) || NET_NEIGHBOURS.has(parts[i - 1]) || parts.length === 1)) return '.NET';
+    return ACRONYMS.has(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1);
+  }).join(' ');
 }
 
 /**

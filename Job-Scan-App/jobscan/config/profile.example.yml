@@ -157,6 +157,23 @@ filters:
     - "united kingdom"
 
 # ── Read by your agent when scoring. Not used by the scanner. ────────────────
+
+# ── Eligibility: can a posting be applied for from where you live? ──────────
+# Optional. Without this block the home country is the last part of
+# candidate.location ("Prishtinë, Kosovo" → Kosovo) and only `restricted` rows
+# are left out. Every row gets a verdict in the Apply column of jobs.md:
+#   home        in the home country, or a remote role that lists it
+#   open        remote, worldwide or across a region the home country is in
+#   unclear     remote, no place stated
+#   relocate    on-site or hybrid somewhere else
+#   restricted  remote within another country or bloc, or the text demands the
+#               right to work somewhere else. Left out, listed under the table.
+#
+# eligibility:
+#   home: Kosovo                      # overrides candidate.location
+#   home_terms: [prishtina, kosova]   # extra spellings that mean home
+#   drop: [restricted, relocate]      # verdicts left out; default [restricted]
+
 context: |
   Full-stack developer, backend-leaning, finishing a BSc at UBT Prishtinë.
   Core competence: HTTP services and APIs, relational databases (Postgres),
