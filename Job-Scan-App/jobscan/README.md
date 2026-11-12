@@ -150,7 +150,9 @@ only, because its pages are behind a bot checkpoint, so rows are a title and
 an employer with no description)
 
 **ATS vendors** (point at a company) — greenhouse, lever, ashby, workable,
-recruitee, personio, teamtailor, breezy, smartrecruiters, rippling
+recruitee, personio, teamtailor, breezy, smartrecruiters, rippling,
+zohorecruit (the career site's listing page; `fetchDetails` + `offices` place
+the openings that only name their city in the text)
 
 Want one that isn't here — bamboohr, workday, join, softgarden, comeet,
 justjoin, nofluffjobs? Copy `providers/<name>.mjs` from upstream into

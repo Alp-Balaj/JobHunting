@@ -27,6 +27,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeHttpCtx } from './providers/_http.mjs';
 import { decodeEntities } from './providers/_html-entities.mjs';
+import { parseZohoPostingPage } from './providers/zohorecruit.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, 'data');
@@ -56,8 +57,9 @@ function toText(html) {
 /**
  * Find the posting body inside a page. Order of preference:
  *   1. JSON-LD JobPosting.description — clean, present on most ATS pages
- *   2. <main> or <article>
- *   3. the whole <body>
+ *   2. a Zoho Recruit posting's record (`var jobs = JSON.parse('…')`): its page has no body in the HTML
+ *   3. <main> or <article>
+ *   4. the whole <body>
  * Returns { text, method, title }, plus `posting` (title, company, location as the page's
  * JSON-LD states them) when it has a JobPosting: add-job.mjs fills a hand-added row from it.
  */
@@ -81,6 +83,11 @@ export function extractJobText(html) {
         }
       }
     } catch { /* malformed JSON-LD: fall through */ }
+  }
+  const zoho = parseZohoPostingPage(h);
+  if (zoho && zoho.descriptionHtml.length > 200) {
+    const head = [zoho.title, zoho.location, zoho.jobType, zoho.experience && `experience ${zoho.experience}`].filter(Boolean).join(' · ');
+    return { text: `${head}\n\n${toText(zoho.descriptionHtml)}`.slice(0, TEXT_CAP), method: 'zohorecruit', title: title || zoho.title, posting: { title: zoho.title, location: zoho.location } };
   }
   const main = h.match(/<(main|article)\b[^>]*>([\s\S]*?)<\/\1\s*>/i);
   if (main) {
