@@ -7,8 +7,11 @@
 # reaches a desk that already owns the folder. Not for a folder whose files the desk deletes.
 #
 # Code and lesson packs are NOT here: they come from git. The profile and the CV blocks are, since
-# the desk's Profile tab and its MCP endpoint edit them.
+# the desk's Profile tab and its MCP endpoint edit them. So is what the scan reads (portals.yml, the
+# scan's profile.yml): the Sources tab edits them, so after the first start the desk's copy is the real one.
 Job-Scan-App/jobscan/data/
+Job-Scan-App/jobscan/config/portals.yml
+Job-Scan-App/jobscan/config/profile.yml
 profile/out/
 profile/applications.yml
 profile/shortlist.json
