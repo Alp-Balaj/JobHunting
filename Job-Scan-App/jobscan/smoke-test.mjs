@@ -177,6 +177,51 @@ await test('rippling: an empty board is [], a body that is not a list says what 
   await assert.rejects(() => rippling.fetch({ name: 'Evil', careers_url: 'https://evil.example.com/acme/jobs' }, stubCtx({})), /cannot derive the board/);
 });
 
+// Avature: a server-rendered search page, ten results a page, paged by jobOffset.
+const avCard = (id, title, place) => `<article class="article article--result"><div class="article__header"><h3 class="article__header__text__title"><a href="https://jobs.acme.example/en_US/careers/JobDetail/x/${id}"> ${title} </a></h3><div class="article__header__text__subtitle"> <span> ${place} </span> <span> Experienced </span></div></div></article>`;
+const avPage = (ids, total) => `<html><body>${ids.map((i) => avCard(i, `Role &amp; ${i}`, 'Pristina - Kosovo')).join('')}<div>1-10 of ${total} </div></body></html>`;
+const AVATURE = { name: 'Acme', careers_url: 'https://jobs.acme.example/en_US/careers?icid=top', provider: 'avature' };
+const avCtx = (pages) => { const calls = []; return { calls, sleep: async () => {}, async fetchText(url, opts) {
+  calls.push({ url, opts }); const off = Number(new URL(url).searchParams.get('jobOffset')); return pages[off / 10] ?? avPage([], 0); } }; };
+const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i);
+
+await test('avature: only an explicit provider: avature reaches it; the search path comes from careers_url', () => {
+  assert.equal(resolveProvider({ name: 'x', careers_url: 'https://jobs.acme.example/en_US/careers' }, providers), null);
+  const r = resolveProvider(AVATURE, providers);
+  assert.ok(r && 'provider' in r && r.provider.id === 'avature');
+});
+
+await test('avature: walks the pages to the stated total, rows read as City, Country, no redirects, off-host links dropped', async () => {
+  const p1 = avPage(range(0, 10), 13).replace('</body>', `${avCard(99, 'Elsewhere', 'X - Y').replace('jobs.acme.example', 'evil.example')}</body>`);
+  const ctx = avCtx([p1, avPage(range(10, 13), 13)]);
+  const jobs = await providers.get('avature').fetch(AVATURE, ctx);
+  assert.equal(jobs.length, 13);
+  assert.deepEqual(jobs[0], { title: 'Role & 0', url: 'https://jobs.acme.example/en_US/careers/JobDetail/x/0', company: 'Acme', location: 'Pristina, Kosovo' });
+  assert.equal(ctx.calls.length, 2, 'stops at the stated total');
+  assert.equal(ctx.calls[1].url, 'https://jobs.acme.example/en_US/careers/SearchJobs/?jobRecordsPerPage=10&jobOffset=10');
+  assert.ok(ctx.calls.every((c) => c.opts.redirect === 'error'));
+});
+
+await test('avature: a page with nothing new stops the walk; max_pages and a health probe stop it sooner', async () => {
+  const same = avPage(range(0, 10), 900);
+  const loop = avCtx([same, same, same]);
+  assert.equal((await providers.get('avature').fetch(AVATURE, loop)).length, 10); assert.equal(loop.calls.length, 2);
+  const many = range(0, 50).map((p) => avPage(range(p * 10, p * 10 + 10), 900));
+  const capped = avCtx(many); const warn = console.warn; let warned = ''; console.warn = (m) => { warned += m; };
+  try { assert.equal((await providers.get('avature').fetch({ ...AVATURE, max_pages: 3 }, capped)).length, 30); } finally { console.warn = warn; }
+  assert.equal(capped.calls.length, 3); assert.match(warned, /raise max_pages/);
+  const probe = avCtx(many); await providers.get('avature').fetch(AVATURE, { ...probe, maxPages: 1 });
+  assert.equal(probe.calls.length, 1);
+});
+
+await test('avature: a page without a result list says so, a bad careers_url never reaches the network', async () => {
+  const av = providers.get('avature');
+  await assert.rejects(() => av.fetch(AVATURE, stubCtx({ acme: '<html>maintenance</html>' })), /no result list/);
+  for (const bad of ['http://jobs.acme.example/en_US/careers', 'https://localhost/en_US/careers', 'not a url', null]) {
+    await assert.rejects(() => av.fetch({ ...AVATURE, careers_url: bad }, stubCtx({})), /cannot derive the search page/);
+  }
+});
+
 // Zoho Recruit: the list is entity-encoded JSON in <input id="jobs">; a posting page holds its record in a JS string.
 const zohoList = (rows) => `<html><body><input type="hidden" value="${JSON.stringify(rows).replace(/"/g, '&#34;').replace(/&(?!#34;)/g, '&amp;')}" id="jobs"></body></html>`;
 const zohoPage = (row) => `<script>var jobs = JSON.parse('${JSON.stringify([row]).replace(/\\/g, '\\\\').replace(/"/g, '\\x22').replace(/'/g, "\\'")}');</script>`;
