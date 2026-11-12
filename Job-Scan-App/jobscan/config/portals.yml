@@ -196,3 +196,12 @@ tracked_companies:
     offices:
       "Prishtina, Kosovo": [prishtin, kosov]
     enabled: true
+
+  # ── Deloitte Central Europe: one Avature site for 16 countries, Kosovo and
+  # Albania among them. Branded host, so the provider is named. Its feed has the
+  # 20 newest only, so the search pages are walked: 46 pages for 459 postings,
+  # ~85 s (2026-11-12). The location filter keeps the Kosovo/Albania/EU rows.
+  - name: Deloitte
+    careers_url: "https://apply.deloittece.com/en_US/careers"
+    provider: avature
+    enabled: true
