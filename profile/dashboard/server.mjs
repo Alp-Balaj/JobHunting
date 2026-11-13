@@ -307,8 +307,9 @@ async function action(body) {
         if (!existsSync(path.join(P.cv, 'applications', `${cv}.tex`))) throw fail(404, `no CV named ${cv}`);
         return run(`Record the ${slug} application with the ${cv} CV`, [node(ROOT, 'tailor.mjs', String(idx), '--slug', slug, '--cv', cv)]);
       }
-      // --fit: tailor builds the PDF itself and shrinks the page step by step until it is one page.
+      // --fit: tailor builds the PDF itself and shrinks the page step by step until it is one page (two with pages: 2).
       const args = ['tailor.mjs', String(idx), '--slug', slug, '--fit']; if (body.force) args.push('--force');
+      if (body.pages !== undefined) { if (![1, 2].includes(body.pages)) throw fail(400, 'pages is 1 or 2'); args.push('--pages', String(body.pages)); }
       return run(`Generate CV ${slug} from #${idx}`, [node(ROOT, ...args)]);
     }
     case 'build': {

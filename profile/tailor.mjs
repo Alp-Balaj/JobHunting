@@ -9,6 +9,8 @@
  *   add --force to overwrite an existing application file
  *   add --no-commit to only write the .tex (no skills.yml / brian-brennt changes)
  *   add --fit to build the PDF and shrink the page step by step until it is one page (the desk does)
+ *   add --pages 2 for a two-page CV: summary, employment and skills on page 1, the projects on page 2,
+ *                 in the roomy layout, starting from every bullet; --fit then holds it to two pages
  *   node tailor.mjs 31 --slug acme-backend --cv acme   # this posting goes out with a CV that exists:
  *                                         no file is written, and the commitment is what that CV lists
  *
@@ -31,8 +33,8 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { OUT_DIR, CV_ROW_OF, loadPipeline, loadProfile, loadSkills, repoPath, slugify, todayStr, tex, hasEvidence, skillRows, inSharedRow, inRowWhenWanted, bulletTags } from './lib/common.mjs';
-import { safeText, roleTitle, postingLabel, pickBullets, yearsOfExperience, writeSummary, isCurrent, FIT_LEVELS } from './lib/tailoring.mjs';
+import { OUT_DIR, CV_ROW_OF, loadPipeline, loadProfile, loadSkills, repoPath, slugify, todayStr, tex, hasEvidence, skillRows, inSharedRow, inRowWhenWanted, bulletTags, bulletTexts } from './lib/common.mjs';
+import { safeText, roleTitle, postingLabel, pickBullets, yearsOfExperience, writeSummary, isCurrent, nearDuplicate, FIT_LEVELS, FIT_LEVELS_TWO_PAGES } from './lib/tailoring.mjs';
 import { editSkill } from './lib/skills-edit.mjs';
 import { hasPack, writeSkeleton, tierIdFor } from './lib/packs.mjs';
 import { upsertApplication, loadApplications, pushTargets, wantedIds as cvWantedIds } from './lib/applications.mjs';
@@ -41,7 +43,10 @@ const args = process.argv.slice(2);
 const sel = args.find((a) => !a.startsWith('--'));
 const flag = (n) => args.includes(n);
 const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
-if (!sel) { console.error('usage: node tailor.mjs <#|substring> [--slug name] [--force] [--no-commit] [--fit] [--cv existing-name]'); process.exit(2); }
+if (!sel) { console.error('usage: node tailor.mjs <#|substring> [--slug name] [--force] [--no-commit] [--fit] [--pages 2] [--cv existing-name]'); process.exit(2); }
+const pagesTarget = opt('--pages') === undefined ? 1 : Number(opt('--pages'));
+if (![1, 2].includes(pagesTarget)) { console.error('--pages takes 1 or 2'); process.exit(2); }
+const LEVELS = pagesTarget === 2 ? FIT_LEVELS_TWO_PAGES : FIT_LEVELS;
 
 const gapsFile = path.join(OUT_DIR, 'gaps.json');
 if (!existsSync(gapsFile)) { console.error('no out/gaps.json — run `node gaps.mjs` first'); process.exit(1); }
@@ -134,8 +139,9 @@ const nameOf = (id) => byId.get(id)?.name ?? id;
 const texPath = (block) => block.replace(/\.tex$/, '');
 const describeBlock = (b) => {
   const tags = bulletTags(path.join(cvRoot, b.block));
+  const texts = bulletTexts(path.join(cvRoot, b.block));
   const ids = [...new Set([...(b.skills || []), ...tags.flat()])].filter((id) => wantedIds.has(id));
-  return { ...b, tags, overlap: ids, current: isCurrent(b) };
+  return { ...b, tags, texts, overlap: ids, current: isCurrent(b) };
 };
 const expBlocks = (profile.history || []).filter((h) => h.block).map(describeBlock);
 const projAll = (profile.projects || []).filter((p) => p.block).map(describeBlock);
@@ -146,26 +152,59 @@ const projRanked = projAll.map((p, i) => ({ ...p, i })).sort((a, b) => b.overlap
 const list = (st) => job.skills[st].map((s) => s.name).join(', ') || '—';
 const committedNames = committed.map((s) => s.name);
 
+/** What the last render put on the page that only the Skills section carries; the run prints it. */
+let rowOnly = [];
+
 function render(level) {
-  const L = FIT_LEVELS[level];
-  const blockLine = (b, max, min) => {
-    const { keep, answering } = pickBullets(b.tags, wantedIds, { min, max });
+  const L = LEVELS[level];
+  // Bullets already on the page, so a later role does not print the same sentence again (two roles
+  // with one stack list). Only roles are compared: two projects on one stack are still two projects.
+  // `shown` are the skill ids some printed bullet is tagged with. On two pages a block prints up to its
+  // limit, not only the bullets that answer the posting: there is room, and the reader came for the detail.
+  const printed = []; const shown = new Set();
+  const blockLine = (b, max, min, { onPage = true, dedupe = false } = {}) => {
+    const skip = new Set(dedupe ? b.texts.map((t, i) => (printed.some((p) => nearDuplicate(p, t)) ? i + 1 : 0)).filter(Boolean) : []);
+    const { keep, answering } = pickBullets(b.tags, wantedIds, { min, max, skip });
+    if (onPage) for (const i of keep) { if (b.texts[i - 1]) printed.push(b.texts[i - 1]); for (const id of b.tags[i - 1] ?? []) shown.add(id); }
     const all = keep.length === b.tags.length;
     const what = b.overlap.length ? `matches: ${b.overlap.map(nameOf).join(', ')}` : 'no skill overlap with this posting';
     const which = b.tags.length ? ` · ${all ? `all ${b.tags.length} bullets` : `bullets ${keep.join(', ')} of ${b.tags.length}`}, ${answering} answer the posting` : '';
+    const passed = [...skip].filter((i) => !keep.includes(i));
+    const repeat = passed.length ? ` · bullet${passed.length === 1 ? '' : 's'} ${passed.join(', ')} left out: the same line is printed above` : '';
     const keepLine = b.tags.length && !all ? `\\keepbullets{${keep.join(',')}} ` : '';
-    return `${keepLine}\\input{${texPath(b.block)}}   ${C(what + which)}`;
+    return `${keepLine}\\input{${texPath(b.block)}}   ${C(what + which + repeat)}`;
   };
-  const expLines = expBlocks.map((h) => blockLine(h, h.current ? L.current : L.earlier, 1));
+  const fill = (max) => (pagesTarget === 2 ? max : 1);
+  // When two roles carry the same line, the role with more to say keeps it: blocks are picked fullest
+  // first and printed in profile.yml order.
+  const expPicked = new Map([...expBlocks].sort((a, b) => b.tags.length - a.tags.length).map((h) => { const max = h.current ? L.current : L.earlier; return [h, blockLine(h, max, fill(max), { dedupe: true })]; }));
+  const expLines = expBlocks.map((h) => expPicked.get(h));
   const projIn = projRanked.filter((p, i) => i < L.projects && (i === 0 || p.overlap.length));
-  const projLines = projRanked.map((p) => (projIn.includes(p) ? blockLine(p, L.projectBullets, 1) : `% ${blockLine(p, L.projectBullets, 1).replace(/\s+%.*$/, '')}   ${C(p.overlap.length ? `out: ${p.overlap.map(nameOf).join(', ')} is covered above` : 'no skill overlap with this posting')}`));
+  const projLines = projRanked.map((p) => (projIn.includes(p) ? blockLine(p, L.projectBullets, fill(L.projectBullets)) : `% ${blockLine(p, L.projectBullets, fill(L.projectBullets), { onPage: false }).replace(/\s+%.*$/, '')}   ${C(p.overlap.length ? `out at this fit level (${L.projects} project slot${L.projects === 1 ? '' : 's'}); it would add: ${p.overlap.map(nameOf).join(', ')}` : 'no skill overlap with this posting')}`));
+  // A `have` skill the posting names that no printed bullet is tagged with is a bare word in the Skills
+  // section: the reader has nothing to check it against. Say so, and say when its evidence block never
+  // tags it either (then the claim has no line anywhere, on any CV).
+  rowOnly = wantedSkills.filter((s) => s.state === 'have' && !shown.has(s.id)).map((s) => {
+    const blocks = (s.evidence ?? []).filter((e) => /\.tex$/.test(e));
+    const hollow = blocks.length > 0 && blocks.length === (s.evidence ?? []).length && blocks.every((e) => !bulletTags(path.join(cvRoot, e)).flat().includes(s.id));
+    return { name: s.name, hollow, text: hollow ? `${s.name} (no bullet in ${blocks.join(', ')} is tagged ${s.id})` : s.name };
+  });
+  const two = pagesTarget === 2;
+  const skillsSection = `% ---- Skills: evidenced 'have' + everything this posting names, the posting's first in each row and in
+% the posting's own words. Built from profile/skills.yml for this posting; the shared content/skills.tex
+% is 'have' only.
+\\section{Skills}
+${(L.wantedRowsOnly ? wantedRowsOnly : skillLines).join('\n')}${L.wantedRowsOnly && wantedRowsOnly.length < skillLines.length ? `\n% rows with nothing this posting asks for are out at this fit level: ${skillLines.filter((r) => !wantedRowsOnly.includes(r)).map((r) => /\\skillrow\{([^}]*)\}/.exec(r)?.[1]).join(', ')}` : ''}`;
+  const projectsSection = `% ---- Projects: most overlap first. Order is the argument you're making. -
+\\section{Projects}
+${projLines.join('\n')}`;
 
   return `% =================================================================
 % ONE FILE PER APPLICATION. Not per role type.
 % Generated by profile/tailor.mjs on ${todayStr()} from posting #${job.idx}. Edit freely; it is yours now.
 %   The headline and the Summary are written from profile.yml facts in the posting's words: reword them
 %   if you like, add nothing you cannot defend. \\keepbullets before each block says which bullets print.
-%   ./build.sh ${slug} rebuilds the PDF and says if it runs past one page.
+%   ./build.sh ${slug} rebuilds the PDF and says if it runs past ${two ? 'two pages' : 'one page'}.
 % Never edit content/ to suit one application. Content is shared.
 % =================================================================
 % ${safeText(job.title)} -- ${safeText(job.company)}${job.location ? ` (${safeText(job.location)})` : ''}
@@ -180,10 +219,10 @@ function render(level) {
 % COMMITMENT
 %   This CV lists everything above. ${committedNames.length ? `The following were not 'have' when it was written and are\n%   now learning tiers in brian-brennt, due before this interview: ${committedNames.join(', ')}.` : 'Nothing on it is unproven.'}
 ${unproven.length ? `%   Claimed but not evidenced (on the CV, no lesson): ${unproven.map((s) => s.name).join(', ')}. Add evidence in skills.yml.\n` : ''}%   Track the application: node track.mjs ${slug} --status sent --interview YYYY-MM-DD   (in profile/)
-%   Fit level ${level} of ${FIT_LEVELS.length - 1}: up to ${L.current} bullets per current role, ${L.earlier} per earlier role, ${L.projects} project${L.projects === 1 ? '' : 's'} with ${L.projectBullets} bullet${L.projectBullets === 1 ? '' : 's'} each.${L.wantedRowsOnly ? ' Skills rows the posting does not touch are out.' : ''}
+${rowOnly.length ? `%   In the Skills section only, no line on this page shows it: ${rowOnly.map((r) => r.text).join('; ')}.\n` : ''}%   Fit level ${level} of ${LEVELS.length - 1}${two ? ' (two pages)' : ''}: up to ${L.current} bullets per current role, ${L.earlier} per earlier role, ${L.projects} project${L.projects === 1 ? '' : 's'} with ${L.projectBullets} bullet${L.projectBullets === 1 ? '' : 's'} each.${L.wantedRowsOnly ? ' Skills rows the posting does not touch are out.' : ''}
 \\documentclass[10pt,a4paper]{article}
 \\input{preamble}
-
+${two ? '\\roomylayout   % two pages: summary, employment and skills on page 1, the projects on page 2\n' : ''}
 \\begin{document}
 
 % ---- The role line under the name: the posting's title (seniority words dropped) and the stack it
@@ -205,15 +244,7 @@ ${summary}
 \\section{Experience}
 ${expLines.join('\n')}
 
-% ---- Projects: three slots, most overlap first. Order is the argument you're making. -
-\\section{Projects}
-${projLines.join('\n')}
-
-% ---- Skills: evidenced 'have' + everything this posting names, the posting's first in each row and in
-% the posting's own words. Built from profile/skills.yml for this posting; the shared content/skills.tex
-% is 'have' only.
-\\section{Skills}
-${(L.wantedRowsOnly ? wantedRowsOnly : skillLines).join('\n')}${L.wantedRowsOnly && wantedRowsOnly.length < skillLines.length ? `\n% rows with nothing this posting asks for are out at this fit level: ${skillLines.filter((r) => !wantedRowsOnly.includes(r)).map((r) => /\\skillrow\{([^}]*)\}/.exec(r)?.[1]).join(', ')}` : ''}
+${two ? `${skillsSection}\n\n\\newpage   % page 2 is the projects\n${projectsSection}` : `${projectsSection}\n\n${skillsSection}`}
 
 \\input{content/education}
 
@@ -228,16 +259,16 @@ else {
   writeFileSync(dst, render(level));
   console.log(`wrote  ${dst}`);
   if (flag('--fit')) {
-    // Build, and while the PDF runs past one page cut the next least important thing and build again.
+    // Build, and while the PDF runs past the page target cut the next least important thing and build again.
     // The desk calls this; on a PC without a TeX engine the file stays at level 0 and build.sh says why.
     const build = () => {
       const r = spawnSync('bash', ['./build.sh', slug], { cwd: cvRoot, encoding: 'utf8' });
       const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
       const over = /NOTE: (\d+) pages/.exec(out);
-      return { ok: r.status === 0 || /^built /m.test(out), pages: over ? Number(over[1]) : /^built /m.test(out) ? 1 : null, out };
+      return { ok: r.status === 0 || /^built /m.test(out), pages: over ? Number(over[1]) : /^built /m.test(out) ? pagesTarget : null, out }; // build.sh notes the count only when it is over
     };
     let b = build();
-    while (b.ok && b.pages > 1 && level < FIT_LEVELS.length - 1) {
+    while (b.ok && b.pages > pagesTarget && level < LEVELS.length - 1) {
       level++;
       writeFileSync(dst, render(level));
       console.log(`  ${b.pages} pages at fit level ${level - 1}; trying level ${level}`);
@@ -245,7 +276,7 @@ else {
     }
     pages = b.pages;
     if (!b.ok) console.log(`  build failed; the file is written at fit level ${level}:\n${b.out.trim().split('\n').map((l) => `    ${l}`).join('\n')}`);
-    else console.log(`  built  cv/out/${slug}.pdf: ${b.pages ?? '?'} page${b.pages === 1 ? '' : 's'} at fit level ${level}${b.pages > 1 ? ' — still over; cut a block by hand' : ''}`);
+    else console.log(`  built  cv/out/${slug}.pdf: ${b.pages > pagesTarget ? `${b.pages} pages` : `fits ${pagesTarget === 1 ? 'one page' : 'two pages'}`} at fit level ${level}${b.pages > pagesTarget ? ' — still over; cut a block by hand' : ''}`);
   }
 }
 console.log(`posting #${job.idx}: ${job.title} — ${job.company}  (coverage ${job.coverage}%)`);
@@ -253,6 +284,7 @@ console.log(`  headline   ${role}${stackForHeadline.length ? ` · ${stackForHead
 console.log(`  have       ${list('have')}`);
 console.log(`  learning   ${list('learning')}`);
 console.log(`  not yet    ${list('not-yet')}`);
+if (!useCv && rowOnly.length) console.log(`  skills row only, no bullet on the page shows it: ${rowOnly.map((r) => r.text).join('; ')}`);
 if (useCv) console.log(`  on that CV ${committed.map((s) => s.name).join(', ') || '—'} (of what you lack)${unlisted.length ? `; not on it: ${unlisted.map((s) => s.name).join(', ')}` : ''}`);
 
 // ── the commitment: gaps become learning tiers ──────────────────────────────
@@ -289,6 +321,6 @@ if (!flag('--no-commit')) {
   console.log(`recorded in applications.yml; pushed ${path.relative(process.cwd(), dstTargets)}`);
 }
 if (useCv) console.log(`\nnext: read cv/out/${useCv}.pdf against this posting before it goes out (in cv/: ./build.sh ${useCv})`);
-else if (pages === 1) console.log(`\nnext: read cv/out/${slug}.pdf against the posting once, then send it`);
+else if (pages !== null && pages <= pagesTarget) console.log(`\nnext: read cv/out/${slug}.pdf against the posting once, then send it`);
 else console.log(`\nnext: read the headline and Summary, then in cv/: ./build.sh ${slug}`);
 if (!job.hasJd) console.log(`note: no full description for this posting — in jobscan run: node fetch-jd.mjs --ids ${job.idx}, then gaps.mjs, then re-run tailor with --force`);

@@ -4,7 +4,7 @@
 # After each build the PDF is checked the way a recipient would read it:
 #   - the text layer extracts, with the sections in order (what an ATS parses)
 #   - no placeholder survived (TODO, YOURHANDLE, YOURREPO, YOURAPP): a CV with one is not sendable
-#   - one page; when it is not, how many lines spilled over
+#   - one page (two for a \roomylayout CV); when it is over, how many lines spilled
 # Placeholders make the script exit 1 after building everything, so nothing with
 # a TODO on it can pass as finished. Overflow is reported, not fatal.
 set -euo pipefail
@@ -43,13 +43,17 @@ for f in "${targets[@]}"; do
   pdf="out/$name.pdf"
   echo "built  $pdf"
 
+  # A two-page CV (\roomylayout) puts Skills on page 1, above the projects; that order is meant.
+  order="Summary Experience Projects Skills Education"; maxpages=1
+  if grep -q '^[[:space:]]*\\roomylayout' "$f"; then order="Summary Experience Skills Projects Education"; maxpages=2; fi
+
   if [ "$have_pdftotext" = 1 ]; then
     txt=$(pdftotext -layout "$pdf" - 2>/dev/null || true)
 
     # ATS check: readable text, sections in the order they appear on the page.
     grep -q "Alp Balaj" <<<"$txt" || echo "  WARN: name not extractable from the text layer"
     last=0; prev=""
-    for sec in Summary Experience Projects Skills Education; do
+    for sec in $order; do
       pos=$(grep -n -i -m1 "^[[:space:]]*$sec[[:space:]]*$" <<<"$txt" | cut -d: -f1 || true)
       [ -z "$pos" ] && continue
       if [ "$pos" -lt "$last" ]; then echo "  WARN: section '$sec' extracts before '$prev' — layout is confusing the text layer"; fi
@@ -65,14 +69,14 @@ for f in "${targets[@]}"; do
     fi
   fi
 
-  # One page is the target at this level of experience. Say how far over it is.
+  # One page is the target at this level of experience, two for a \roomylayout CV. Say how far over it is.
   if [ "$have_pdfinfo" = 1 ]; then
     n=$(pdfinfo "$pdf" 2>/dev/null | awk '/^Pages/{print $2}')
-    if [ "${n:-1}" -gt 1 ]; then
+    if [ "${n:-1}" -gt "$maxpages" ]; then
       over=""
       if [ "$have_pdftotext" = 1 ]; then
-        lines=$(pdftotext -f 2 "$pdf" - 2>/dev/null | grep -c . || true)
-        over=" (${lines} lines spill onto page 2)"
+        lines=$(pdftotext -f $(( maxpages + 1 )) "$pdf" - 2>/dev/null | grep -c . || true)
+        over=" (${lines} lines spill onto page $(( maxpages + 1 )))"
       fi
       echo "  NOTE: $n pages$over — lower \\maxbullets or enable \\trimbullets, then cut a block."
     fi

@@ -245,3 +245,21 @@ export function bulletTags(file) {
   return [...readFileSync(file, 'utf8').matchAll(/\\tb\{([^}]*)\}/g)]
     .map((m) => m[1].split(',').map((x) => x.trim()).filter(Boolean));
 }
+
+/** The text of each \tb bullet of a cv content block, in the same order as bulletTags. Braces inside a bullet are balanced. */
+export function bulletTexts(file) {
+  if (!existsSync(file)) return [];
+  const src = readFileSync(file, 'utf8');
+  const out = [];
+  for (const m of src.matchAll(/\\tb\{[^}]*\}\{/g)) {
+    const start = m.index + m[0].length;
+    let i = start;
+    for (let depth = 1; i < src.length && depth; i++) {
+      if (src[i] === '\\') i++;            // an escaped brace (\{, \}) is text
+      else if (src[i] === '{') depth++;
+      else if (src[i] === '}') depth--;
+    }
+    out.push(src.slice(start, i - 1));
+  }
+  return out;
+}

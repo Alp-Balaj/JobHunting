@@ -14,8 +14,8 @@ import { editPortals, checkPortals, checkEntry } from './lib/sources.mjs';
 import * as yaml from 'js-yaml';
 import { createMcp } from './dashboard/mcp.mjs';
 import { wantedIds, attachCv, cvOf } from './lib/applications.mjs';
-import { loadSkills, loadProfile, loadPipeline, buildMatchers, detectSkills, hasEvidence, evidenceShape, repoPath, tex, urlKey, slugify, companyKey, inKosovo, skillRows, bulletTags, inSharedRow, inRowWhenWanted, CV_ROW_MAX, CV_ROW_OF } from './lib/common.mjs';
-import { safeText, roleTitle, postingLabel, pickBullets, yearsOfExperience, writeSummary, FIT_LEVELS } from './lib/tailoring.mjs';
+import { loadSkills, loadProfile, loadPipeline, buildMatchers, detectSkills, hasEvidence, evidenceShape, repoPath, tex, urlKey, slugify, companyKey, inKosovo, skillRows, bulletTags, inSharedRow, inRowWhenWanted, bulletTexts, CV_ROW_MAX, CV_ROW_OF } from './lib/common.mjs';
+import { safeText, roleTitle, postingLabel, pickBullets, nearDuplicate, yearsOfExperience, writeSummary, FIT_LEVELS, FIT_LEVELS_TWO_PAGES } from './lib/tailoring.mjs';
 
 let pass = 0; const fail = [];
 const test = (name, fn) => { try { fn(); pass++; console.log(`  ✓ ${name}`); } catch (e) { fail.push(name); console.log(`  ✖ ${name}\n      ${e.message}`); } };
@@ -122,7 +122,28 @@ test('tailoring: bullets are picked by how many wanted ids they carry, in page o
   assert.deepEqual(pickBullets(tags, new Set(['e']), { min: 2, max: 4 }), { keep: [1, 4], answering: 1 }, 'the first bullet fills in to reach the minimum');
   assert.deepEqual(pickBullets(tags, new Set(['zz']), { min: 1, max: 4 }), { keep: [1], answering: 0 });
   assert.deepEqual(pickBullets([], new Set(['a'])), { keep: [], answering: 0 });
-  for (const L of FIT_LEVELS) assert.ok(L.current >= 1 && L.earlier >= 1 && L.projects >= 1 && L.projectBullets >= 1, 'every level keeps something');
+  for (const L of [...FIT_LEVELS, ...FIT_LEVELS_TWO_PAGES]) assert.ok(L.current >= 1 && L.earlier >= 1 && L.projects >= 1 && L.projectBullets >= 1, 'every level keeps something');
+});
+
+test('tailoring: a bullet that repeats a line already on the page loses to the others, and still prints rather than leave a block bare', () => {
+  const tags = [['a', 'b'], ['c'], ['a', 'c', 'd'], ['e']];
+  assert.deepEqual(pickBullets(tags, new Set(['a', 'c']), { min: 1, max: 2, skip: new Set([3]) }), { keep: [1, 2], answering: 2 });
+  assert.deepEqual(pickBullets(tags, new Set(['zz']), { min: 1, max: 4, skip: new Set([1]) }), { keep: [2], answering: 0 }, 'the fill-in passes over it too');
+  assert.deepEqual(pickBullets([['a']], new Set(['a']), { min: 1, max: 2, skip: new Set([1]) }), { keep: [1], answering: 0 }, 'the only bullet prints');
+  const darn = 'Built and maintained backend microservices using .NET Core, ASP.NET, SQL Server, PostgreSQL, MongoDB, Redis, Docker, Kafka and AWS; collaborated on clean architecture design and implementation.';
+  const moveo = 'Designed and built microservice architectures on clean architecture with .NET Core, ASP.NET, Angular, SQL Server, PostgreSQL, MongoDB, Redis, Elasticsearch, Docker, Kafka and AWS; led several high-impact projects to on-time delivery.';
+  assert.ok(nearDuplicate(darn, moveo) && nearDuplicate(moveo, darn), 'one stack list, two roles');
+  assert.ok(!nearDuplicate('Designed and implemented RESTful APIs with authentication and authorisation patterns; handled API versioning and contract management.', 'Built RESTful APIs and reusable Angular components (RxJS, NgRx) with JWT/OAuth authentication and authorisation end to end; route guards, custom directives and pipes, dynamic forms.'), 'the same subject is not the same line');
+  assert.ok(!nearDuplicate('Wrote tests.', 'Wrote tests.'), 'too short to call');
+});
+
+test('bulletTexts: one text per \\tb bullet, in bulletTags order, braces inside a bullet balanced', () => {
+  const cv = repoPath(loadPipeline(), 'cv');
+  for (const f of ['content/experience/moveo.tex', 'content/projects/brian-tasks.tex']) {
+    const file = path.join(cv, f);
+    assert.equal(bulletTexts(file).length, bulletTags(file).length, f);
+  }
+  assert.ok(bulletTexts(path.join(cv, 'content/projects/brian-tasks.tex')).some((t) => t.includes('\\texttt{brian} CLI') && t.endsWith('every tool.')), 'a nested brace does not end the bullet');
 });
 
 test('tailoring: the summary is built from facts and the posting vocabulary', () => {

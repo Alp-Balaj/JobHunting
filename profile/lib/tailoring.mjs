@@ -52,13 +52,33 @@ export function postingLabel(skill, terms = []) {
  * they carry; the best `max` win, and if fewer than `min` answer the posting the first untagged-for-it
  * bullets fill in (content blocks list their bullets most important first), so no role goes bare.
  * Returns 1-based indices in page order, plus how many of them answer the posting.
+ * `skip` (1-based indices) are bullets that repeat a line an earlier block already prints: they lose to
+ * every other bullet, and print only when the block would otherwise go bare.
  */
-export function pickBullets(tags, wantedIds, { min = 1, max = 4 } = {}) {
+export function pickBullets(tags, wantedIds, { min = 1, max = 4, skip = new Set() } = {}) {
   const scored = tags.map((ids, i) => ({ i: i + 1, score: ids.filter((id) => wantedIds.has(id)).length }));
-  const hits = scored.filter((b) => b.score > 0).sort((a, b) => b.score - a.score || a.i - b.i).slice(0, max);
+  const fresh = scored.filter((b) => !skip.has(b.i));
+  const hits = fresh.filter((b) => b.score > 0).sort((a, b) => b.score - a.score || a.i - b.i).slice(0, max);
   const chosen = new Set(hits.map((b) => b.i));
-  for (const b of scored) { if (chosen.size >= Math.min(min, tags.length)) break; chosen.add(b.i); }
+  const need = Math.min(min, tags.length);
+  for (const b of fresh) { if (chosen.size >= need) break; chosen.add(b.i); }
+  if (!chosen.size && scored.length) chosen.add(scored[0].i); // every bullet repeats something: one prints anyway
   return { keep: [...chosen].sort((a, b) => a - b), answering: hits.length };
+}
+
+/**
+ * Whether two bullets say the same thing: most of the shorter one's words (filler aside) are in the other. Two roles
+ * with the same stack list ("Built microservices using .NET Core, ASP.NET, SQL Server, ...") are the
+ * case this exists for; on one page the second copy buys nothing and costs two lines.
+ */
+const FILLER = new Set(['and', 'the', 'with', 'for', 'using', 'via', 'from', 'through', 'into', 'that']);
+export function nearDuplicate(a, b, threshold = 0.65) {
+  const words = (s) => new Set(String(s).toLowerCase().replace(/\\[a-z]+/g, ' ').split(/[^a-z0-9#+.]+/).map((w) => w.replace(/\.+$/, '')).filter((w) => w.length > 2 && !FILLER.has(w)));
+  const A = words(a); const B = words(b);
+  const small = Math.min(A.size, B.size);
+  if (small < 6) return false; // too short to call
+  let shared = 0; for (const w of A) if (B.has(w)) shared++;
+  return shared / small >= threshold;
 }
 
 /** Whole years since the earliest `from` in the history. Dates arrive as strings or, from yaml, as Dates. */
@@ -114,6 +134,17 @@ export const FIT_LEVELS = [
   { current: 3, earlier: 2, projects: 2, projectBullets: 1, wantedRowsOnly: true },
   { current: 2, earlier: 2, projects: 2, projectBullets: 1, wantedRowsOnly: true },
   { current: 2, earlier: 1, projects: 1, projectBullets: 1, wantedRowsOnly: true },
+];
+
+/**
+ * The same steps for a CV that is allowed two pages (tailor.mjs --pages 2): page 1 is the summary,
+ * employment and skills, page 2 the projects. It starts from everything and cuts until both pages hold.
+ */
+export const FIT_LEVELS_TWO_PAGES = [
+  { current: 6, earlier: 4, projects: 4, projectBullets: 6, wantedRowsOnly: false },
+  { current: 5, earlier: 3, projects: 4, projectBullets: 4, wantedRowsOnly: false },
+  { current: 4, earlier: 2, projects: 4, projectBullets: 3, wantedRowsOnly: false },
+  { current: 4, earlier: 2, projects: 3, projectBullets: 2, wantedRowsOnly: false },
 ];
 
 export { isCurrent, CATEGORY_ORDER };
