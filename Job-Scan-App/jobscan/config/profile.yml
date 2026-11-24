@@ -35,6 +35,8 @@ filters:
     - fullstack
     - "full-stack"
     - software engineer
+    - product engineer             # startup full-stack title
+    - founding engineer            # same: early-stage, hands-on full-stack
     - software developer
     - developer                    # bare: "AI Agentic Developer", "Senior Laravel Developer", "Android Developer"
     - api
