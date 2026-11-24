@@ -1,33 +1,57 @@
 #!/usr/bin/env node
 /**
- * track.mjs — update an application's status / interview date and refresh brian-brennt's targets.
+ * track.mjs — update an application's status / interview date / follow-up / note, and refresh brian-brennt's targets.
  *
- *   node track.mjs                                  # list applications
+ *   node track.mjs                                  # list applications: status, days since update, follow-up, flags
+ *   node track.mjs --due                            # only the ones to follow up on or that went stale
  *   node track.mjs rockstar --status sent           # also freezes cv/out/rockstar.pdf as cv/sent/rockstar-<date>.pdf
  *   node track.mjs rockstar --status interview --interview 2026-11-20
  *   node track.mjs rockstar --status rejected       # drops it from the game's targets
+ *   node track.mjs rockstar --follow-up 2026-12-01  # chase it on this date (--follow-up none clears the date)
+ *   node track.mjs rockstar --note "recruiter said Q1 budget"   # free text, <=300 chars
  *   node track.mjs acme-backend --cv acme           # send it with another application's CV (--cv none: with no CV)
  *   node track.mjs rockstar --delete                # forget the application; its CV file and any sent PDF stay
  *
+ * A status change stamps `updated` (staleness counts from it). A sent application's follow-up defaults to
+ * 7 days after `sent`; a sent one with no change for 21 days (a draft for 14) is flagged stale.
+ *
  * brian-brennt sprints toward the nearest interview date it finds in targets.json.
  *
- * `sent` copies the PDF that was actually sent into cv/sent/ (committed, unlike cv/out/), so when
+ * `sent` copies the PDF that was actually sent into cv/sent/ (committed, unlike cv/out), so when
  * the company calls months later the page they are holding can be opened, not rebuilt with whatever
  * TeX engine is around by then. It refuses when there is no PDF or a placeholder (TODO, YOURHANDLE, YOURREPO, YOURAPP)
  * is still in it: a CV with one of those was not sent, or should not have been.
  */
-import { loadPipeline } from './lib/common.mjs';
-import { loadApplications, saveApplications, pushTargets, freezePdf, attachCv, cvOf, removeApplication, STATUSES } from './lib/applications.mjs';
+import { loadPipeline, todayStr } from './lib/common.mjs';
+import { loadApplications, saveApplications, pushTargets, freezePdf, attachCv, cvOf, removeApplication, touchStatus, appHealth, STATUSES } from './lib/applications.mjs';
 
 const args = process.argv.slice(2);
-const slug = args.find((a) => !a.startsWith('--'));
+const VALUE_OPTS = ['--status', '--interview', '--cv', '--follow-up', '--note'];
+const slug = args.find((a, i) => !a.startsWith('--') && !VALUE_OPTS.includes(args[i - 1]));
 const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
+const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
 const apps = loadApplications();
 const pipeline = loadPipeline();
 
 if (!slug) {
   if (!apps.length) { console.log('no applications yet. tailor.mjs creates them.'); process.exit(0); }
-  for (const a of apps) console.log(`${a.slug.padEnd(28)} ${String(a.status).padEnd(10)} ${a.interview ?? '          '}  ${a.company} — ${a.title}${a.committed?.length ? `  [learning: ${a.committed.join(', ')}]` : ''}${cvOf(a) === a.slug ? '' : `  [cv: ${cvOf(a) ?? 'none'}]`}${a.pdf ? `  (${a.pdf})` : ''}`);
+  const today = todayStr();
+  const onlyDue = args.includes('--due');
+  let needFollowUp = 0;
+  let stale = 0;
+  let shown = 0;
+  for (const a of apps) {
+    const h = appHealth(a, today);
+    if (h.followUpDue) needFollowUp++;
+    if (h.stale) stale++;
+    if (onlyDue && !h.followUpDue && !h.stale) continue;
+    shown++;
+    const since = h.daysSince === null ? '   —' : `${String(h.daysSince).padStart(3)}d`;
+    const fu = h.followUp ? `follow-up ${h.followUp}` : 'follow-up —';
+    console.log(`${a.slug.padEnd(28)} ${String(a.status).padEnd(10)} ${since}  ${fu.padEnd(22)} ${a.interview ? `interview ${a.interview}  ` : ''}${a.company} — ${a.title}${a.committed?.length ? `  [learning: ${a.committed.join(', ')}]` : ''}${cvOf(a) === a.slug ? '' : `  [cv: ${cvOf(a) ?? 'none'}]`}${a.pdf ? `  (${a.pdf})` : ''}${h.flags.length ? `  ! ${h.flags.join('; ')}` : ''}`);
+  }
+  if (onlyDue && !shown) console.log('nothing due.');
+  console.log(`${needFollowUp} need follow-up, ${stale} stale`);
   process.exit(0);
 }
 
@@ -37,6 +61,10 @@ const status = opt('--status');
 if (status && !STATUSES.includes(status)) { console.error(`status must be one of ${STATUSES.join('|')}`); process.exit(1); }
 const interview = opt('--interview');
 if (interview && !/^\d{4}-\d{2}-\d{2}$/.test(interview)) { console.error('interview must be YYYY-MM-DD'); process.exit(1); }
+const followUp = opt('--follow-up');
+if (followUp !== undefined && followUp !== 'none' && !isDay(followUp)) { console.error('--follow-up must be YYYY-MM-DD, or none to clear it'); process.exit(1); }
+const note = opt('--note');
+if (note !== undefined && note.length > 300) { console.error(`--note is ${note.length} characters; the limit is 300`); process.exit(1); }
 const cv = opt('--cv');
 if (args.includes('--delete')) {
   removeApplication(app.slug);
@@ -44,7 +72,10 @@ if (args.includes('--delete')) {
   console.log(`${app.slug}: removed from applications.yml.${cvOf(app) ? ` cv/applications/${cvOf(app)}.tex stays.` : ''}${app.pdf ? ` cv/${app.pdf} stays.` : ''}`);
   process.exit(0);
 }
-if (!status && !interview && cv === undefined) { console.error('nothing to change. Pass --status, --interview and/or --cv.'); process.exit(1); }
+if (!status && !interview && cv === undefined && followUp === undefined && note === undefined) {
+  console.error('nothing to change. Pass --status, --interview, --cv, --follow-up and/or --note.');
+  process.exit(1);
+}
 if (cv !== undefined) {
   try { attachCv(pipeline, app, cv === 'none' ? null : cv); } catch (e) { console.error(e.message); process.exit(1); }
 }
@@ -52,9 +83,12 @@ if (cv !== undefined) {
 if (status === 'sent') {
   try { freezePdf(pipeline, app); } catch (e) { console.error(e.message); process.exit(1); }
 }
-if (status) app.status = status;
-if (interview) { app.interview = interview; if (!status) app.status = 'interview'; }
+if (status) touchStatus(app, status);
+if (interview) { app.interview = interview; if (!status) touchStatus(app, 'interview'); }
+if (followUp === 'none') delete app.followUp;
+else if (followUp !== undefined) app.followUp = followUp;
+if (note !== undefined) { if (note === '') delete app.note; else app.note = note; }
 saveApplications(apps);
 const dst = (await pushTargets(pipeline)).join(', ');
-console.log(`${app.slug}: status ${app.status}${app.interview ? `, interview ${app.interview}` : ''}${cv !== undefined ? `, cv ${cvOf(app) ?? 'none'}` : ''}. targets pushed to ${dst}`);
+console.log(`${app.slug}: status ${app.status}${app.interview ? `, interview ${app.interview}` : ''}${cv !== undefined ? `, cv ${cvOf(app) ?? 'none'}` : ''}${followUp !== undefined ? `, follow-up ${app.followUp ?? 'cleared'}` : ''}${note !== undefined ? ', note saved' : ''}. targets pushed to ${dst}`);
 if (app.pdf && status === 'sent') console.log(`frozen: cv/${app.pdf} — commit it; that is the page they are holding. "node sync.mjs push" copies it to the desk.`);
