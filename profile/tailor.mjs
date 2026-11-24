@@ -9,6 +9,7 @@
  *   add --force to overwrite an existing application file
  *   add --no-commit to only write the .tex (no skills.yml / brian-brennt changes)
  *   add --fit to build the PDF and shrink the page step by step until it is one page (the desk does)
+ *   add --brief to print the full refine brief at the end (every printed bullet with its relevance score)
  *   add --pages 2 for a two-page CV: summary, employment and skills on page 1, the projects on page 2,
  *                 in the roomy layout, starting from every bullet; --fit then holds it to two pages
  *   node tailor.mjs 31 --slug acme-backend --cv acme   # this posting goes out with a CV that exists:
@@ -33,8 +34,9 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { OUT_DIR, CV_ROW_OF, loadPipeline, loadProfile, loadSkills, repoPath, slugify, todayStr, tex, hasEvidence, skillRows, inSharedRow, inRowWhenWanted, bulletTags, bulletTexts } from './lib/common.mjs';
-import { safeText, roleTitle, postingLabel, pickBullets, yearsOfExperience, writeSummary, isCurrent, nearDuplicate, FIT_LEVELS, FIT_LEVELS_TWO_PAGES } from './lib/tailoring.mjs';
+import { OUT_DIR, CV_ROW_OF, buildMatchers, loadJobs, urlKey, loadPipeline, loadProfile, loadSkills, repoPath, slugify, todayStr, tex, hasEvidence, skillRows, inSharedRow, inRowWhenWanted, bulletTags, bulletTexts } from './lib/common.mjs';
+import { skillWeights, postingVocabulary, scoreBullet, rankBullets, refineBrief } from './lib/relevance.mjs';
+import { safeText, roleTitle, postingLabel, yearsOfExperience, writeSummary, isCurrent, nearDuplicate, FIT_LEVELS, FIT_LEVELS_TWO_PAGES } from './lib/tailoring.mjs';
 import { editSkill } from './lib/skills-edit.mjs';
 import { hasPack, writeSkeleton, tierIdFor } from './lib/packs.mjs';
 import { upsertApplication, loadApplications, pushTargets, wantedIds as cvWantedIds } from './lib/applications.mjs';
@@ -75,6 +77,12 @@ if (!job && prior) {
 }
 if (!job) { console.error(`no posting matches "${sel}" in out/gaps.json (${gaps.jobs.length} rows). If it was filtered as too thin, re-run gaps.mjs --all.`); process.exit(1); }
 const wantedIds = new Set(['have', 'learning', 'not-yet'].flatMap((st) => job.skills[st].map((s) => s.id)));
+// How much the posting cares about each skill (title, how often the description names it) and which domain
+// words it repeats: the zero-token relevance that orders and picks bullets (lib/relevance.mjs).
+let jdText = '';
+try { jdText = loadJobs(pipeline).jd.get(urlKey(job.url))?.text ?? ''; } catch { /* no scan data on this machine: weights fall back to the title and the skills named */ }
+const weights = skillWeights({ wantedIds, title: job.title, jdText, matchers: buildMatchers(skills) });
+const vocab = postingVocabulary(jdText);
 /** id → the words the posting used for it (gaps.mjs records the alias that matched) */
 const termsOf = new Map(['have', 'learning', 'not-yet'].flatMap((st) => job.skills[st].map((s) => [s.id, Array.isArray(s.terms) ? s.terms : []])));
 
@@ -106,17 +114,18 @@ const onCv = [...new Map([...evidenced, ...onDemand, ...unproven, ...committed].
 // The posting's words for each skill it names: a keyword gate looks for its own spelling.
 const labels = new Map(wantedSkills.map((s) => [s.id, postingLabel(s, termsOf.get(s.id))]));
 const committedIds = new Set(committed.map((s) => s.id));
-const skillLines = skillRows(onCv, { wantedIds, committedIds, labels });
+const skillLines = skillRows(onCv, { wantedIds, committedIds, labels, weights });
 // From the fit level that says so, only the rows with something the posting asks for.
 const rowOf = (s) => CV_ROW_OF[s.category] ?? s.category;
 const rowsWanted = new Set(onCv.filter((s) => wantedIds.has(s.id)).map(rowOf));
-const wantedRowsOnly = skillRows(onCv.filter((s) => rowsWanted.has(rowOf(s))), { wantedIds, committedIds, labels });
+const wantedRowsOnly = skillRows(onCv.filter((s) => rowsWanted.has(rowOf(s))), { wantedIds, committedIds, labels, weights });
 
 // ── headline and summary: facts, in the posting's vocabulary ────────────────
 const ownRole = safeText(profile.history?.[0]?.role ?? 'Software Developer');
 const role = roleTitle(job.title, ownRole);
 const sorted = (list) => skills.filter((s) => list.includes(s)); // skills.yml order is the priority order
-const provenWanted = sorted(wantedSkills.filter((s) => s.state === 'have' && hasEvidence(s))).map((s) => ({ ...s, label: labels.get(s.id) ?? s.label ?? s.name }));
+const byWeight = (list) => list.map((s, i) => [s, i]).sort((a, b) => (weights.get(b[0].id) ?? 0) - (weights.get(a[0].id) ?? 0) || a[1] - b[1]).map(([s]) => s); // what this posting weighs most leads
+const provenWanted = byWeight(sorted(wantedSkills.filter((s) => s.state === 'have' && hasEvidence(s)))).map((s) => ({ ...s, label: labels.get(s.id) ?? s.label ?? s.name }));
 const stackForHeadline = (() => {
   const out = []; const per = new Map();
   const inTitle = (label) => role.toLowerCase().includes(String(label).replace(/\\/g, '').toLowerCase()); // ".NET Developer · .NET" says it twice
@@ -141,19 +150,22 @@ const describeBlock = (b) => {
   const tags = bulletTags(path.join(cvRoot, b.block));
   const texts = bulletTexts(path.join(cvRoot, b.block));
   const ids = [...new Set([...(b.skills || []), ...tags.flat()])].filter((id) => wantedIds.has(id));
-  return { ...b, tags, texts, overlap: ids, current: isCurrent(b) };
+  const scores = tags.map((t, i) => scoreBullet(t, texts[i] ?? '', weights, vocab));
+  return { ...b, tags, texts, scores, overlap: ids, current: isCurrent(b) };
 };
 const expBlocks = (profile.history || []).filter((h) => h.block).map(describeBlock);
 const projAll = (profile.projects || []).filter((p) => p.block).map(describeBlock);
 // Projects: the ones that overlap the posting, most first; a project with nothing for it stays out.
 // The first project is always in, so the section never disappears.
-const projRanked = projAll.map((p, i) => ({ ...p, i })).sort((a, b) => b.overlap.length - a.overlap.length || a.i - b.i);
+const blockScore = (b) => b.scores.reduce((x, y) => x + y, 0);
+const projRanked = projAll.map((p, i) => ({ ...p, i })).sort((a, b) => b.overlap.length - a.overlap.length || blockScore(b) - blockScore(a) || a.i - b.i);
 
 const list = (st) => job.skills[st].map((s) => s.name).join(', ') || '—';
 const committedNames = committed.map((s) => s.name);
 
 /** What the last render put on the page that only the Skills section carries; the run prints it. */
 let rowOnly = [];
+let lastPicked = [];
 
 function render(level) {
   const L = LEVELS[level];
@@ -161,18 +173,21 @@ function render(level) {
   // with one stack list). Only roles are compared: two projects on one stack are still two projects.
   // `shown` are the skill ids some printed bullet is tagged with. On two pages a block prints up to its
   // limit, not only the bullets that answer the posting: there is room, and the reader came for the detail.
-  const printed = []; const shown = new Set();
+  const printed = []; const shown = new Set(); lastPicked = [];
   const blockLine = (b, max, min, { onPage = true, dedupe = false } = {}) => {
     const skip = new Set(dedupe ? b.texts.map((t, i) => (printed.some((p) => nearDuplicate(p, t)) ? i + 1 : 0)).filter(Boolean) : []);
-    const { keep, answering } = pickBullets(b.tags, wantedIds, { min, max, skip });
-    if (onPage) for (const i of keep) { if (b.texts[i - 1]) printed.push(b.texts[i - 1]); for (const id of b.tags[i - 1] ?? []) shown.add(id); }
+    const { keep, order, answering } = rankBullets(b.scores, { min, max, skip });
+    if (onPage) lastPicked.push({ block: b.block, items: order.map((i) => ({ idx: i, score: b.scores[i - 1], text: safeText(b.texts[i - 1]).slice(0, 110) })) });
+    if (onPage) for (const i of order) { if (b.texts[i - 1]) printed.push(b.texts[i - 1]); for (const id of b.tags[i - 1] ?? []) shown.add(id); }
     const all = keep.length === b.tags.length;
     const what = b.overlap.length ? `matches: ${b.overlap.map(nameOf).join(', ')}` : 'no skill overlap with this posting';
     const which = b.tags.length ? ` · ${all ? `all ${b.tags.length} bullets` : `bullets ${keep.join(', ')} of ${b.tags.length}`}, ${answering} answer the posting` : '';
     const passed = [...skip].filter((i) => !keep.includes(i));
     const repeat = passed.length ? ` · bullet${passed.length === 1 ? '' : 's'} ${passed.join(', ')} left out: the same line is printed above` : '';
-    const keepLine = b.tags.length && !all ? `\\keepbullets{${keep.join(',')}} ` : '';
-    return `${keepLine}\\input{${texPath(b.block)}}   ${C(what + which + repeat)}`;
+    const reordered = order.join(',') !== keep.join(',');
+    const keepLine = reordered ? `\\orderbullets{${order.join(',')}} ` : b.tags.length && !all ? `\\keepbullets{${keep.join(',')}} ` : '';
+    const scored = reordered ? ` · best first: ${order.map((i) => `#${i} ${b.scores[i - 1]}`).join(', ')}` : '';
+    return `${keepLine}\\input{${texPath(b.block)}}   ${C(what + which + scored + repeat)}`;
   };
   const fill = (max) => (pagesTarget === 2 ? max : 1);
   // When two roles carry the same line, the role with more to say keeps it: blocks are picked fullest
@@ -203,7 +218,7 @@ ${projLines.join('\n')}`;
 % ONE FILE PER APPLICATION. Not per role type.
 % Generated by profile/tailor.mjs on ${todayStr()} from posting #${job.idx}. Edit freely; it is yours now.
 %   The headline and the Summary are written from profile.yml facts in the posting's words: reword them
-%   if you like, add nothing you cannot defend. \\keepbullets before each block says which bullets print.
+%   if you like, add nothing you cannot defend. \\keepbullets / \\orderbullets before a block says which bullets print, best for this posting first.
 %   ./build.sh ${slug} rebuilds the PDF and says if it runs past ${two ? 'two pages' : 'one page'}.
 % Never edit content/ to suit one application. Content is shared.
 % =================================================================
@@ -285,6 +300,7 @@ console.log(`  have       ${list('have')}`);
 console.log(`  learning   ${list('learning')}`);
 console.log(`  not yet    ${list('not-yet')}`);
 if (!useCv && rowOnly.length) console.log(`  skills row only, no bullet on the page shows it: ${rowOnly.map((r) => r.text).join('; ')}`);
+if (!useCv) console.log(`\n${refineBrief({ slug, company: safeText(job.company), headline: role + (stackForHeadline.length ? ` · ${stackForHeadline.join(', ')}` : ''), summary: safeText(summary.replace(/\\([#&%$_])/g, '$1')), weights, nameOf, picked: lastPicked, committed: committedNames, full: flag('--brief') })}`);
 if (useCv) console.log(`  on that CV ${committed.map((s) => s.name).join(', ') || '—'} (of what you lack)${unlisted.length ? `; not on it: ${unlisted.map((s) => s.name).join(', ')}` : ''}`);
 
 // ── the commitment: gaps become learning tiers ──────────────────────────────
