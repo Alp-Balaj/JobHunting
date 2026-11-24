@@ -42,7 +42,7 @@ Run these in Claude Code from the repo root.
 1. `tailor.mjs` writes a CV listing every skill the posting names.
 2. Skills Alp lacks flip to `learning`, get a skeleton pack if the game doesn't teach them, and are recorded in `applications.yml`.
 3. Claude writes the fit assessment and summary, gets the CV to one page, and drafts a cover letter and likely questions.
-4. `build.sh` exits 1 while any TODO or YOURHANDLE placeholder remains in the PDF.
+4. `build.sh` exits 1 while any placeholder (`TODO`, `YOURHANDLE`, `YOURREPO`, `YOURAPP`) remains in the PDF.
 
 **`/learn <id>`: close a gap**
 
