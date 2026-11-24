@@ -1,0 +1,139 @@
+// @ts-check
+/**
+ * fit.mjs — can Alp actually take this job from Kosovo? One tag per posting, with the reason.
+ *
+ * Layered on lib/eligibility.mjs (location + residence/authorisation phrases → the `apply` verdict).
+ * This adds what that file does not read: Kosovo/Balkans named anywhere in the text, timezone-bound
+ * roles, security clearance, and contractor/B2B/EOR friendliness. Pure, no network, no LLM.
+ * Posting text is untrusted: it is matched against fixed patterns here and never acted on.
+ *
+ *   eligible  Kosovo is named (location, title or text), or the role is remote worldwide/anywhere
+ *   likely    remote across Europe/EMEA/CET, or remote with no place stated but contractor/B2B/EOR
+ *   unclear   remote, nothing says from where; or nothing decisive either way
+ *   blocked   confined to elsewhere, on-site/hybrid elsewhere, clearance, Americas-bound hours
+ *
+ * Output per job (the field names the dashboard reads):
+ *   eligibility          'eligible' | 'likely' | 'unclear' | 'blocked'
+ *   eligibilityWhy       one-line reason
+ *   eligibilitySignals   string[] of short tags, e.g. ['remote-worldwide','contractor','names-home']
+ */
+
+import { readFileSync, existsSync } from 'node:fs';
+import * as yaml from 'js-yaml';
+import { makeEligibility, resolveHome, dropSet as verdictDropSet } from './eligibility.mjs';
+
+export const TAGS = ['eligible', 'likely', 'unclear', 'blocked'];
+export const TAG_RANK = { eligible: 0, likely: 1, unclear: 2, blocked: 3 };
+export const DEFAULT_DROP_TAGS = ['blocked'];
+
+const CLEARANCE_RE = /\b(?:security\s+clearance|(?:secret|top[- ]secret|ts\/sci|dod|government)\s+clearance|public\s+trust|itar|export[- ]control(?:led)?|must\s+be\s+(?:a\s+)?(?:us|u\.s\.)\s+(?:citizen|person))\b/i;
+const KOSOVO_RE = /\b(kosovo|kosova|kosovë|pristina|prishtina|prishtinë|prishtine|prizren|western\s+balkans|balkans?|xk)\b/i;
+const NEG_BEFORE_RE = /\b(?:not|no|except|excluding|outside)\b[^.\n]{0,30}$/i;
+
+/** Timezone names → UTC offset in hours (standard time; good enough for a window test). */
+const TZ_OFFSETS = { pst: -8, pdt: -7, pacific: -8, mst: -7, mdt: -6, mountain: -7, cst: -6, cdt: -5, central: -6, est: -5, edt: -4, eastern: -5, et: -5, pt: -8, ct: -6,
+  gmt: 0, utc: 0, cet: 1, cest: 2, eet: 2, ist: 5.5, sgt: 8, jst: 9, aest: 10, aedt: 11, nzst: 12 };
+const TZ_CONTEXT = /(?:overlap|working\s+hours|work(?:ing)?\s+(?:in|within|during|from)|time\s?zone|hours|availab\w+|between|within|aligned|core\s+hours|based\s+in)/i;
+const TZ_TOKEN = /\b(?:(?:utc|gmt)\s*([+-])\s*(\d{1,2})(?::30)?|(pst|pdt|mst|mdt|cst|cdt|est|edt|pacific|mountain|eastern|central|cet|cest|eet|ist|sgt|jst|aest|aedt|nzst|gmt|utc))\b(?:\s*(?:time|timezone|time\s+zone|hours))?/gi;
+
+/** Hours the posting binds the worker to, from "overlap with EST", "UTC-5", "Pacific time"; null = none stated. */
+function timezoneBound(text, homeOffset, windowH) {
+  for (const m of text.matchAll(TZ_TOKEN)) {
+    const at = m.index ?? 0;
+    const around = text.slice(Math.max(0, at - 60), at + m[0].length + 40);
+    if (!TZ_CONTEXT.test(around)) continue;
+    const off = m[1] ? Number(m[1] + m[2]) : TZ_OFFSETS[String(m[3]).toLowerCase()];
+    if (off === undefined || Number.isNaN(off)) continue;
+    // "CET/EST overlap" names both ends: that is a window, not a binding. Skip when home's own zone is also named nearby.
+    if (/\b(?:cet|cest|eet|utc\s*\+\s*[12]|gmt\s*\+\s*[12]|europe)/i.test(around)) continue;
+    if (Math.abs(off - homeOffset) > windowH) return { offset: off, quote: m[0].trim() };
+  }
+  return null;
+}
+
+/**
+ * @param {any} profile parsed profile.yml
+ * @returns {((job: any, entry?: any, text?: string) => { tag: string, why: string, signals: string[], verdict: string }) | null}
+ */
+export function makeFit(profile = {}) {
+  const classify = makeEligibility(profile);
+  const home = resolveHome(profile);
+  if (!classify || !home) return null;
+  const cfg = profile?.eligibility ?? {};
+  const homeOffset = Number(cfg?.timezone?.utc_offset ?? 1);
+  const windowH = Number(cfg?.timezone?.window_hours ?? 3);
+  const list = (k) => (Array.isArray(cfg?.[k]) ? cfg[k].map((s) => String(s).toLowerCase()).filter(Boolean) : []);
+  const accept = list('accept_signals');
+  const block = list('block_signals');
+  const homeTerms = home.terms.filter((t) => t.length > 3);
+
+  return function fit(job, entry = {}, extraText = '') {
+    const body = String(extraText || job.description || '');
+    const merged = { ...job, description: body };
+    const { verdict, why, flags } = classify(merged, entry);
+    const signals = [];
+    const text = `${job.title ?? ''}\n${job.location ?? ''}\n${body}`.replace(/<[^>]+>/g, ' ').slice(0, 20_000);
+    const lowText = text.toLowerCase();
+    if (flags.includes('contractor')) signals.push('contractor');
+    if (flags.includes('sponsorship')) signals.push('sponsorship');
+    const out = (tag, reason, sig = []) => ({ tag, why: reason, signals: [...new Set([...sig, ...signals])], verdict });
+
+    const namesHomeInText = (() => {
+      const m = KOSOVO_RE.exec(text);
+      const termHit = homeTerms.some((t) => lowText.includes(t));
+      if (m && !NEG_BEFORE_RE.test(text.slice(Math.max(0, m.index - 40), m.index))) return m[0];
+      return termHit ? home.name : null;
+    })();
+
+    // Hard blockers read from the text: nothing here is overridden by "worldwide".
+    const clearance = CLEARANCE_RE.exec(text);
+    if (clearance) return out('blocked', `needs ${clearance[0].toLowerCase()}`, ['clearance']);
+    const blocked = block.find((s) => lowText.includes(s));
+    if (blocked) return out('blocked', `config block signal "${blocked}"`, ['config-block']);
+
+    if (verdict === 'restricted') return out('blocked', why, ['restricted']);
+    if (verdict === 'relocate') return out('blocked', `${why}; no remote option from ${home.name}`, ['onsite-elsewhere']);
+
+    const tz = timezoneBound(text, homeOffset, windowH);
+    if (tz) return out('blocked', `hours bound to "${tz.quote}" (UTC${tz.offset >= 0 ? '+' : ''}${tz.offset}), outside ${home.name} ±${windowH}h`, ['timezone-bound']);
+
+    const accepted = accept.find((s) => lowText.includes(s));
+    if (verdict === 'home') return out('eligible', why, ['names-home']);
+    if (namesHomeInText) return out('eligible', `the posting names ${namesHomeInText}`, ['names-home']);
+    if (accepted) return out('eligible', `config accept signal "${accepted}"`, ['config-accept']);
+
+    if (verdict === 'open') {
+      if (/worldwide|anywhere|world/i.test(why)) return out('eligible', why, ['remote-worldwide']);
+      return out('likely', why, ['remote-region']);
+    }
+    // unclear: remote, no place stated
+    if (/\b(?:cet|cest|eet|emea|european?)\b[^.\n]{0,20}\b(?:time\s?zone|hours|overlap)|\b(?:time\s?zone|hours|overlap)[^.\n]{0,20}\b(?:cet|cest|eet|emea|europe)/i.test(text)) return out('likely', `${why}; European hours asked for`, ['remote-region']);
+    if (flags.includes('contractor')) return out('likely', `${why}; contractor/B2B/EOR arrangement`, ['remote-unstated']);
+    return out('unclear', why, ['remote-unstated']);
+  };
+}
+
+/** Tags left out of the table: `eligibility.drop_tags`, default blocked only. */
+export function dropTags(profile = {}) {
+  const l = profile?.eligibility?.drop_tags;
+  return new Set(Array.isArray(l) ? l.map((v) => String(v).toLowerCase()).filter((v) => TAGS.includes(v)) : DEFAULT_DROP_TAGS);
+}
+
+export { verdictDropSet };
+
+/** Write a fit result onto a jobs.json row. */
+export function stamp(job, r) {
+  job.apply = r.verdict;
+  job.eligibility = r.tag;
+  job.eligibilityWhy = r.why;
+  job.eligibilitySignals = r.signals;
+  job.applyWhy = r.why;
+  return job;
+}
+
+/** The fit classifier for config/profile.yml in `root` (the jobscan folder); null without a profile or a home. */
+export function loadFit(root) {
+  const file = `${root}/config/profile.yml`;
+  if (!existsSync(file)) return null;
+  try { return makeFit(yaml.load(readFileSync(file, 'utf8')) ?? {}); } catch { return null; }
+}
