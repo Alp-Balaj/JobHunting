@@ -22,7 +22,10 @@ const words = (s) => (s || '').trim().split(/\s+/).filter(Boolean).length;
 if (!pack.tier || !TIER_ID.test(String(pack.tier.id || ''))) err('tier.id must be a slug matching ' + TIER_ID);
 if (!pack.tier?.name) err('tier.name missing');
 if ('level' in (pack.tier || {})) err('tier.level is gone: the game orders topics by what the job hunt needs, not by a fixed level. Remove it.');
-if (!pack.tier?.tease || pack.tier.tease.length > 100) err('tier.tease missing or > 100 chars');
+const PLACEHOLDER = /\bTODO\b|\bTBD\b|\bFIXME\b/i;
+if (!pack.tier?.tease || !pack.tier.tease.trim()) err('tier.tease is empty: write a cliffhanger (<= 100 chars) for the tier');
+else if (pack.tier.tease.length > 100) err('tier.tease > 100 chars');
+else if (PLACEHOLDER.test(pack.tier.tease)) err('tier.tease still holds a placeholder (TODO/TBD/FIXME): write a real cliffhanger');
 if (!Array.isArray(pack.nodes) || pack.nodes.length === 0) err('nodes must be a non-empty array');
 
 const ids = new Set();
@@ -36,6 +39,7 @@ for (const n of pack.nodes || []) {
   if (n.id && !n.id.startsWith(pack.tier.id + '.')) err(w + ': id must start with ' + pack.tier.id + '.');
   if (!n.title || n.title.length > 40) err(w + ': title missing or > 40 chars');
   if (!n.tease || n.tease.length > 100) err(w + ': tease missing or > 100 chars');
+  else if (PLACEHOLDER.test(n.tease)) err(w + ': tease still holds a placeholder (TODO/TBD/FIXME)');
   const P = n.primer;
   if (!P) err(w + ': primer missing');
   else {

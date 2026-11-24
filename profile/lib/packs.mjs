@@ -60,6 +60,7 @@ export function writeSkeleton(pipeline, skill, { force = false, forApplication =
       ...brief,
       forApplication,
       instructions: [
+        'Fill tier.tease (<= 100 chars, a cliffhanger); it is left empty and validation fails until you do.',
         'Write this pack against content/SCHEMA.md. learn.mjs --register removes this _brief block.',
         'Aim: 4-6 nodes, each with 3-5 cards, 1 explain, 1 scenario; 3 boss questions. Map analogies to what Alp knows: C#/.NET, Angular, SQL Server, Postgres, Kafka, Docker, AWS.',
         'The examples are the postings that asked for this skill. Read them in jobscan/data/jd/ so the nodes answer what employers ask, not the whole textbook.',
@@ -67,7 +68,7 @@ export function writeSkeleton(pipeline, skill, { force = false, forApplication =
         'Verify facts newer than 2024 with a web search before writing them down.',
       ],
     },
-    tier: { id: tierIdFor(skill), name: skill.name, tease: 'TODO <= 100 chars, a cliffhanger' },
+    tier: { id: tierIdFor(skill), name: skill.name, tease: '' },
     nodes: [],
     boss: { questions: [] },
   };
