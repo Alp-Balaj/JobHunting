@@ -591,9 +591,9 @@ await test('render: jobs.md comes out of the jobs.json document, numbered like i
     ],
   });
   assert.match(md, /3 unique postings from 2\/2 sources: 1 new today, 1 no longer listed but kept/);
-  assert.match(md, /\| 1 \| \[A \\\| B\]\(https:\/\/x\/1\) \| X \| — \| — \| 2026-11-05 \| \*\*new\*\* \|/);
+  assert.match(md, /\| 1 \| \[A \\\| B\]\(https:\/\/x\/1\) \| X \| — \| — \| — \| 2026-11-05 \| \*\*new\*\* \|/);
   assert.match(md, /\| 2 \| .* \| gone since 2026-11-04 \|/);
-  assert.match(md, /\| 3 \| \[By hand\]\(https:\/\/z\/3\) \| Z \| Remote \| — \| — \| 2026-11-05 \| — \| manual \|/);
+  assert.match(md, /\| 3 \| \[By hand\]\(https:\/\/z\/3\) \| Z \| Remote \| — \| — \| — \| 2026-11-05 \| — \| manual \|/);
   assert.match(md, /\| Remotive \| ok \| 2 \| 9 \| title 6 \|/);
 });
 
@@ -687,9 +687,9 @@ await test('render: the Apply column, and the rows left out listed with the reas
     jobs: [{ title: 'A', company: 'X', location: 'Worldwide', url: 'https://x/1', source: 'remoteok', apply: 'open', applyFlags: ['contractor'], seenToday: true, firstSeen: 1 }],
     excluded: [{ title: 'B', company: 'Y', location: 'Germany', url: 'https://y/2', source: 'remoteok', apply: 'restricted', applyWhy: 'remote within Germany' }],
   });
-  assert.match(md, /\| 1 \| \[A\]\(https:\/\/x\/1\) \| X \| Worldwide \| open \(contractor\) \|/);
-  assert.match(md, /## Left out: not open from Kosovo/);
-  assert.match(md, /\| \[B\]\(https:\/\/y\/2\) \| Y \| Germany \| remote within Germany \| remoteok \|/);
+  assert.match(md, /\| 1 \| \[A\]\(https:\/\/x\/1\) \| X \| Worldwide \| — \| open \(contractor\) \|/);
+  assert.match(md, /## Left out: blocked from Kosovo/);
+  assert.match(md, /\| \[B\]\(https:\/\/y\/2\) \| Y \| Germany \| restricted \| remote within Germany \| remoteok \|/);
   assert.match(md, /\| RemoteOK \| ok \| 1 \| 2 \| not open from home 1 \|/);
 });
 

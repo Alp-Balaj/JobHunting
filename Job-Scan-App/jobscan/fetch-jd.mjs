@@ -28,6 +28,8 @@ import { fileURLToPath } from 'node:url';
 import { makeHttpCtx } from './providers/_http.mjs';
 import { decodeEntities } from './providers/_html-entities.mjs';
 import { parseZohoPostingPage } from './providers/zohorecruit.mjs';
+import { loadFit, stamp } from './lib/fit.mjs';
+import { renderMarkdown } from './lib/render.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, 'data');
@@ -152,6 +154,28 @@ export async function fetchPosting(ctx, url) {
   return { rec, posting };
 }
 
+/**
+ * With the full text in hand, tag the row again (the feed's teaser may have said less than the page)
+ * and write the tag into the JD record and into jobs.json / jobs.md. Never drops a row.
+ */
+function retag(row, rec) {
+  const fit = loadFit(__dirname);
+  if (!fit || !rec?.text) return;
+  const r = fit(row, {}, rec.text);
+  rec.eligibility = { tag: r.tag, why: r.why, signals: r.signals };
+  const file = path.join(DATA_DIR, 'jobs.json');
+  if (!existsSync(file) || !row.idx) return;
+  try {
+    const scan = JSON.parse(readFileSync(file, 'utf8'));
+    const job = scan.jobs?.[row.idx - 1];
+    if (!job || job.url !== row.url) return;
+    // The page text decides more than a teaser did, but a verdict only moves, never hides the row.
+    stamp(job, r);
+    writeFileSync(file, JSON.stringify(scan, null, 2));
+    writeFileSync(path.join(DATA_DIR, 'jobs.md'), renderMarkdown(scan));
+  } catch { /* leave the stored tag as it was */ }
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const flag = (n) => args.includes(n);
@@ -180,6 +204,7 @@ async function main() {
     const r = rows[0];
     const rec = pastedRecord(r.url, readFileSync(0, 'utf8'));
     if (!rec) { console.error('--stdin given but nothing was piped in'); process.exit(2); }
+    retag(r, rec);
     const key = urlKey(r.url);
     writeFileSync(path.join(JD_DIR, `${key}.json`), JSON.stringify({ key, idx: r.idx || undefined, company: r.company, ...rec, title: r.title }, null, 2));
     console.log(`  ✓  #${r.idx} ${r.title} · ${r.company}: ${rec.chars} chars pasted${rec.status === 'thin' ? ' (under 200: too short to analyse)' : ''}. Now: cd ../../profile && node gaps.mjs`);
@@ -198,6 +223,7 @@ async function main() {
     if (prev?.status === 'ok' && prev.method === 'pasted') { tally.skipped++; console.log(`  =  ${label} pasted by hand (${prev.chars} chars); paste again to replace it`); continue; }
     if (prev?.status === 'ok' && !flag('--force')) { tally.skipped++; console.log(`  =  ${label} cached (${prev.chars} chars)`); continue; }
     const { rec } = await fetchPosting(ctx, r.url);
+    if (rec.status === 'ok') retag(r, rec);
     // A description that was read once (or pasted in by hand) is not replaced by a failed refetch.
     if (rec.status !== 'ok' && prev?.status === 'ok') { tally.failed++; console.log(`  ✖  ${label} ${rec.status}; kept the stored description`); await new Promise((res) => setTimeout(res, PAUSE_MS)); continue; }
     writeFileSync(dst, JSON.stringify({ key, idx: r.idx || undefined, company: r.company, ...rec }, null, 2));
