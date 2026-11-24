@@ -132,7 +132,8 @@ export function freezePdf(pipeline, a) {
   let text = null;
   try { text = execFileSync('pdftotext', [src, '-'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { /* no pdftotext here; skip the check */ }
   if (text !== null) {
-    const found = [...new Set((text.match(/TODO|YOURHANDLE|YOURREPO|YOURAPP\.example/g) || []))];
+    // Keep in sync with the placeholder grep in cv/build.sh: TODO, YOURHANDLE, YOURREPO, YOURAPP (bare YOURAPP also covers YOURAPP.example).
+    const found = [...new Set((text.match(/TODO|YOURHANDLE|YOURREPO|YOURAPP/g) || []))];
     if (found.length) throw new Error(`cv/out/${from}.pdf still has placeholders (${found.join(', ')}). Fix the .tex, rebuild, then mark it sent.`);
   } else {
     console.error('warning: pdftotext not found; could not check the PDF for placeholders');
