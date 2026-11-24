@@ -36,7 +36,8 @@ import * as yaml from 'js-yaml';
 import { loadProviders, resolveProvider } from './providers/_registry.mjs';
 import { makeHttpCtx, sleep } from './providers/_http.mjs';
 import { makeKeep, dedupKey, titleKey } from './lib/filter.mjs';
-import { makeEligibility, dropSet, RANK } from './lib/eligibility.mjs';
+import { RANK } from './lib/eligibility.mjs';
+import { makeFit, dropTags, verdictDropSet, stamp, TAG_RANK } from './lib/fit.mjs';
 import { loadLedger, saveLedger, applyLedger, DEFAULT_RETAIN_DAYS } from './lib/ledger.mjs';
 import { loadManual, mergeManual, MANUAL_NAME } from './lib/manual.mjs';
 import { renderMarkdown, DROP_LABEL as dropLabel } from './lib/render.mjs';
@@ -62,6 +63,7 @@ const flag = (name) => {
 const ONLY = /** @type {string|null} */ (flag('only'));
 const SINCE_DAYS = Number(flag('since') ?? 0) || 0;
 const JSON_ONLY = argv.includes('--json');
+const SHOW_BLOCKED = argv.includes('--show-blocked'); // keep blocked rows in the table (sorted last) instead of listing them under it
 const CONCURRENCY = Number(flag('concurrency') ?? 5) || 5;
 
 // --profile backend  →  config/profile.backend.yml  →  data/jobs.backend.md
@@ -142,8 +144,9 @@ if (!entries.length) {
 const keep = makeKeep(profile.filters ?? {});
 // Can it be applied for from where the candidate lives? Decided once every board is in, so a row
 // merged from two boards is judged on the fullest location and text it got (lib/eligibility.mjs).
-const classify = makeEligibility(profile);
-const DROP = dropSet(profile);
+const classify = makeFit(profile);
+const DROP_TAGS = dropTags(profile);
+const DROP = new Set(Array.isArray(profile?.eligibility?.drop) ? verdictDropSet(profile) : []);
 
 // ── scan ─────────────────────────────────────────────────────────────────────
 async function pool(items, size, worker) {
@@ -246,13 +249,14 @@ if (classify) {
   for (const [key, job] of [...seen]) {
     const entry = byName.get(job.entry) ?? {};
     delete job.entry;
-    const { verdict, why, flags } = classify(job, entry);
-    job.apply = verdict; job.applyWhy = why; if (flags.length) job.applyFlags = flags;
-    if (!DROP.has(verdict) || KEEP_URLS.has(String(job.url).trim())) continue;
+    const r = classify(job, entry);
+    stamp(job, r); const flags = r.signals.filter((x) => x === 'contractor' || x === 'sponsorship'); if (flags.length) job.applyFlags = flags;
+    const out = DROP_TAGS.has(r.tag) || DROP.has(r.verdict);
+    if (!out || (SHOW_BLOCKED && r.tag === 'blocked') || KEEP_URLS.has(String(job.url).trim())) continue;
     seen.delete(key);
     const tkey = titleKey(job, boardNameOf(entry));
     if (tkey && byTitle.get(tkey) === key) byTitle.delete(tkey);
-    excluded.push({ title: job.title, company: job.company, location: job.location, url: job.url, source: job.source, via: job.via, apply: verdict, applyWhy: why });
+    excluded.push({ title: job.title, company: job.company, location: job.location, url: job.url, source: job.source, via: job.via, apply: r.verdict, applyWhy: r.why, eligibility: r.tag, eligibilityWhy: r.why, eligibilitySignals: r.signals });
     const stat = stats.find((s) => s.name === entry.name);
     if (stat) { stat.count--; stat.dropped.eligibility = (stat.dropped.eligibility ?? 0) + 1; }
   }
@@ -271,6 +275,9 @@ if (manual.length) {
   console.log(`  ✓  ${MANUAL_NAME.padEnd(28)} ${String(kept).padStart(4)} kept / ${manual.length} raw  (data/manual.json)${merged ? `  merged ${merged}` : ''}`);
 }
 
+// Hand-added rows are never dropped, but they get a tag like any other.
+if (classify) for (const job of seen.values()) if (!job.eligibility) stamp(job, classify(job, {}));
+
 // ── ledger: first seen, carried rows, --since ────────────────────────────────
 const now = Date.now();
 const ledger = loadLedger(LEDGER);
@@ -284,7 +291,7 @@ const cutoff = SINCE_DAYS ? now - SINCE_DAYS * 86_400_000 : 0;
 const jobs = applied.jobs
   .filter((j) => !cutoff || freshness(j) >= cutoff)
   // What can be applied for today first (home, open), then the unclear, then the ones that need a move.
-  .sort((a, b) => (RANK[a.apply] ?? 2) - (RANK[b.apply] ?? 2) || freshness(b) - freshness(a) || a.company.localeCompare(b.company));
+  .sort((a, b) => (TAG_RANK[a.eligibility] ?? 2) - (TAG_RANK[b.eligibility] ?? 2) || (RANK[a.apply] ?? 2) - (RANK[b.apply] ?? 2) || freshness(b) - freshness(a) || a.company.localeCompare(b.company));
 const newToday = jobs.filter((j) => j.seenToday && j.firstSeen === now).length;
 const carried = jobs.filter((j) => !j.seenToday).length;
 
@@ -302,8 +309,21 @@ for (const j of jobs) {
   writeFileSync(dst, JSON.stringify({
     key, company: j.company, url: j.url, fetchedAt: new Date(now).toISOString(),
     status: 'ok', title: j.title, method: 'feed', text, chars: text.length,
+    ...(j.eligibility ? { eligibility: { tag: j.eligibility, why: j.eligibilityWhy, signals: j.eligibilitySignals } } : {}),
   }, null, 2));
   seeded++;
+}
+
+// Stamp the tag into every stored description too (per-JD metadata), including ones already fetched.
+for (const j of jobs) {
+  if (!j.eligibility) continue;
+  const f = path.join(JD_DIR, `${urlKey(j.url)}.json`);
+  if (!existsSync(f)) continue;
+  try {
+    const rec = JSON.parse(readFileSync(f, 'utf8'));
+    rec.eligibility = { tag: j.eligibility, why: j.eligibilityWhy, signals: j.eligibilitySignals };
+    writeFileSync(f, JSON.stringify(rec, null, 2));
+  } catch { /* unreadable record: leave it */ }
 }
 
 // ── output ───────────────────────────────────────────────────────────────────
@@ -317,6 +337,7 @@ const summary = {
 };
 
 summary.excluded = excluded.length;
+summary.eligibility = Object.fromEntries(Object.keys(TAG_RANK).map((t) => [t, jobs.filter((j) => j.eligibility === t).length]));
 summary.home = classify ? (profile?.eligibility?.home ?? String(profile?.candidate?.location ?? '').split(',').pop().trim()) : null;
 const scan = { scannedAt: summary.scannedAt, summary, stats, jobs, excluded };
 writeFileSync(path.join(OUT_DIR, `jobs${SUFFIX}.json`), JSON.stringify(scan, null, 2));

@@ -29,6 +29,7 @@ import { loadManual, saveManual, upsertManual, removeManual, manualRow, manualKe
 import { titleKey } from './lib/filter.mjs';
 import { loadLedger, saveLedger } from './lib/ledger.mjs';
 import { renderMarkdown } from './lib/render.mjs';
+import { loadFit, stamp } from './lib/fit.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, 'data');
@@ -133,6 +134,9 @@ let idx = null;
 const jobs = updateScan((rows) => {
   const at = rows.findIndex((j) => j.source === MANUAL_SOURCE && manualKey(j) === key);
   const mine = { ...row, firstSeen, lastSeen: now, seenToday: true };
+  // A hand-added row is never dropped, but it is tagged from the full text it came with.
+  const fit = loadFit(path.dirname(fileURLToPath(import.meta.url)));
+  if (fit) stamp(mine, fit(mine, {}, jd.text ?? ''));
   if (at >= 0) { idx = at + 1; return rows.map((j, i) => (i === at ? mine : j)); }
   idx = rows.length + 1;
   return [...rows, mine];

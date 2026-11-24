@@ -10,6 +10,43 @@ import { publishFeed } from './brennt.mjs';
 
 const FILE = path.join(ROOT, 'applications.yml');
 export const STATUSES = ['drafted', 'sent', 'interview', 'offer', 'rejected', 'withdrawn'];
+export const STALE_DAYS = 21;       // a sent application with no change for this long is stale
+export const DRAFT_STALE_DAYS = 14; // a drafted one that was never sent
+export const FOLLOW_UP_DAYS = 7;    // default follow-up: this many days after sending
+const LIVE_STATES = ['sent', 'drafted'];
+
+/** Set a status and stamp `updated`; `sent` also stamps `sent` the first time. Keeps every other field. */
+export function touchStatus(a, status) {
+  a.status = status;
+  a.updated = todayStr();
+  if (status === 'sent' && !a.sent) a.sent = todayStr();
+  return a;
+}
+
+const dayOf = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : (v ? String(v).slice(0, 10) : null));
+const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
+const addDays = (day, n) => new Date(Date.parse(day) + n * 86400000).toISOString().slice(0, 10);
+
+/**
+ * Follow-up and staleness of one application as of `today`. Dates are YYYY-MM-DD strings.
+ * followUp: the explicit `followUp` if set, else sent + FOLLOW_UP_DAYS for a sent application.
+ * stale: drafted or sent, with no change for STALE_DAYS (DRAFT_STALE_DAYS for drafts). Never for interview/offer/rejected/withdrawn.
+ */
+export function appHealth(a, today = todayStr()) {
+  const status = a.status;
+  const explicit = dayOf(a.followUp);
+  const followUp = explicit ?? (status === 'sent' && dayOf(a.sent) ? addDays(dayOf(a.sent), FOLLOW_UP_DAYS) : null);
+  const followUpDue = Boolean(followUp && status === 'sent' && followUp <= today);
+  const ref = dayOf(a.updated) ?? dayOf(a.sent) ?? dayOf(a.created);
+  const daysSince = ref ? daysBetween(ref, today) : null;
+  const limit = status === 'drafted' ? DRAFT_STALE_DAYS : STALE_DAYS;
+  const stale = LIVE_STATES.includes(status) && daysSince !== null && daysSince >= limit;
+  const flags = [];
+  if (followUpDue) flags.push('follow up due');
+  if (stale) flags.push(`stale: no change in ${daysSince} days`);
+  if (cvOf(a) === null) flags.push('no CV');
+  return { followUp, followUpDue, stale, daysSince, flags };
+}
 
 export function loadApplications() {
   if (!existsSync(FILE)) return [];
@@ -18,7 +55,7 @@ export function loadApplications() {
 }
 
 export function saveApplications(apps) {
-  const header = `# applications.yml — every application CV tailor.mjs produced, newest first.\n# status: ${STATUSES.join(' | ')}.  interview: YYYY-MM-DD once you have one; brian-brennt sprints toward the nearest.\n# committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.\n# cv: the file in cv/applications this one goes out with, when it is not its own <slug>.tex (two applications can share one); null once that file was deleted.\n# unlisted: skills the posting names that Alp lacks and a shared CV does not list, so nothing is claimed and nothing is owed.\n# Edit by hand or with: node track.mjs <slug> --status sent --interview 2026-11-20\n`;
+  const header = `# applications.yml — every application CV tailor.mjs produced, newest first.\n# status: ${STATUSES.join(' | ')}.  interview: YYYY-MM-DD once you have one; brian-brennt sprints toward the nearest.\n# committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.\n# cv: the file in cv/applications this one goes out with, when it is not its own <slug>.tex (two applications can share one); null once that file was deleted.\n# unlisted: skills the posting names that Alp lacks and a shared CV does not list, so nothing is claimed and nothing is owed.\n# updated: YYYY-MM-DD of the last status or interview change (staleness counts from it). followUp: YYYY-MM-DD to chase it (default: sent + 7 days).\n# note: free text, up to 300 characters, for yourself.\n# Edit by hand or with: node track.mjs <slug> --status sent --interview 2026-11-20\n`;
   writeFileSync(FILE, header + yaml.dump({ applications: apps }, { lineWidth: 120, noRefs: true }));
 }
 

@@ -39,6 +39,9 @@ slots in a fixed order and builds again; the header comment names the fit level
 it landed on. Reword the headline and Summary if you like; add nothing you
 cannot defend from the blocks below them.
 
+`cd ../profile && node cvdiff.mjs` compares the application files (headline, wanted skills, printed bullets, skills
+rows) and flags near-identical pairs; `node cvdiff.mjs a b` shows the differences.
+
 ## What build.sh checks
 
 After every build the PDF is read the way a recipient's software reads it:
@@ -73,8 +76,9 @@ its first four bullets (bullets in `content/` are ordered most important first),
 and `\maxbullets{0}` lifts the cap. The two combine. `\keepbullets{1,3}` right
 before an `\input` is the precise one and the one `tailor.mjs` writes: that
 block prints exactly its 1st and 3rd tagged bullets, whatever the other two
-knobs say, and the list clears when the block ends. `tailor.mjs` picks, per
-block, the bullets that carry the most of the posting's skills, keeps at least
+knobs say, and the list clears when the block ends. `\orderbullets{3,1}` is the same set printed in the listed order, best first (`tailor.mjs` writes it when the best
+bullet is not the first). `tailor.mjs` picks, per
+block, the bullets that score highest for the posting (skill weights, see `profile/lib/relevance.mjs`), keeps at least
 one so no role goes bare, and with `--fit` lowers the counts level by level
 (`profile/lib/tailoring.mjs FIT_LEVELS`: bullets per current role, per earlier
 role, project slots, then the Skills rows the posting does not touch) until the

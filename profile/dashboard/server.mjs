@@ -20,9 +20,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import * as yaml from 'js-yaml';
-import { ROOT, OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, urlKey, hasEvidence, evidenceShape, companyKey, inKosovo } from '../lib/common.mjs';
+import { ROOT, OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, urlKey, hasEvidence, evidenceShape, companyKey, inKosovo, todayStr } from '../lib/common.mjs';
 import { fetchHearings } from '../lib/brennt.mjs';
-import { loadApplications, saveApplications, removeApplication, pushTargets, freezePdf, cvOf, attachCv, deleteCv, STATUSES } from '../lib/applications.mjs';
+import { loadApplications, saveApplications, removeApplication, pushTargets, freezePdf, cvOf, attachCv, deleteCv, touchStatus, appHealth, STATUSES } from '../lib/applications.mjs';
+import { eligibilityOf, jobScore } from '../lib/eligibility.mjs';
 import { hasPack, packPath, readManifest, teaches } from '../lib/packs.mjs';
 import { bundle, unbundle } from '../lib/state.mjs';
 import { readFile, writeFile, newBlock, profileFiles, hashOf } from '../lib/desk-files.mjs';
@@ -132,10 +133,23 @@ function state() {
   // A CV is one file; the applications that go out with it are listed on it.
   const files = cvFiles().map((f) => ({ ...f, usedBy: apps.filter((a) => cvOf(a) === f.slug).map((a) => ({ slug: a.slug, company: a.company, title: a.title, status: a.status })) }));
   const fileBySlug = new Map(files.map((f) => [f.slug, f]));
+  // none: no application. missing: no CV file (or none attached). shared: another application's file, so not written for
+  // this posting. untailored: its own file with no \wanted line (tailor.mjs writes one) or no PDF. tailored: otherwise.
+  const cvStateOf = (a) => {
+    if (!a) return { state: 'none', slug: null, hasPdf: false, tailoredAt: null };
+    const cv = cvOf(a); const f = cv ? fileBySlug.get(cv) : null;
+    if (!f) return { state: 'missing', slug: cv ?? null, hasPdf: false, tailoredAt: null };
+    const base = { slug: cv, hasPdf: f.hasPdf, tailoredAt: f.updated };
+    if (cv !== a.slug) return { ...base, state: 'shared' };
+    let tex = ''; try { tex = readFileSync(path.join(P.cv, f.tex), 'utf8'); } catch { /* unreadable: judged as not tailored */ }
+    return { ...base, state: /^[ \t]*\\wanted\{/m.test(tex) && f.hasPdf ? 'tailored' : 'untailored' };
+  };
+  const today = todayStr();
 
   const jobs = scan.jobs.map((j, i) => {
     const idx = i + 1; const key = urlKey(j.url); const g = gapByIdx.get(idx); const d = jd.get(key); const a = appByUrl.get(j.url); const s = sl[key] || {};
     const co = companyKey(j.company); const muted = !!cos[co]?.muted;   // a muted company's postings are hidden like any other hidden row
+    const elig = eligibilityOf(j);
     return {
       idx, key, title: j.title, company: j.company, companyKey: co, location: j.location, kosovo: inKosovo(j.location), url: j.url, source: j.source, via: j.via ?? null,
       apply: j.apply ?? null, applyWhy: j.applyWhy ?? '', applyFlags: Array.isArray(j.applyFlags) ? j.applyFlags : [],
@@ -149,6 +163,9 @@ function state() {
       skills: g ? g.skills : null,
       application: a ? { slug: a.slug, status: a.status, interview: a.interview ?? null, cv: fileBySlug.has(cvOf(a)) ? cvOf(a) : null } : null,
       wanted: !!s.wanted, hidden: !!s.hidden || muted, muted, note: s.note || '',
+      elig: { level: elig.level, reason: elig.reason, signals: elig.signals },
+      score: jobScore({ level: elig.level, coverage: g?.coverage ?? null, postedAt: j.postedAt, firstSeen: j.firstSeen }),
+      cvState: cvStateOf(a),
     };
   });
 
@@ -161,6 +178,8 @@ function state() {
     companyKey: companyKey(a.company),
     cv: cvOf(a),
     file: fileBySlug.get(cvOf(a)) || null,
+    cvState: cvStateOf(a),
+    health: appHealth(a, today),
     committedSkills: (a.committed || []).map((id) => { const s = byId.get(id); return { id, name: s?.name ?? id, state: s?.state ?? 'unknown', tier: s?.tier ?? null, hasPack: s ? hasPack(pipeline, s) : false, pending: pendingPacks.includes(id) }; }),
     unlistedSkills: (a.unlisted || []).map((id) => ({ id, name: byId.get(id)?.name ?? id })),
   }));
@@ -346,11 +365,24 @@ async function action(body) {
         if (!STATUSES.includes(body.status)) throw Object.assign(new Error('bad status'), { code: 400 });
         // Marking it sent keeps the PDF that went out (cv/sent/); no PDF, or one with a placeholder, is not sent.
         if (body.status === 'sent' && a.status !== 'sent') { try { freezePdf(pipeline, a); } catch (e) { throw Object.assign(e, { code: 409 }); } }
-        a.status = body.status;
+        touchStatus(a, body.status);
       }
-      if (body.interview !== undefined) { if (body.interview !== null && !DATE.test(body.interview)) throw Object.assign(new Error('bad date'), { code: 400 }); a.interview = body.interview; if (body.interview && body.status === undefined) a.status = 'interview'; }
+      if (body.interview !== undefined) { if (body.interview !== null && !DATE.test(body.interview)) throw Object.assign(new Error('bad date'), { code: 400 }); a.interview = body.interview; if (body.interview && body.status === undefined) touchStatus(a, 'interview'); }
       if (body.note !== undefined) a.note = String(body.note).slice(0, 2000);
       saveApplications(apps); await pushTargets(pipeline);
+      return { sync: true, state: st() };
+    }
+    case 'followUp': {
+      // The follow-up date of an application (YYYY-MM-DD, or empty for none) and, when given, its note.
+      const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw fail(400, 'bad slug');
+      const apps = loadApplications(); const a = apps.find((x) => x.slug === slug); if (!a) throw fail(404, 'no such application');
+      if (body.followUp !== undefined) {
+        const v = body.followUp === null || body.followUp === '' ? null : String(body.followUp);
+        if (v !== null && (!DATE.test(v) || Number.isNaN(Date.parse(v)))) throw fail(400, 'the follow-up date is a day, YYYY-MM-DD');
+        if (v === null) delete a.followUp; else a.followUp = v;
+      }
+      if (body.note !== undefined) a.note = String(body.note).slice(0, 2000);
+      saveApplications(apps);
       return { sync: true, state: st() };
     }
     case 'app-cv': {

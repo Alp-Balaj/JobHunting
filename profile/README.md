@@ -24,7 +24,14 @@ skeleton pack if the game does not teach it yet, and is recorded against the
 application in `applications.yml`. brian-brennt shows those as "Before the
 interview" and sprints toward the nearest interview date (`track.mjs`).
 
-The CV it writes is meant to go out as it is. The headline under the name
+The CV it writes is meant to go out as it is, and is different for every posting. A zero-token relevance step
+(`lib/relevance.mjs`) weighs each skill the posting names (1, +2 when the title says it, up to +2 by how often the
+description does) and scores every bullet by the weights of the skill ids it is tagged with plus overlap with the
+words the description repeats. The best bullets per block are kept and printed best first (`\orderbullets`), projects
+are ranked by the same score, Skills rows with what the posting weighs most come first, and the Summary leads with the
+heaviest skills. The run ends with a *refine hook*: the weights, the headline and Summary and the rules an agent with
+the desk tools follows if it rewords anything (`--brief` adds every printed bullet with its score). `cvdiff.mjs` shows
+how application CVs differ. The headline under the name
 mirrors the posting's title and stack, the Summary is two sentences of
 `profile.yml` facts in the posting's vocabulary, every block keeps the bullets
 that carry the most of the posting's skills (`\keepbullets`), the projects are
@@ -120,6 +127,7 @@ node gaps.mjs [--since N] [--job <n|text>] [--all] [--push]
 node render-skills.mjs [--dry]                      # skills.yml → cv/content/skills.tex
 node tailor.mjs <n|text> [--slug name] [--force] [--no-commit] [--fit]   # one posting → application CV + learning commitments; --fit builds and shrinks to one page
 node tailor.mjs <n|text> --slug name --cv other                  # the same posting, sent with a CV that exists: no file written
+node cvdiff.mjs [<a> <b>] [--json] [--strict]              # what differs between application CVs; flags near-identical pairs
 node track.mjs [<slug> --status sent|interview|rejected... --interview YYYY-MM-DD]   # list / update applications; sent freezes the PDF into cv/sent/
 node track.mjs <slug> --cv other|none                            # change the CV an application goes out with
 node track.mjs <slug> --delete                                   # forget an application; its CV and any sent PDF stay

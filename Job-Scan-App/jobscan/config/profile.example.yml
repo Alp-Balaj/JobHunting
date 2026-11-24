@@ -35,6 +35,8 @@ filters:
     - fullstack
     - "full-stack"
     - software engineer
+    - product engineer             # startup full-stack title
+    - founding engineer            # same: early-stage, hands-on full-stack
     - software developer
     - api
     - microservice
@@ -169,7 +171,14 @@ filters:
 #   restricted  remote within another country or bloc, or the text demands the
 #               right to work somewhere else. Left out, listed under the table.
 #
+# Fit tag (lib/fit.mjs): eligible | likely | unclear | blocked, built on the verdict above.
+#   eligible = home named or remote worldwide; likely = remote Europe/EMEA or contractor/B2B/EOR;
+#   blocked = confined elsewhere, on-site elsewhere, clearance, hours bound to the Americas.
 # eligibility:
+#   timezone: { utc_offset: 1, window_hours: 3 }
+#   drop_tags: [blocked]              # default; `scan.mjs --show-blocked` keeps them
+#   accept_signals: []                # phrases that make a posting eligible
+#   block_signals: []                 # phrases that make it blocked
 #   home: Kosovo                      # overrides candidate.location
 #   home_terms: [prishtina, kosova]   # extra spellings that mean home
 #   drop: [restricted, relocate]      # verdicts left out; default [restricted]

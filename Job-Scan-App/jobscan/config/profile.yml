@@ -35,6 +35,8 @@ filters:
     - fullstack
     - "full-stack"
     - software engineer
+    - product engineer             # startup full-stack title
+    - founding engineer            # same: early-stage, hands-on full-stack
     - software developer
     - developer                    # bare: "AI Agentic Developer", "Senior Laravel Developer", "Android Developer"
     - api
@@ -275,6 +277,17 @@ filters:
     - belgrade
     - beograd
     - novi sad
+
+# ── Eligibility: can a posting be done from Kosovo? (lib/fit.mjs, lib/eligibility.mjs) ──
+# Every row is tagged eligible | likely | unclear | blocked with a reason. blocked rows are
+# left out of data/jobs.md and listed under it; `node scan.mjs --show-blocked` keeps them.
+eligibility:
+  home: Kosovo
+  home_terms: [prishtina, kosova]       # extra spellings that mean home
+  timezone: { utc_offset: 1, window_hours: 3 }   # CET +-3h: "overlap with EST/PST hours" => blocked
+  drop_tags: [blocked]                  # tags left out of the table
+  accept_signals: []                    # lower-case phrases that make a posting eligible ("open to kosovo")
+  block_signals: []                     # lower-case phrases that make it blocked ("must reside in the eu")
 
 # ── Read by your agent when scoring. Not used by the scanner. ────────────────
 context: |

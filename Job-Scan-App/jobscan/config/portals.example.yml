@@ -58,6 +58,12 @@ job_boards:
     remote_board: true
     enabled: true
 
+  # Hacker News "Who is hiring?": newest monthly thread, REMOTE comments only.
+  - name: HN Who is hiring
+    provider: hnhiring
+    remote_board: true
+    enabled: true
+
   - name: NoDesk
     provider: nodesk
     remote_board: true

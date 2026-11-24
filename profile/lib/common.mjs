@@ -216,12 +216,17 @@ export const inRowWhenWanted = (s) => s.cv === 'wanted';
  * that is; the rest fill the row in skills.yml order, so that order is the priority. Anything
  * left out is named in the row's comment: nothing drops off a CV without a trace in its source.
  */
-export function skillRows(skills, { wantedIds = new Set(), committedIds = new Set(), labels = new Map() } = {}) {
+export function skillRows(skills, { wantedIds = new Set(), committedIds = new Set(), labels = new Map(), weights = null } = {}) {
   const rows = [];
-  for (const row of CV_ROW_ORDER) {
+  // With `weights` (an application) the rows that hold what the posting weighs most come first, and inside
+  // a row the heavier skill leads; ties keep CV_ROW_ORDER / skills.yml order. Without it (the shared block) nothing moves.
+  const w = (s) => weights?.get(s.id) ?? 0;
+  const rowWeight = (row) => skills.filter((s) => (CV_ROW_OF[s.category] ?? s.category) === row && wantedIds.has(s.id)).reduce((t, s) => t + w(s), 0);
+  const order = weights ? [...CV_ROW_ORDER].map((r, i) => [r, i]).sort((a, b) => rowWeight(b[0]) - rowWeight(a[0]) || a[1] - b[1]).map(([r]) => r) : CV_ROW_ORDER;
+  for (const row of order) {
     const inRow = skills.filter((s) => (CV_ROW_OF[s.category] ?? s.category) === row);
     if (!inRow.length) continue;
-    const wanted = inRow.filter((s) => wantedIds.has(s.id));
+    const wanted = inRow.filter((s) => wantedIds.has(s.id)).map((s, i) => [s, i]).sort((x, y) => w(y[0]) - w(x[0]) || x[1] - y[1]).map(([s]) => s);
     const rest = inRow.filter((s) => !wantedIds.has(s.id));
     const room = Math.max(0, CV_ROW_MAX - wanted.length);
     const ordered = [...wanted, ...rest.slice(0, room)];

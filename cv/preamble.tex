@@ -119,10 +119,14 @@
 % when the block ends, so it never leaks into the next one. tailor.mjs picks the
 % bullets that carry the most of the posting's skills and fills up to a minimum
 % so no role goes bare; the comment on the line says which and why.
+% \orderbullets{3,1} is the same set printed in the listed order, best bullet first.
 \makeatletter
 \def\cv@wanted{,}
 \def\cv@keep{}
-\newcommand{\keepbullets}[1]{\gdef\cv@keep{,#1,}}
+\newcommand{\keepbullets}[1]{\gdef\cv@keep{,#1,}\gdef\cv@order{}}
+% \orderbullets{3,1,4}: like \keepbullets, but the bullets print in the order listed (best first).
+\def\cv@order{}
+\newcommand{\orderbullets}[1]{\gdef\cv@keep{,#1,}\gdef\cv@order{#1}}
 \newcount\cv@idx
 \newcommand{\wanted}[1]{\def\cv@wanted{,#1,}}
 \newif\ifcv@trim
@@ -147,12 +151,18 @@
     \else\cv@emit{#2}\fi
   \else
     \edef\cv@probe{\noexpand\in@{,\the\cv@idx,}{\cv@keep}}\cv@probe
-    \ifin@\global\cv@anytrue\item #2\fi
+    \ifin@
+      \ifx\cv@order\@empty\global\cv@anytrue\item #2%
+      \else\expandafter\long\expandafter\gdef\csname cv@b\the\cv@idx\endcsname{#2}\fi
+    \fi
   \fi}
+% \orderbullets: print the stored bullets in the listed order, inside the list, before it closes.
+\newcommand{\cv@printordered}{%
+  \@for\cv@k:=\cv@order\do{\ifcsname cv@b\cv@k\endcsname\global\cv@anytrue\expandafter\item\csname cv@b\cv@k\endcsname\fi}}
 % Inside the box, a plain \item (an untagged bullet written in the application file itself) counts as
 % printed, so the list is kept; the dummy item that keeps an empty itemize valid uses the original \item.
 \newenvironment{bullets}
   {\global\cv@anyfalse\global\cv@printed=0 \global\cv@idx=0 \setbox\cv@bulletbox=\vbox\bgroup\begin{itemize}[leftmargin=1.2em,itemsep=\bulletgap,topsep=3pt,parsep=0pt]%
    \let\cv@olditem\item\def\item{\global\cv@anytrue\cv@olditem}}
-  {\ifcv@any\else\cv@olditem\relax\fi\end{itemize}\egroup\ifcv@any\unvbox\cv@bulletbox\fi\gdef\cv@keep{}}
+  {\ifx\cv@order\@empty\else\cv@printordered\fi\ifcv@any\else\cv@olditem\relax\fi\end{itemize}\egroup\ifcv@any\unvbox\cv@bulletbox\fi\gdef\cv@keep{}\gdef\cv@order{}}
 \makeatother
