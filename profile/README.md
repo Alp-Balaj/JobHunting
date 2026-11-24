@@ -151,7 +151,7 @@ Row numbers (`#`) are the same as in `jobscan/data/jobs.md`.
 3. Read the headline and Summary against the posting once; reword them if you like. With `--fit`
    the PDF is already built and one page; otherwise `./build.sh acme` in `cv/` builds it and reports
    lines over a page (cut a bullet from a `\keepbullets` list, then a project slot, then a block) and
-   exits 1 while a placeholder (TODO, YOURHANDLE) is in the PDF. Send it. `node track.mjs acme --status sent`
+   exits 1 while a placeholder (`TODO`, `YOURHANDLE`, `YOURREPO`, `YOURAPP`) is in the PDF. Send it. `node track.mjs acme --status sent`
    freezes the PDF as `cv/sent/acme-<date>.pdf`; commit that file.
 
 4. They call: `node track.mjs acme --interview 2026-11-20`. brian-brennt now
