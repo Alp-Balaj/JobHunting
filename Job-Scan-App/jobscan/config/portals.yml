@@ -73,6 +73,15 @@ job_boards:
     remote_board: true
     enabled: true
 
+  # Hacker News "Who is hiring?": the newest monthly thread, one comment per employer, read through
+  # HN's official Algolia API (providers/hnhiring.mjs). Only comments that say REMOTE are kept; the
+  # place comes from the header line ("REMOTE (Europe)", "Remote, worldwide"), which the Apply
+  # verdict reads. Employer-posted, no recruiters. See docs/SOURCES.md.
+  - name: HN Who is hiring
+    provider: hnhiring
+    remote_board: true
+    enabled: true
+
   # ── EU-specific. The two most useful for a Kosovo-based dev. ──────────────
   # Arbeitnow: German market, English-language postings, flags visa sponsorship.
   # remote_scope: a remote row here that names no country is remote within
@@ -204,4 +213,40 @@ tracked_companies:
   - name: Deloitte
     careers_url: "https://apply.deloittece.com/en_US/careers"
     provider: avature
+    enabled: true
+
+  # ── Remote-first and distributed employers whose public ATS board lists
+  # roles open to Europe / EMEA / worldwide (verified with probe.mjs on 2026-11-24;
+  # each keeps open/home rows after the location + Apply filters). How each one
+  # words remote is in docs/SOURCES.md.
+  - name: Canonical
+    careers_url: "https://job-boards.greenhouse.io/canonical"
+    enabled: true
+
+  - name: Supabase
+    careers_url: "https://jobs.ashbyhq.com/supabase"
+    enabled: true
+
+  - name: ClickHouse
+    careers_url: "https://jobs.ashbyhq.com/clickhouse"
+    enabled: true
+
+  - name: LiveKit
+    careers_url: "https://jobs.ashbyhq.com/livekit"
+    enabled: true
+
+  - name: Resend
+    careers_url: "https://jobs.ashbyhq.com/resend"
+    enabled: true
+
+  - name: n8n
+    careers_url: "https://jobs.ashbyhq.com/n8n"
+    enabled: true
+
+  - name: LangChain
+    careers_url: "https://jobs.ashbyhq.com/langchain"
+    enabled: true
+
+  - name: Wikimedia Foundation
+    careers_url: "https://job-boards.greenhouse.io/wikimedia"
     enabled: true
