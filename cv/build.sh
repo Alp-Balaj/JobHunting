@@ -61,7 +61,8 @@ for f in "${targets[@]}"; do
     done
 
     # Placeholders: anything that must be filled in before this can be sent.
-    ph=$(grep -o -E "TODO[^.]*|YOURHANDLE|YOURREPO|YOURAPP\.example" <<<"$txt" | sort | uniq -c | sort -rn || true)
+    # Keep in sync with the placeholder list in profile/lib/applications.mjs (freezePdf): TODO, YOURHANDLE, YOURREPO, YOURAPP (bare YOURAPP also covers YOURAPP.example).
+    ph=$(grep -o -E "TODO[^.]*|YOURHANDLE|YOURREPO|YOURAPP" <<<"$txt" | sort | uniq -c | sort -rn || true)
     if [ -n "$ph" ]; then
       blocked=1
       echo "  NOT SENDABLE: placeholders in the PDF:"
