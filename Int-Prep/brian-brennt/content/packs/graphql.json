@@ -28,7 +28,7 @@
   "tier": {
     "id": "graphql",
     "name": "GraphQL",
-    "tease": "TODO <= 100 chars, a cliffhanger"
+    "tease": "One GraphQL query, 20 posts, 21 database round-trips. Nobody wrote a bad resolver. So what broke?"
   },
   "nodes": [],
   "boss": {
