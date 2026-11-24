@@ -58,7 +58,7 @@ const TABS = [['overview', 'Overview', 'grid', 'Home'], ['jobs', 'Jobs', 'briefc
 let S = null;                 // server state
 let sel = null;               // the posting open in the inspector (job key)
 let visible = [];             // job keys in the order the list shows them
-let filters = { q: '', scope: 'all', source: '', minCov: 0, showHidden: false, sort: 'cov' };
+let filters = { q: '', scope: 'all', source: '', minCov: 0, showHidden: false, showBlocked: false, elig: '', sort: 'fit' };
 let coFilters = { q: '', scope: 'all', sort: 'jobs' };
 let skillQ = '';
 let cvSel = null; let cvPane = 'editor';
@@ -69,7 +69,11 @@ const jds = new Map();        // job key → { at: fetchedAt, text }
 let busy = false; let logFrom = 0; let logTimer = null; let hideTimer = null;
 let lastTab = null; let inspKey = null; let dateTimer = null;
 
-const SCOPES = { all: () => true, new: (j) => j.isNew, wanted: (j) => j.wanted, kosovo: (j) => j.kosovo, apply: (j) => j.apply === 'home' || j.apply === 'open', tracked: (j) => !!S.companies[j.companyKey]?.tracked, nojd: (j) => j.jd?.status !== 'ok' };
+// Eligibility from the scan (lib/eligibility.mjs): workable is eligible or likely from Kosovo.
+const workable = (j) => j.elig?.level === 'eligible' || j.elig?.level === 'likely';
+const NEEDS_CV = ['missing', 'untailored', 'shared'];
+const SCOPES = { all: () => true, new: (j) => j.isNew, wanted: (j) => j.wanted, kosovo: (j) => j.kosovo, apply: workable, needcv: (j) => NEEDS_CV.includes(j.cvState?.state), tracked: (j) => !!S.companies[j.companyKey]?.tracked, nojd: (j) => j.jd?.status !== 'ok' };
+const ELIG_LABEL = { eligible: 'Eligible', likely: 'Likely', unclear: 'Unclear', blocked: 'Blocked' };
 const isOpen = (a) => !['rejected', 'withdrawn', 'offer'].includes(a.status);
 const skillName = (id) => nm(S.skills.find((s) => s.id === id)?.name ?? id);
 // Skills with nothing to drill yet: committed on an open application without a pack, or a skeleton waiting for one.
@@ -344,6 +348,12 @@ function paintAbout() {
 // What is waiting on Alp, most pressing first. One row per kind of thing, each with the place to deal with it.
 function nextUp() {
   const out = []; const jobs = S.jobs.filter((j) => !j.hidden); const apps = S.applications;
+  const due = apps.filter((x) => isOpen(x) && x.health?.followUpDue);
+  if (due.length) out.push({ icon: 'send', tone: 'learn', title: plural(due.length, 'follow-up due', 'follow-ups due'), sub: due.map((a) => `${a.company}${isDay(a.followUp) ? `, ${shortDate(a.followUp)}` : ''}`).join(', '), go: '#applications', cta: 'Open' });
+  const stale = apps.filter((x) => isOpen(x) && x.health?.stale);
+  if (stale.length) out.push({ icon: 'alert', tone: 'learn', title: plural(stale.length, 'stale application', 'stale applications'), sub: stale.map((a) => a.company).join(', '), go: '#applications', cta: 'Open' });
+  const workNew = jobs.filter((j) => j.isNew && !j.application && workable(j));
+  if (workNew.length) out.push({ icon: 'inbox', tone: 'have', title: plural(workNew.length, 'workable new posting', 'workable new postings'), sub: 'Eligible or likely from Kosovo, first seen in the last scan', go: '#jobs', scope: 'new', elig: 'workable', cta: 'Review' });
   for (const a of apps.filter((x) => x.status === 'interview' && x.interview && daysTo(x.interview) >= 0).sort((x, y) => (x.interview < y.interview ? -1 : 1)).slice(0, 2)) {
     const open = a.committedSkills.filter((s) => !s.hasPack).length;
     out.push({ icon: 'calendar', tone: 'have', title: `Interview with ${a.company} ${until(a.interview)}`, sub: open ? `${plural(open, 'committed skill')} still without a lesson` : shortDate(a.interview), go: '#learning', cta: 'Prepare' });
@@ -394,7 +404,7 @@ function viewOverview() {
   <div class="cols">
     <section class="card">
       <div class="card-head"><h2>Next up</h2>${todo.length ? `<span class="aside num">${todo.length}</span>` : ''}</div>
-      ${todo.length ? `<ul class="rows">${todo.map((t) => `<li class="todo"><span class="todo-ic ${t.tone || ''}">${I(t.icon)}</span><div class="grow"><div class="todo-title">${esc(t.title)}</div>${t.sub ? `<div class="sub" title="${esc(t.sub)}">${esc(t.sub)}</div>` : ''}</div>${t.cta ? `<button class="btn small" data-act="${t.act || 'go'}"${t.go ? ` data-go="${esc(t.go)}"` : ''}${t.scope ? ` data-scope="${t.scope}"` : ''}>${t.cta}</button>` : ''}</li>`).join('')}</ul>`
+      ${todo.length ? `<ul class="rows">${todo.map((t) => `<li class="todo"><span class="todo-ic ${t.tone || ''}">${I(t.icon)}</span><div class="grow"><div class="todo-title">${esc(t.title)}</div>${t.sub ? `<div class="sub" title="${esc(t.sub)}">${esc(t.sub)}</div>` : ''}</div>${t.cta ? `<button class="btn small" data-act="${t.act || 'go'}"${t.go ? ` data-go="${esc(t.go)}"` : ''}${t.scope ? ` data-scope="${t.scope}"` : ''}${t.elig ? ` data-elig="${t.elig}"` : ''}>${t.cta}</button>` : ''}</li>`).join('')}</ul>`
       : `<div class="clear">${I('check')}Nothing is waiting on you.</div>`}
     </section>
     <section class="card">
@@ -406,7 +416,7 @@ function viewOverview() {
   <div class="cols">
     <section class="card">
       <div class="card-head"><h2>What the market wants</h2>${S.backlog.length ? `<a class="small" href="#learning">All ${S.backlog.length}</a>` : ''}</div>
-      ${top.length ? `<p class="card-note">Skills you do not have yet, by how many postings name them.</p><ul class="rows bars">${top.map((b) => `<li><span class="clip"><span class="chip ${esc(b.state)}">${esc(nm(b.name))}</span></span><span class="track ${esc(b.state)}"><i style="width:${Math.round((b.postings / most) * 100)}%"></i></span><span class="count num">${b.postings}</span><span class="lesson ok"${b.hasPack ? ' title="A lesson is in brian-brennt"' : ' title="No pack yet"'}>${b.hasPack ? I('check') : ''}</span></li>`).join('')}</ul>` : '<div class="empty">Scan the boards; the gap analysis fills this in.</div>'}
+      ${top.length ? `<p class="card-note">Counts only jobs you can do from Kosovo: skills you lack, by how many postings name them.</p><ul class="rows bars">${top.map((b) => `<li><span class="clip"><span class="chip ${esc(b.state)}">${esc(nm(b.name))}</span></span><span class="track ${esc(b.state)}"><i style="width:${Math.round((b.postings / most) * 100)}%"></i></span><span class="count num">${b.postings}</span><span class="lesson ok"${b.hasPack ? ' title="A lesson is in brian-brennt"' : ' title="No pack yet"'}>${b.hasPack ? I('check') : ''}</span></li>`).join('')}</ul>` : '<div class="empty">Scan the boards; the gap analysis fills this in.</div>'}
     </section>
     <section class="card">
       <div class="card-head"><h2>Sources</h2><a class="small" href="#sources">Postings kept, last scan · manage</a></div>
@@ -418,7 +428,9 @@ function viewOverview() {
 // ───────────────────────────── jobs ─────────────────────────────
 function jobRows() {
   const words = filters.q.toLowerCase().split(/\s+/).filter(Boolean);   // every word, anywhere in title, company or place
-  const rows = S.jobs.filter((j) => { const hay = `${j.title} ${j.company} ${j.location}`.toLowerCase(); return (filters.showHidden || !j.hidden) && SCOPES[filters.scope](j) && (!filters.source || (j.via || j.source) === filters.source) && (j.coverage ?? 0) >= filters.minCov && words.every((w) => hay.includes(w)); });
+  const eligOk = (j) => !filters.elig || (filters.elig === 'workable' ? workable(j) : filters.elig === 'eligible' ? j.elig?.level === 'eligible' : j.elig?.level === 'unclear');
+  const rows = S.jobs.filter((j) => { const hay = `${j.title} ${j.company} ${j.location}`.toLowerCase(); return (filters.showHidden || !j.hidden) && (filters.showBlocked || j.elig?.level !== 'blocked') && eligOk(j) && SCOPES[filters.scope](j) && (!filters.source || (j.via || j.source) === filters.source) && (j.coverage ?? 0) >= filters.minCov && words.every((w) => hay.includes(w)); });
+  if (filters.sort === 'fit') rows.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || (b.coverage ?? -1) - (a.coverage ?? -1));
   if (filters.sort === 'cov') rows.sort((a, b) => (b.coverage ?? -1) - (a.coverage ?? -1) || (b.requirements ?? 0) - (a.requirements ?? 0));
   if (filters.sort === 'new') rows.sort((a, b) => ((b.postedAt || b.firstSeen || '') < (a.postedAt || a.firstSeen || '') ? -1 : 1));
   if (filters.sort === 'idx') rows.sort((a, b) => a.idx - b.idx);
@@ -426,42 +438,61 @@ function jobRows() {
 }
 
 function viewJobs() {
-  const base = S.jobs.filter((j) => filters.showHidden || !j.hidden);
+  const base = S.jobs.filter((j) => (filters.showHidden || !j.hidden) && (filters.showBlocked || j.elig?.level !== 'blocked'));
   const hiddenN = S.jobs.filter((j) => j.hidden).length;
+  const blockedN = S.jobs.filter((j) => j.elig?.level === 'blocked' && (filters.showHidden || !j.hidden)).length;
   const sources = [...new Set(S.jobs.map((j) => j.via || j.source))].sort((a, b) => a.localeCompare(b));
   const rows = jobRows(); visible = rows.map((j) => j.key);
-  const narrowed = filters.q || filters.source || filters.minCov || filters.scope !== 'all';
+  // Everything left on the desk is blocked from Kosovo: say so, and offer the blocked ones.
+  const onlyBlocked = !rows.length && blockedN > 0 && !filters.showBlocked && !S.jobs.some((j) => (filters.showHidden || !j.hidden) && j.elig?.level !== 'blocked');
+  const narrowed = filters.q || filters.source || filters.minCov || filters.scope !== 'all' || filters.elig;
   const seg = (id, label) => `<button class="${filters.scope === id ? 'active' : ''}" data-act="scope" data-scope="${id}" aria-pressed="${filters.scope === id}">${label}${id === 'all' ? '' : `<span class="n num">${base.filter(SCOPES[id]).length}</span>`}</button>`;
   const opt = (v, label, cur) => `<option value="${esc(v)}"${String(cur) === String(v) ? ' selected' : ''}>${esc(label)}</option>`;
   return `
   <header class="head"><div><h1>Jobs</h1><p class="lede">${plural(S.jobs.length, 'posting')} from the last scan. Star the ones you want; start an application when you are ready.</p></div><button class="btn" data-act="add-posting">${I('plus')}Add posting</button></header>
   <div class="toolbar">
     <label class="search">${I('search')}<input type="search" id="f-q" placeholder="Search title, company, place" value="${esc(filters.q)}" aria-label="Search postings"><kbd>/</kbd></label>
-    <div class="seg" role="group" aria-label="Show">${seg('all', 'All')}${seg('new', 'New')}${seg('wanted', 'Wanted')}${base.some(SCOPES.apply) || filters.scope === 'apply' ? seg('apply', 'Can apply') : ''}${base.some(SCOPES.kosovo) || filters.scope === 'kosovo' ? seg('kosovo', 'Kosovo') : ''}${base.some(SCOPES.tracked) || filters.scope === 'tracked' ? seg('tracked', 'Tracked') : ''}${seg('nojd', 'No description')}</div>
+    <div class="seg" role="group" aria-label="Show">${seg('all', 'All')}${seg('new', 'New')}${seg('wanted', 'Wanted')}${base.some(SCOPES.apply) || filters.scope === 'apply' ? seg('apply', 'Can apply') : ''}${base.some(SCOPES.needcv) || filters.scope === 'needcv' ? seg('needcv', 'Needs CV') : ''}${base.some(SCOPES.kosovo) || filters.scope === 'kosovo' ? seg('kosovo', 'Kosovo') : ''}${base.some(SCOPES.tracked) || filters.scope === 'tracked' ? seg('tracked', 'Tracked') : ''}${seg('nojd', 'No description')}</div>
     <div class="filters">
     <select id="f-source" aria-label="Source">${opt('', 'All sources', filters.source)}${sources.map((s) => opt(s, s, filters.source)).join('')}</select>
     <select id="f-cov" aria-label="Minimum match">${[[0, 'Any match'], [50, '50% and up'], [75, '75% and up'], [90, '90% and up']].map(([v, l]) => opt(v, l, filters.minCov)).join('')}</select>
-    <select id="f-sort" aria-label="Sort">${[['cov', 'Best match first'], ['new', 'Newest first'], ['idx', 'Scan order']].map(([v, l]) => opt(v, l, filters.sort)).join('')}</select>
-    ${hiddenN ? `<button class="btn${filters.showHidden ? ' on' : ''}" data-act="toggle-hidden" aria-pressed="${filters.showHidden}" title="Show the postings you hid">${I('eyeoff')}Hidden <span class="num">${hiddenN}</span></button>` : ''}
+    <select id="f-elig" aria-label="Eligibility from Kosovo">${[['', 'Any eligibility'], ['workable', 'Eligible + likely'], ['eligible', 'Eligible only'], ['unclear', 'Unclear']].map(([v, l]) => opt(v, l, filters.elig)).join('')}</select>
+    <select id="f-sort" aria-label="Sort">${[['fit', 'Best fit first'], ['cov', 'Best match first'], ['new', 'Newest first'], ['idx', 'Scan order']].map(([v, l]) => opt(v, l, filters.sort)).join('')}</select>
+    ${blockedN ? `<button class="btn${filters.showBlocked ? ' on' : ''}" data-act="toggle-blocked" aria-pressed="${filters.showBlocked}" title="Postings you cannot do from Kosovo, out of the list unless shown">Blocked <span class="num">${blockedN}</span></button>` : ''}${hiddenN ? `<button class="btn${filters.showHidden ? ' on' : ''}" data-act="toggle-hidden" aria-pressed="${filters.showHidden}" title="Show the postings you hid">${I('eyeoff')}Hidden <span class="num">${hiddenN}</span></button>` : ''}
     </div>
   </div>
   <div class="list">
     <div class="list-head"><span></span><span>Role</span><span class="h-posted">Posted</span><span>Match</span><span class="h-gaps">To learn</span><span></span></div>
-    ${rows.map((j) => rowJob(j)).join('') || `<div class="empty" style="padding:28px 20px">${filters.scope === 'wanted' && !filters.q && !filters.source && !filters.minCov ? 'Nothing starred yet. Star a posting to keep it here. <button class="btn small" data-act="clear-filters">Show all</button>' : `Nothing matches. ${narrowed ? '<button class="btn small" data-act="clear-filters">Clear filters</button>' : ''}`}</div>`}
+    ${rows.map((j) => rowJob(j)).join('') || (onlyBlocked ? `<div class="empty" style="padding:28px 20px">Everything on the desk is blocked from Kosovo: ${plural(blockedN, 'posting')} the scan cannot make workable here. <button class="btn small" data-act="toggle-blocked">Show blocked</button></div>` : `<div class="empty" style="padding:28px 20px">${filters.scope === 'wanted' && !filters.q && !filters.source && !filters.minCov ? 'Nothing starred yet. Star a posting to keep it here. <button class="btn small" data-act="clear-filters">Show all</button>' : `Nothing matches. ${narrowed ? '<button class="btn small" data-act="clear-filters">Clear filters</button>' : ''}`}</div>`)}
   </div>
   <p class="small faint num" style="margin-top:10px">${rows.length} of ${base.length} shown</p>`;
 }
 
 // Whether the posting can be applied for from home (jobscan/lib/eligibility.mjs). A 'home' row whose location is plainly Kosovo carries the Kosovo chip instead; 'local' is a Kosovo-and-Albania board row that names no town.
 const APPLY = { home: 'local', open: 'open from here', unclear: 'place unclear', relocate: 'needs a move' };
-const badges = (j) => `${j.isNew ? '<span class="chip new" title="First seen in the last scan">new</span>' : ''}${j.kosovo ? '<span class="chip kosovo" title="This job is in Kosovo">Kosovo</span>' : ''}${APPLY[j.apply] && !(j.apply === 'home' && j.kosovo) ? `<span class="chip apply-${j.apply}" title="${esc(j.applyWhy)}">${APPLY[j.apply]}</span>` : ''}${(j.applyFlags || []).includes('contractor') ? '<span class="chip apply-open" title="The posting names a contract, freelance or employer-of-record arrangement">contract</span>' : ''}${j.source === 'manual' ? '<span class="chip" title="Added by hand, not found by the scan">added</span>' : ''}${j.gone ? `<span class="chip gone" title="No longer listed by its board${typeof j.gone === 'string' ? `; last seen ${esc(j.gone)}` : ''}">gone</span>` : ''}${j.application ? statusPill(j.application.status) : ''}`;
+// The eligibility chip replaces the older apply chip; its tooltip is the scan's reason, then the signals it saw.
+const eligChip = (j) => { if (!j.elig) return ''; const sig = (j.elig.signals || []).length ? ` (${j.elig.signals.join(', ')})` : ''; return `<span class="chip elig-${esc(j.elig.level)}" title="${esc((j.elig.reason || ELIG_LABEL[j.elig.level] || '') + sig)}">${esc(ELIG_LABEL[j.elig.level] || 'Unclear')}</span>`; };
+// The CV state of an application's posting (server cvState). A tailored CV links to its PDF; the rest are warnings.
+const CV_WARN = {
+  shared: ['Shared CV', "Goes out with another application's CV. That file was written for another posting, not this one"],
+  untailored: ['CV not tailored', 'Its CV has no line naming this posting, or no PDF yet: it was not written for this job'],
+  missing: ['CV missing', 'No CV file is attached to this application, or the file is gone'],
+};
+const cvPill = (j) => {
+  const c = j.cvState; if (!c || c.state === 'none') return '';
+  if (c.state === 'tailored') return `<a class="chip cv-ok" href="/pdf/${esc(c.slug)}.pdf" target="_blank" rel="noopener" title="Written for this posting. Open its PDF">CV tailored</a>`;
+  const [label, why] = CV_WARN[c.state] || CV_WARN.missing;
+  return `<span class="chip cv-warn" title="${esc(why)}">${label}</span>`;
+};
+const badges = (j) => `${j.isNew ? '<span class="chip new" title="First seen in the last scan">new</span>' : ''}${j.kosovo ? '<span class="chip kosovo" title="This job is in Kosovo">Kosovo</span>' : ''}${j.elig ? eligChip(j) : (APPLY[j.apply] && !(j.apply === 'home' && j.kosovo) ? `<span class="chip apply-${j.apply}" title="${esc(j.applyWhy)}">${APPLY[j.apply]}</span>` : '')}${(j.applyFlags || []).includes('contractor') ? '<span class="chip apply-open" title="The posting names a contract, freelance or employer-of-record arrangement">contract</span>' : ''}${j.source === 'manual' ? '<span class="chip" title="Added by hand, not found by the scan">added</span>' : ''}${j.gone ? `<span class="chip gone" title="No longer listed by its board${typeof j.gone === 'string' ? `; last seen ${esc(j.gone)}` : ''}">gone</span>` : ''}${j.application ? `${statusPill(j.application.status)}${cvPill(j)}` : ''}`;
+const short = (s, n = 64) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 
 function rowJob(j, inCompany) {   // inCompany: on a company's own page, where its name need not repeat on every row
   const gaps = [...(j.skills?.['not-yet'] || []).map((s) => chip(s, 'not-yet')), ...(j.skills?.learning || []).map((s) => chip(s, 'learning'))];
   return `<div class="job${sel === j.key ? ' sel' : ''}${j.hidden ? ' dim' : ''}${j.gone ? ' gone' : ''}" data-row="${j.key}" tabindex="0">
     <button class="star${j.wanted ? ' on' : ''}" data-act="want" data-key="${j.key}" aria-pressed="${j.wanted}" aria-label="Want this" title="${j.wanted ? 'Wanted' : 'Want this'}">${I('star')}</button>
     <div class="job-main"><div class="job-title">${breakable(j.title)} ${badges(j)}</div>
-      <div class="job-sub">${inCompany ? '' : j.companyKey ? `<a href="#companies/${esc(j.companyKey)}" title="Everything about ${esc(j.company)}">${esc(j.company)}</a>` : `<span>${esc(j.company)}</span>`}${j.location ? `<span class="loc">${esc(j.location)}</span>` : ''}${j.postedAt ? `<span class="when">${posted(j.postedAt)}</span>` : ''}<span class="idx num">#${j.idx}</span></div></div>
+      <div class="job-sub">${inCompany ? '' : j.companyKey ? `<a href="#companies/${esc(j.companyKey)}" title="Everything about ${esc(j.company)}">${esc(j.company)}</a>` : `<span>${esc(j.company)}</span>`}${j.location ? `<span class="loc">${esc(j.location)}</span>` : ''}${j.elig?.reason ? `<span class="elig-why" title="${esc(j.elig.reason)}">${esc(short(j.elig.reason))}</span>` : ''}${j.postedAt ? `<span class="when">${posted(j.postedAt)}</span>` : ''}<span class="idx num">#${j.idx}</span></div></div>
     <div class="job-posted" title="${esc(j.postedAt || '')}">${posted(j.postedAt)}</div>
     <div class="job-match">${cov(j.coverage)}${j.jd?.status === 'ok' ? '' : `<span class="sub">${j.jd ? esc(j.jd.status === 'thin' ? 'no readable text' : j.jd.status) : 'title only'}</span>`}</div>
     <div class="job-gaps chips">${gaps.slice(0, 3).join('')}${gaps.length > 3 ? `<span class="chip more">+${gaps.length - 3}</span>` : ''}</div>
@@ -486,9 +517,9 @@ function inspector(j) {
   <div class="insp-body">
     <h2 class="insp-title">${breakable(j.title)}</h2>
     <p class="insp-co">${j.companyKey ? `<a href="#companies/${esc(j.companyKey)}" title="Everything about ${esc(j.company)}"><b>${esc(j.company)}</b></a>` : `<b>${esc(j.company)}</b>`}${j.location ? `<span>${esc(j.location)}</span>` : ''}</p>
-    ${j.isNew || j.kosovo || j.gone || app || j.source === 'manual' || APPLY[j.apply] ? `<div class="insp-tags">${badges(j)}</div>` : ''}
+    <div class="insp-tags">${badges(j)}</div>
     <div class="insp-actions">
-      ${app ? `${app.cv ? `<a class="btn primary" href="#cvs/${esc(app.cv)}">Open CV</a>` : ''}<button class="btn${app.cv ? '' : ' primary'}" data-act="tailor" data-key="${j.key}" data-force="1">${app.cv === app.slug ? 'Regenerate CV' : app.cv ? 'Write its own CV' : 'Write a CV'}</button>` : `<button class="btn primary" data-act="tailor" data-key="${j.key}">Start application</button>`}
+      ${app ? `${app.cv ? `<a class="btn${NEEDS_CV.includes(j.cvState?.state) ? '' : ' primary'}" href="#cvs/${esc(app.cv)}">Open CV</a>` : ''}${j.cvState?.state === 'tailored' ? `<a class="btn" href="/pdf/${esc(j.cvState.slug)}.pdf" target="_blank" rel="noopener">${I('external')}PDF</a>` : ''}<button class="btn${NEEDS_CV.includes(j.cvState?.state) ? ' primary' : ''}" data-act="tailor" data-key="${j.key}" data-force="1" title="${esc(CV_WARN[j.cvState?.state]?.[1] || 'Writes this application its CV from the posting')}">${app.cv === app.slug ? 'Regenerate CV' : app.cv ? 'Write its own CV' : 'Write a CV'}</button>` : `<button class="btn${j.score >= 70 ? ' primary' : ''}" data-act="tailor" data-key="${j.key}" title="Writes a CV for this posting from your profile, and starts the application">Tailor CV</button>`}
       <button class="btn${j.wanted ? ' on' : ''}" data-act="want" data-key="${j.key}" aria-pressed="${j.wanted}">${I('star', j.wanted ? 'solid' : '')}${j.wanted ? 'Wanted' : 'Want this'}</button>
       ${j.muted ? `<a class="btn on" href="#companies/${esc(j.companyKey)}" title="Its company is muted; unmute it on the company's page">${I('eyeoff')}Company muted</a>` : `<button class="btn" data-act="hide" data-key="${j.key}" data-val="${j.hidden ? 0 : 1}">${I('eyeoff')}${j.hidden ? 'Unhide' : 'Hide'}</button>`}
     </div>
@@ -883,17 +914,27 @@ function askSource() {
 }
 
 // ───────────────────────────── applications ─────────────────────────────
+// Follow-up dates, the CV state and the stale flag: the chips a row shows under its interview date.
+const healthChips = (a) => {
+  const h = a.health; if (!h) return '';
+  const out = [];
+  if (h.followUpDue) out.push(`<span class="chip flag" title="${esc(`Follow-up due${isDay(a.followUp) ? ` ${shortDate(a.followUp)}` : ''}. Chase the company or the recruiter`)}">Follow up ${isDay(a.followUp) ? shortDate(a.followUp) : 'due'}</span>`);
+  if (h.stale) out.push(`<span class="chip flag" title="Nothing has changed on this application for a while">Stale${h.daysSince != null ? `, ${esc(h.daysSince)} d` : ''}</span>`);
+  return out.length ? `<div class="chips app-flags">${out.join('')}</div>` : '';
+};
 function viewApplications() {
-  const apps = S.applications;
+  // Open applications that want a follow-up or have gone quiet come first; then the rest; closed ones last.
+  const rank = (a) => (!isOpen(a) ? 2 : a.health?.followUpDue || a.health?.stale ? 0 : 1);
+  const apps = [...S.applications].sort((x, y) => rank(x) - rank(y));
   return `
   <header class="head"><div><h1>Applications</h1><p class="lede">Every application, the CV it goes out with, and where it stands. Set an interview date and brian-brennt starts counting down to it.</p></div></header>
   ${apps.length ? `<div class="list apps">
     <div class="list-head apps-head"><span>Company</span><span>Status</span><span>Interview</span><span>Match</span><span>Committed to learn</span><span></span></div>
     ${apps.map((a) => { const shared = a.file ? usedBy(a.file, a.slug) : []; return `<div class="app-row">
       <div class="app-who">${a.companyKey ? `<a class="title" href="#companies/${esc(a.companyKey)}">${esc(a.company)}</a>` : `<div class="title">${esc(a.company)}</div>`}<a href="${href(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a><div class="sub">Created ${shortDate(a.created)}${a.sent ? `, sent ${shortDate(a.sent)}` : ''}</div>
-        <div class="sub">${a.file ? `CV <a href="#cvs/${esc(a.cv)}">${esc(a.cv)}.tex</a>${shared.length ? `, shared with ${esc(shared.join(', '))}` : ''}` : '<span class="warn">No CV attached</span>'}</div></div>
+        <div class="sub">${a.file ? `CV <a href="#cvs/${esc(a.cv)}">${esc(a.cv)}.tex</a>` : '<span class="warn">No CV attached</span>'}${a.cvState?.state === 'shared' ? ' <span class="warn" title="That file was written for another posting">Shared, not written for this one</span>' : ''}${a.cvState?.state === 'untailored' ? ' <span class="warn">Not tailored to this posting yet</span>' : ''}${shared.length && a.cvState?.state !== 'shared' ? `, shared with ${esc(shared.join(', '))}` : ''}</div></div>
       <div><div class="cell-label">Status</div><select class="st st-${esc(a.status)}" id="st-${esc(a.slug)}" data-status="${esc(a.slug)}" aria-label="Status of the ${esc(a.company)} application">${S.statuses.map((s) => `<option value="${esc(s)}"${a.status === s ? ' selected' : ''}>${esc(cap(s))}</option>`).join('')}</select></div>
-      <div class="app-int"><div class="cell-label">Interview</div><input type="date" id="iv-${esc(a.slug)}" data-interview="${esc(a.slug)}" value="${esc(a.interview || '')}" aria-label="Interview date with ${esc(a.company)}">${isDay(a.interview) ? `<span class="sub">${cap(until(a.interview))}</span>` : ''}</div>
+      <div class="app-int"><div class="cell-label">Interview</div><input type="date" id="iv-${esc(a.slug)}" data-interview="${esc(a.slug)}" value="${esc(a.interview || '')}" aria-label="Interview date with ${esc(a.company)}">${isDay(a.interview) ? `<span class="sub">${cap(until(a.interview))}</span>` : ''}<div class="app-fu"><div class="cell-label">Follow up</div><input type="date" id="fu-${esc(a.slug)}" data-followup="${esc(a.slug)}" value="${esc(a.followUp || '')}" aria-label="Follow-up date for ${esc(a.company)}">${healthChips(a)}</div></div>
       <div class="app-match"><div class="cell-label">Match</div>${cov(a.coverage)}</div>
       <div class="app-skills"><div class="cell-label">Committed to learn</div><div class="chips">${a.committedSkills.map(packChip).join('') || '<span class="faint small">Nothing: you have it all</span>'}</div>${hearingCount(a)}${a.unlistedSkills.length ? `<div class="sub" title="The posting names these and you lack them, but the CV this application goes out with does not list them, so they are not commitments">Also asked for, not on this CV: ${esc(a.unlistedSkills.map((s) => nm(s.name)).join(', '))}</div>` : ''}</div>
       <div class="app-actions">${a.file?.hasPdf ? `<a class="btn small" href="/pdf/${esc(a.cv)}.pdf" target="_blank">PDF</a>` : ''}${a.pdf ? `<a class="btn small" href="/pdf/${esc(a.pdf)}" target="_blank" title="The PDF as it was sent${a.sent ? ` on ${esc(a.sent)}` : ''}">Sent PDF</a>` : ''}${a.file ? `<a class="btn small" href="#cvs/${esc(a.cv)}">${I('pencil')}Edit CV</a>` : ''}<span class="brk"></span><button class="btn small" data-act="app-cv" data-slug="${esc(a.slug)}" title="Pick the CV this application goes out with">${a.file ? 'Change CV' : 'Choose a CV'}</button><button class="btn small icon danger" data-act="app-delete" data-slug="${esc(a.slug)}" aria-label="Delete the ${esc(a.company)} application" title="Delete this application">${I('trash')}</button></div>
@@ -1189,6 +1230,7 @@ function viewLearning() {
   ${S.pendingPacks.length ? `<section class="card"><div class="card-head"><h2>Packs waiting to be written</h2><span class="aside">in Int-Prep/brian-brennt/content</span></div>
     <ul class="rows">${S.pendingPacks.map((id) => `<li><span class="grow clip"><span class="title">${esc(skillName(id))}</span> <code class="faint">packs/${esc(id)}.json</code></span><button class="cmd" data-act="copy" data-copy="/learn ${esc(id)}" title="Copy the command"><code>/learn ${esc(id)}</code>${I('copy')}</button>${cloud ? '' : `<button class="btn small" data-act="register" data-id="${esc(id)}" title="Validates content/packs/${esc(id)}.json and adds it to the game">Register</button>`}</li>`).join('')}</ul></section>` : ''}
   <section class="card"><div class="card-head"><h2>What the market wants</h2><span class="aside">${S.gapsGeneratedAt ? `gap analysis ${ago(S.gapsGeneratedAt)}` : ''}</span></div>
+    <p class="card-note">Counts only jobs you can do from Kosovo.</p>
     ${S.backlog.length ? `<ul class="rows market">${S.backlog.map((b) => `<li><span class="clip"><span class="title">${esc(nm(b.name))}</span></span><span class="st">${statusPill(b.state)}</span><span class="track ${esc(b.state)}"><i style="width:${Math.round((b.postings / most) * 100)}%"></i></span><span class="count num" title="${plural(b.postings, 'posting')}">${b.postings}</span><span class="ex clip">${b.examples.map((e, i, all) => `<a href="${href(e.url)}" target="_blank" rel="noopener noreferrer" title="${esc(e.title)}, ${esc(e.company)}">${esc(all.some((o, n) => n !== i && o.company === e.company) ? e.title : e.company)}</a>`).join(', ')}</span><span class="act">${lesson(b.id, !!b.hasPack)}</span></li>`).join('')}</ul>` : '<div class="empty">Scan the boards first.</div>'}
   </section>
   </div>`;
@@ -1220,7 +1262,7 @@ function viewSkills() {
 // ───────────────────────────── events ─────────────────────────────
 const ACTS = {
   scan: () => act({ type: 'scan', since: 3 }),
-  go: (d) => { if (d.scope) filters = { ...filters, q: '', source: '', minCov: 0, scope: d.scope }; if (location.hash === d.go) render(); else location.hash = d.go; },
+  go: (d) => { if (d.scope) filters = { ...filters, q: '', source: '', minCov: 0, scope: d.scope, elig: d.elig || '' }; if (location.hash === d.go) render(); else location.hash = d.go; },
   want: (d) => toggleWant(d.key),
   hide: (d) => setHidden(d.key, d.val === '1'),
   fetch: (d) => act({ type: 'fetch', idx: Number(d.idx) }),
@@ -1251,7 +1293,8 @@ const ACTS = {
   'cv-delete': () => cvDelete(),
   scope: (d) => { filters.scope = d.scope; render(); },
   'toggle-hidden': () => { filters.showHidden = !filters.showHidden; render(); },
-  'clear-filters': () => { filters = { ...filters, q: '', source: '', minCov: 0, scope: 'all' }; render(); },
+  'clear-filters': () => { filters = { ...filters, q: '', source: '', minCov: 0, scope: 'all', elig: '' }; render(); },
+  'toggle-blocked': () => { filters.showBlocked = !filters.showBlocked; render(); },
   theme: (d) => setTheme(d.theme),
   copy: (d) => copy(d.copy),
   'cv-save': () => cvDirty(cvSel) && cvSave().then((ok) => ok && toast('Saved')).catch((e) => toast(e.message, { error: true })),
@@ -1276,6 +1319,11 @@ let downOnBackdrop = false;
 document.addEventListener('pointerdown', (e) => { downOnBackdrop = e.target === $('#modal'); });
 // A date field reports a change at every keystroke that leaves it valid (year 0002 on the way to 2026), so an
 // interview date is sent once the field has been quiet for a moment or is left, and only when the year is sane.
+function commitFollowUp(t) {
+  const v = t.value; if (v === t.defaultValue) return;
+  if (v && !(v >= '2000-01-01' && v <= '2100-12-31')) { t.value = t.defaultValue; return; }
+  t.defaultValue = v; act({ type: 'followUp', slug: t.dataset.followup, followUp: v || null });
+}
 function commitDate(t) {
   clearTimeout(dateTimer);
   const v = t.value; if (v === t.defaultValue) return;
@@ -1295,11 +1343,13 @@ document.addEventListener('change', (e) => {
   else if (d.sf) srcInput(t);
   else if (d.status) act({ type: 'track', slug: d.status, status: t.value });
   else if (d.interview) { clearTimeout(dateTimer); dateTimer = setTimeout(() => commitDate(t), 900); }
+  else if (d.followup !== undefined) commitFollowUp(t);
   else if (d.note) act({ type: 'shortlist', key: d.note, note: t.value });
   else if (t.id === 'co-sort') { coFilters.sort = t.value; render(); }
   else if (t.id === 'f-source') { filters.source = t.value; render(); }
   else if (t.id === 'f-cov') { filters.minCov = Number(t.value) || 0; render(); }
   else if (t.id === 'f-sort') { filters.sort = t.value; render(); }
+  else if (t.id === 'f-elig') { filters.elig = t.value; render(); }
 });
 document.addEventListener('search', (e) => {
   if (e.target.id === 'f-q' && filters.q !== e.target.value) { filters.q = e.target.value; render(); }
