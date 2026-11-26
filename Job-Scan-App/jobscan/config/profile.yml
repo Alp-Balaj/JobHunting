@@ -115,33 +115,46 @@ filters:
     - iot
 
   # Seniority and non-engineering. These are the ones that pollute a wide net.
+  # A bare entry matches whole words (plurals too): "intern" hits "Intern", not "International".
+  # A trailing * matches as a substring: German compounds ("leitung*" hits "Teamleitung").
   title_exclude:
+    # Seniority and level: target is mid/senior, around 3.5 years.
     - principal
-    - "staff engineer"
+    - staff                        # "Staff Software Engineer", "Staff Engineer"; "Senior" is not excluded
     - senior staff
-    - director
-    - "head of"
+    - lead                         # "Tech Lead", "Team Lead", "Lead Developer"
+    - leader                       # "Team Leader"
+    - head                         # "Head of Engineering"
     - "vp of"
     - vice president
-    - architect                    # usually 10+ yrs; drop this line if you disagree
+    - director
+    - architect*                   # usually 10+ yrs; drop this line if you disagree
     - manager
+    - junior
+    - associate                    # "Associate Software Engineer"
+    # Internships, training, non-engineering.
     - intern
     - internship
+    - trainer
+    - coach
+    - distributor
+    - advocate                     # "Developer Advocate"
+    - relations                    # "Developer Relations", "Public Relations"
     - unpaid
     - volunteer
     - recruiter
-    - sales
+    - sales*
     - account executive
     # German: internships, working-student slots (need German enrolment), apprenticeships, leadership
-    - projektentwickler            # real-estate "project developer", not software
-    - praktikum
-    - praktikant
-    - werkstudent
+    - projektentwickler*           # real-estate "project developer", not software
+    - praktikum*
+    - praktikant*
+    - werkstudent*
     - "working student"
-    - ausbildung
-    - leitung
-    - teamleiter
-    - abteilungsleiter
+    - ausbildung*
+    - leitung*
+    - teamleiter*
+    - abteilungsleiter*
 
   # Phrase appears anywhere (title, location, description) → drop.
   exclude:

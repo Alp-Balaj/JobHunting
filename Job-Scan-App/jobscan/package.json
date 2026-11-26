@@ -11,7 +11,7 @@
     "scan": "node scan.mjs",
     "detect": "node detect-ats.mjs",
     "recon": "node recon.mjs",
-    "test": "node smoke-test.mjs && node recon-test.mjs"
+    "test": "node smoke-test.mjs && node recon-test.mjs && node --test tests-filter.mjs"
   },
   "dependencies": {
     "js-yaml": "^4.1.0"

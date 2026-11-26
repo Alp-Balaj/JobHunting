@@ -37,7 +37,7 @@ import { loadProviders, resolveProvider } from './providers/_registry.mjs';
 import { makeHttpCtx, sleep } from './providers/_http.mjs';
 import { makeKeep, dedupKey, titleKey } from './lib/filter.mjs';
 import { RANK } from './lib/eligibility.mjs';
-import { makeFit, dropTags, verdictDropSet, stamp, TAG_RANK } from './lib/fit.mjs';
+import { makeFit, dropTags, verdictDropSet, stamp, TAG_RANK, scoreFit, stampScore } from './lib/fit.mjs';
 import { loadLedger, saveLedger, applyLedger, DEFAULT_RETAIN_DAYS } from './lib/ledger.mjs';
 import { loadManual, mergeManual, MANUAL_NAME } from './lib/manual.mjs';
 import { renderMarkdown, DROP_LABEL as dropLabel } from './lib/render.mjs';
@@ -277,6 +277,7 @@ if (manual.length) {
 
 // Hand-added rows are never dropped, but they get a tag like any other.
 if (classify) for (const job of seen.values()) if (!job.eligibility) stamp(job, classify(job, {}));
+for (const job of seen.values()) stampScore(job, scoreFit(job));
 
 // ── ledger: first seen, carried rows, --since ────────────────────────────────
 const now = Date.now();
@@ -291,7 +292,7 @@ const cutoff = SINCE_DAYS ? now - SINCE_DAYS * 86_400_000 : 0;
 const jobs = applied.jobs
   .filter((j) => !cutoff || freshness(j) >= cutoff)
   // What can be applied for today first (home, open), then the unclear, then the ones that need a move.
-  .sort((a, b) => (TAG_RANK[a.eligibility] ?? 2) - (TAG_RANK[b.eligibility] ?? 2) || (RANK[a.apply] ?? 2) - (RANK[b.apply] ?? 2) || freshness(b) - freshness(a) || a.company.localeCompare(b.company));
+  .sort((a, b) => (TAG_RANK[a.eligibility] ?? 2) - (TAG_RANK[b.eligibility] ?? 2) || (RANK[a.apply] ?? 2) - (RANK[b.apply] ?? 2) || (b.stackScore ?? 0) - (a.stackScore ?? 0) || freshness(b) - freshness(a) || a.company.localeCompare(b.company));
 const newToday = jobs.filter((j) => j.seenToday && j.firstSeen === now).length;
 const carried = jobs.filter((j) => !j.seenToday).length;
 
