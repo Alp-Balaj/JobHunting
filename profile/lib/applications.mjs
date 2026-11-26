@@ -13,6 +13,7 @@ export const STATUSES = ['drafted', 'sent', 'interview', 'offer', 'rejected', 'w
 export const STALE_DAYS = 21;       // a sent application with no change for this long is stale
 export const DRAFT_STALE_DAYS = 14; // a drafted one that was never sent
 export const FOLLOW_UP_DAYS = 7;    // default follow-up: this many days after sending
+export const FOLLOW_UP_NONE = 'none'; // followUp value: dismissed. Suppresses the sent + FOLLOW_UP_DAYS default.
 const LIVE_STATES = ['sent', 'drafted'];
 
 /** Set a status and stamp `updated`; `sent` also stamps `sent` the first time. Keeps every other field. */
@@ -27,15 +28,21 @@ const dayOf = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : (v ? St
 const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
 const addDays = (day, n) => new Date(Date.parse(day) + n * 86400000).toISOString().slice(0, 10);
 
+/** A real calendar day as YYYY-MM-DD (2026-02-30 and 2026-13-01 are not). */
+export function isDay(s) {
+  return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
+}
+
 /**
  * Follow-up and staleness of one application as of `today`. Dates are YYYY-MM-DD strings.
- * followUp: the explicit `followUp` if set, else sent + FOLLOW_UP_DAYS for a sent application.
+ * followUp: the explicit `followUp` if set; 'none' (dismissed) gives none; a missing one gives sent + FOLLOW_UP_DAYS for a sent application.
  * stale: drafted or sent, with no change for STALE_DAYS (DRAFT_STALE_DAYS for drafts). Never for interview/offer/rejected/withdrawn.
  */
 export function appHealth(a, today = todayStr()) {
   const status = a.status;
+  const dismissed = a.followUp === FOLLOW_UP_NONE;
   const explicit = dayOf(a.followUp);
-  const followUp = explicit ?? (status === 'sent' && dayOf(a.sent) ? addDays(dayOf(a.sent), FOLLOW_UP_DAYS) : null);
+  const followUp = dismissed ? null : (explicit ?? (status === 'sent' && dayOf(a.sent) ? addDays(dayOf(a.sent), FOLLOW_UP_DAYS) : null));
   const followUpDue = Boolean(followUp && status === 'sent' && followUp <= today);
   const ref = dayOf(a.updated) ?? dayOf(a.sent) ?? dayOf(a.created);
   const daysSince = ref ? daysBetween(ref, today) : null;
@@ -45,7 +52,27 @@ export function appHealth(a, today = todayStr()) {
   if (followUpDue) flags.push('follow up due');
   if (stale) flags.push(`stale: no change in ${daysSince} days`);
   if (cvOf(a) === null) flags.push('no CV');
-  return { followUp, followUpDue, stale, daysSince, flags };
+  return { followUp, dismissed, followUpDue, stale, daysSince, flags };
+}
+
+// Tracking parameters name the click that led to a posting, not the posting itself.
+const TRACKING_PARAM = /^(utm_[a-z0-9_]*|fbclid|gclid|mc_cid|mc_eid|igshid|ref|ref_src)$/i;
+/**
+ * The key two application/posting URLs are compared by. Scheme and host lowercased (URL does that), fragment,
+ * trailing slashes and tracking params dropped, query sorted. Comparison only: stored URLs are not rewritten.
+ * Never throws: a URL that does not parse is compared as its trimmed text.
+ */
+export function postingKey(url) {
+  const raw = String(url ?? '').trim();
+  try {
+    const u = new URL(raw);
+    for (const k of [...u.searchParams.keys()]) if (TRACKING_PARAM.test(k)) u.searchParams.delete(k);
+    u.searchParams.sort();
+    const qs = u.searchParams.toString();
+    return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, '')}${qs ? `?${qs}` : ''}`;
+  } catch {
+    return raw;
+  }
 }
 
 export function loadApplications() {
@@ -55,7 +82,7 @@ export function loadApplications() {
 }
 
 export function saveApplications(apps) {
-  const header = `# applications.yml — every application CV tailor.mjs produced, newest first.\n# status: ${STATUSES.join(' | ')}.  interview: YYYY-MM-DD once you have one; brian-brennt sprints toward the nearest.\n# committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.\n# cv: the file in cv/applications this one goes out with, when it is not its own <slug>.tex (two applications can share one); null once that file was deleted.\n# unlisted: skills the posting names that Alp lacks and a shared CV does not list, so nothing is claimed and nothing is owed.\n# updated: YYYY-MM-DD of the last status or interview change (staleness counts from it). followUp: YYYY-MM-DD to chase it (default: sent + 7 days).\n# note: free text, up to 300 characters, for yourself.\n# Edit by hand or with: node track.mjs <slug> --status sent --interview 2026-11-20\n`;
+  const header = `# applications.yml — every application CV tailor.mjs produced, newest first.\n# status: ${STATUSES.join(' | ')}.  interview: YYYY-MM-DD once you have one; brian-brennt sprints toward the nearest.\n# committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.\n# cv: the file in cv/applications this one goes out with, when it is not its own <slug>.tex (two applications can share one); null once that file was deleted.\n# unlisted: skills the posting names that Alp lacks and a shared CV does not list, so nothing is claimed and nothing is owed.\n# updated: YYYY-MM-DD of the last status or interview change (staleness counts from it). followUp: YYYY-MM-DD to chase it (default: sent + 7 days); none: dismissed, no follow-up.\n# note: free text, up to 300 characters, for yourself.\n# Edit by hand or with: node track.mjs <slug> --status sent --interview 2026-11-20\n`;
   writeFileSync(FILE, header + yaml.dump({ applications: apps }, { lineWidth: 120, noRefs: true }));
 }
 
@@ -141,7 +168,7 @@ export function freezePdf(pipeline, a) {
   const rel = `sent/${a.slug}-${todayStr()}.pdf`;
   mkdirSync(path.join(cv, 'sent'), { recursive: true });
   copyFileSync(src, path.join(cv, rel));
-  a.sent = todayStr(); a.pdf = rel;
+  a.sent = a.sent || todayStr(); a.pdf = rel; // the first send date stays; re-sending only refreezes the PDF
   return rel;
 }
 
