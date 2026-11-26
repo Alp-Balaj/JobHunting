@@ -190,7 +190,7 @@ private IPs. That is deliberate — it is a tool for public boards.
 ## Testing
 
 ```bash
-npm test          # smoke-test.mjs + recon-test.mjs
+npm test          # smoke-test.mjs + recon-test.mjs + tests-filter.mjs (run under `node --test`)
 ```
 
 46 checks covering provider loading, routing, fixture-based fetch and
