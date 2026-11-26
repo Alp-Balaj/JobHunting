@@ -30,10 +30,11 @@ const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && 
 
 function yieldCell(s) {
   const h = srcHealth(s); const st = s.stat;
-  if (h === 'off') return '<span class="faint">Off</span>';
-  if (h === 'bad') return `<span class="warn" title="${esc(st?.error || s.route?.error || '')}">${s.route?.error ? 'Cannot route' : 'Failed'}</span>`;
-  if (h === 'new') return '<span class="faint">Not scanned yet</span>';
-  return `<span><b class="num">${st.count}</b> <span class="faint">of ${st.raw}</span>${h === 'empty' ? ' <span class="faint">board empty</span>' : ''}</span>`;
+  const dot = (c) => `<i class="src-dot ${c}" aria-hidden="true"></i>`;
+  if (h === 'off') return `<span class="src-state faint">${dot('off')}Off</span>`;
+  if (h === 'bad') return `<span class="src-state warn" title="${esc(st?.error || s.route?.error || '')}">${dot('bad')}${s.route?.error ? 'Cannot route' : 'Failed'}</span>`;
+  if (h === 'new') return `<span class="src-state faint">${dot('new')}Not scanned yet</span>`;
+  return `<span class="src-state">${dot(h === 'ok' ? 'ok' : 'quiet')}<b class="num">${st.count}</b> <span class="faint">of ${st.raw}${h === 'empty' ? ' · board empty' : h === 'filtered' ? ' · all filtered' : ''}</span></span>`;
 }
 function dropLine(dropped, merged) {
   const parts = Object.entries(dropped || {}).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} ${DROPS[k] || k}`);
@@ -54,7 +55,7 @@ function viewSources(arg) {
     const rows = X.entries.filter((s) => s.section === sec && hit(s));
     if (!rows.length && (srcFilters.q || srcFilters.scope !== 'all')) return '';
     return `<div class="list src-list"><div class="list-head src-head"><span></span><span>${SECTION[sec][0]} <span class="faint">· ${SECTION[sec][1]}</span></span><span>Kept, last scan</span><span class="h-drops">Why the rest went</span><span class="h-posts">On the desk</span></div>
-      ${rows.map(rowSource).join('') || '<div class="empty" style="padding:18px 20px">None yet.</div>'}</div>`;
+      ${rows.map(rowSource).join('') || '<div class="empty src-empty">None yet.</div>'}</div>`;
   };
   return `
   <header class="head"><div><h1>Sources</h1><p class="lede">What the scan reads: ${plural(on, 'source')} on of ${X.entries.length}. Change one here and the next scan uses it; Test runs a single source now without touching the job list.</p></div>
@@ -65,13 +66,20 @@ function viewSources(arg) {
     <label class="search">${I('search')}<input type="search" id="src-q" placeholder="Search sources" value="${esc(srcFilters.q)}" aria-label="Search sources"><kbd>/</kbd></label>
     <div class="seg" role="group" aria-label="Show">${seg('all', 'All')}${seg('on', 'On')}${n('off') || srcFilters.scope === 'off' ? seg('off', 'Off') : ''}${n('bad') || srcFilters.scope === 'bad' ? seg('bad', 'Failing') : ''}${seg('quiet', 'Kept nothing')}</div>
   </div>
-  <div class="stack">${section('job_boards')}${section('tracked_companies')}</div>`;
+  <div class="stack">${section('job_boards')}${section('tracked_companies')}${srcNone(X, section)}</div>`;
+}
+
+// Nothing matches the search or filter, or there are no sources at all.
+function srcNone(X, section) {
+  if (section('job_boards') || section('tracked_companies')) return '';
+  const filtered = srcFilters.q || srcFilters.scope !== 'all';
+  return `<div class="empty src-none"><b>${filtered ? 'No source matches' : 'No sources yet'}</b><p>${filtered ? 'Try another search, or show all sources.' : 'Add a job board or a careers link and the next scan reads it.'}</p>${filtered ? '<button class="btn small" data-act="src-scope" data-scope="all">Show all</button>' : `<button class="btn primary small" data-act="src-add">${I('plus')}Add source</button>`}</div>`;
 }
 
 function rowSource(s) {
   const p = s.postings; const host = hostOf(s.entry?.careers_url);
   const ratio = s.stat?.raw ? Math.round((s.stat.count / s.stat.raw) * 100) : 0;
-  return `<div class="src-row${s.enabled ? '' : ' dim'}" data-src="${esc(s.name)}" tabindex="0">
+  return `<div class="src-row ${srcHealth(s)}${s.enabled ? '' : ' dim'}" data-src="${esc(s.name)}" tabindex="0">
     <label class="switch" title="${s.enabled ? 'On: every scan reads it' : 'Off: the scan skips it'}"><input type="checkbox" data-src-toggle="${esc(s.name)}"${s.enabled ? ' checked' : ''} aria-label="Scan ${esc(s.name)}"><span></span></label>
     <div class="src-who"><a class="co-name" href="${srcUrl(s.name)}">${esc(s.name)}</a><div class="sub clip">${s.route?.provider ? esc(s.route.provider) : s.route?.error ? '<span class="warn">no provider</span>' : ''}${host ? ` · ${esc(host)}` : ''}</div></div>
     <div class="src-yield">${yieldCell(s)}${s.stat?.raw ? `<span class="track"><i style="width:${Math.max(ratio, s.stat.count ? 3 : 0)}%"></i></span>` : ''}</div>
@@ -109,7 +117,7 @@ function viewSource(s) {
       ${s.excluded.length ? `<section class="card"><div class="card-head"><h2>Left out as not open from home</h2><span class="aside num">${s.excluded.length}</span></div><ul class="rows">${s.excluded.map((x) => `<li><span class="grow clip"><a href="${href(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title)}</a><span class="sub"> ${esc(x.company)}, ${esc(x.location || 'no location')}</span></span><span class="sub clip">${esc(x.applyWhy)}</span></li>`).join('')}</ul></section>` : ''}
       <div class="list">
         <div class="list-head"><span></span><span>On the desk from ${nm_}</span><span class="h-posted">Posted</span><span>Match</span><span class="h-gaps">To learn</span><span></span></div>
-        ${jobs.map((j) => rowJob(j)).join('') || '<div class="empty" style="padding:22px 20px">No postings from it on the desk.</div>'}
+        ${jobs.map((j) => rowJob(j)).join('') || '<div class="empty src-empty">No postings from it on the desk.</div>'}
       </div>
     </div>
     <aside class="card co-about"><div class="card-head"><h2>Settings</h2><span class="aside" id="sf-state">${srcDirty(k, s) ? '<span class="warn">Unsaved</span>' : ''}</span></div>${srcFields('sf', k, srcDraft(k, s))}
