@@ -429,16 +429,20 @@ skills:
     name: RAG
     category: ai
     aliases: [rag, "retrieval-augmented", "retrieval augmented", "vector database", "vector db", "embeddings", pinecone, weaviate, qdrant, pgvector, chromadb, "semantic search"]
-    state: learning
+    state: have
     evidence: [content/projects/ai-agent-studies.tex]
     tier: agentic
+    hearing: "skipped 2026-11-26"
+    since: 2026-11
   - id: langchain
     name: LangChain / LangGraph
     category: ai
     aliases: [langchain, langgraph, llamaindex, "llama index", crewai, "semantic kernel", autogen]
-    state: learning
+    state: have
     evidence: [content/projects/ai-agent-studies.tex]
     tier: agentic
+    hearing: "skipped 2026-11-26"
+    since: 2026-11
   - id: evals
     name: LLM evaluation
     category: ai
@@ -692,6 +696,7 @@ skills:
     state: have
     evidence: [content/projects/ai-agent-studies.tex]
     since: 2026-11
+    cv: wanted
   - id: github-actions
     name: "GitHub Actions"
     category: devops
