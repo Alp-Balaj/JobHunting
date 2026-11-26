@@ -134,22 +134,31 @@ function watchRun() {
   bar.hidden = false; bar.className = 'activity'; log.textContent = ''; log.hidden = true; logFrom = 0;
   $('#run-toggle').textContent = 'Show log'; $('#run-close').hidden = true; $('#run-state').textContent = 'Starting';
   busy = true; clearTimeout(hideTimer); clearInterval(logTimer); paintScan();
+  let ticking = false;
   const tick = async () => {
+    if (document.hidden || ticking) return;   // paused while the tab is hidden; visibilitychange catches up
+    ticking = true;
+    try { await poll(); } finally { ticking = false; }
+  };
+  const poll = async () => {
     let r; try { r = await api(`/api/log?from=${logFrom}`); } catch { return; }
-    if (!r.running) { clearInterval(logTimer); busy = false; paintScan(); return; }
+    if (!r.running) { clearInterval(logTimer); stopVis(); busy = false; paintScan(); return; }
     const run = r.running; const secs = Math.max(0, Math.round((Date.now() - (run.startedAt || t0)) / 1000));
     $('#run-label').textContent = run.label;
     $('#run-state').textContent = run.done ? (run.ok ? 'Done' : 'Failed. The log says where.') : `Running, ${secs < 90 ? `${secs} s` : `${Math.round(secs / 60)} min`}`;
     if (r.lines.length) { log.textContent += (logFrom ? '\n' : '') + r.lines.join('\n'); log.scrollTop = 1e9; logFrom = r.next; }
     if (run.done) {
-      clearInterval(logTimer); busy = false; bar.classList.add(run.ok ? 'done' : 'failed'); $('#run-close').hidden = false;
+      clearInterval(logTimer); stopVis(); busy = false; bar.classList.add(run.ok ? 'done' : 'failed'); $('#run-close').hidden = false;
       if (!run.ok) { log.hidden = false; $('#run-toggle').textContent = 'Hide log'; }
       else hideTimer = setTimeout(() => { if (log.hidden) bar.hidden = true; }, 6000);   // a success leaves on its own; a failure waits to be read
       await load(); if (H) loadHearings();   // a promotion or a new pack changes what the hearings mean
     }
   };
+  stopVis(); const onVis = () => { if (!document.hidden) tick(); };
+  document.addEventListener('visibilitychange', onVis); stopVis = () => { document.removeEventListener('visibilitychange', onVis); stopVis = () => {}; };
   tick(); logTimer = setInterval(tick, 900);
 }
+let stopVis = () => {};
 
 // ───────────────────────────── ui bits ─────────────────────────────
 function toast(msg, opt = {}) {
@@ -456,12 +465,19 @@ function jobRows(showApplied = !filters.hideApplied) {
   return rows;
 }
 
+const JOB_PAGE = 250; let jobShow = JOB_PAGE; let jobShowSig = '';
 function viewJobs() {
   const base = S.jobs.filter((j) => (filters.showHidden || !j.hidden) && (filters.showBlocked || j.elig?.level !== 'blocked'));
   const hiddenN = S.jobs.filter((j) => j.hidden).length;
   const blockedN = S.jobs.filter((j) => j.elig?.level === 'blocked' && (filters.showHidden || !j.hidden)).length;
   const sources = [...new Set(S.jobs.map((j) => j.via || j.source))].sort((a, b) => a.localeCompare(b));
   const rows = jobRows(); visible = rows.map((j) => j.key);
+  // Only the first page of rows is put in the DOM (thousands of rows make every render slow); `visible` still lists them all,
+  // so stepping through postings works, and the selected one is always rendered.
+  const fsig = JSON.stringify([filters.q, filters.scope, filters.source, filters.minCov, filters.showHidden, filters.showBlocked, filters.elig, filters.sort, filters.hideApplied]);
+  if (fsig !== jobShowSig) { jobShowSig = fsig; jobShow = JOB_PAGE; }
+  const selAt = sel ? visible.indexOf(sel) : -1; if (selAt >= jobShow) jobShow = selAt + 1;
+  const shown = Math.min(rows.length, jobShow);
   const appliedHidden = filters.hideApplied ? jobRows(true).filter(appliedDone).length : 0;   // the postings the toggle takes out of this list
   const appliedAny = base.some(appliedDone);
   // Everything left on the desk is blocked from Kosovo: say so, and offer the blocked ones.
@@ -484,7 +500,8 @@ function viewJobs() {
   </div>
   <div class="list">
     <div class="list-head"><span></span><span>Role</span><span class="h-posted">Posted</span><span>Match</span><span class="h-gaps">To learn</span><span></span></div>
-    ${rows.map((j) => rowJob(j)).join('') || (onlyBlocked ? `<div class="empty" style="padding:28px 20px">Everything on the desk is blocked from Kosovo: ${plural(blockedN, 'posting')} the scan cannot make workable here. <button class="btn small" data-act="toggle-blocked">Show blocked</button></div>` : appliedHidden ? `<div class="empty" style="padding:28px 20px">Nothing else matches. ${plural(appliedHidden, 'applied posting')} hidden. <button class="btn small" data-act="toggle-applied">Show applied</button></div>` : `<div class="empty" style="padding:28px 20px">${filters.scope === 'wanted' && !filters.q && !filters.source && !filters.minCov ? 'Nothing starred yet. Star a posting to keep it here. <button class="btn small" data-act="clear-filters">Show all</button>' : `Nothing matches. ${narrowed ? '<button class="btn small" data-act="clear-filters">Clear filters</button>' : ''}`}</div>`)}
+    ${rows.slice(0, shown).map((j) => rowJob(j)).join('') || (onlyBlocked ? `<div class="empty" style="padding:28px 20px">Everything on the desk is blocked from Kosovo: ${plural(blockedN, 'posting')} the scan cannot make workable here. <button class="btn small" data-act="toggle-blocked">Show blocked</button></div>` : appliedHidden ? `<div class="empty" style="padding:28px 20px">Nothing else matches. ${plural(appliedHidden, 'applied posting')} hidden. <button class="btn small" data-act="toggle-applied">Show applied</button></div>` : `<div class="empty" style="padding:28px 20px">${filters.scope === 'wanted' && !filters.q && !filters.source && !filters.minCov ? 'Nothing starred yet. Star a posting to keep it here. <button class="btn small" data-act="clear-filters">Show all</button>' : `Nothing matches. ${narrowed ? '<button class="btn small" data-act="clear-filters">Clear filters</button>' : ''}`}</div>`)}
+    ${rows.length > shown ? `<div class="empty" style="padding:16px 20px">Showing the first ${shown} of ${rows.length}. <button class="btn small" data-act="more-jobs">Show ${Math.min(JOB_PAGE, rows.length - shown)} more</button></div>` : ''}
   </div>
   <p class="small faint num" style="margin-top:10px">${rows.length} of ${base.length} shown</p>`;
 }
@@ -1526,6 +1543,7 @@ const ACTS = {
   'cv-delete': () => cvDelete(),
   scope: (d) => { filters.scope = d.scope; render(); },
   'toggle-hidden': () => { filters.showHidden = !filters.showHidden; render(); },
+  'more-jobs': () => { jobShow += JOB_PAGE; render(); },
   'clear-filters': () => { filters = { ...filters, q: '', source: '', minCov: 0, scope: 'all', elig: '' }; render(); },
   'toggle-blocked': () => { filters.showBlocked = !filters.showBlocked; render(); },
   'toggle-applied': () => { setHideApplied(!filters.hideApplied); render(); },

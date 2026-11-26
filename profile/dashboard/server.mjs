@@ -141,13 +141,39 @@ function attachMasterTo(entry) {
   else entry.cvUsed = 'master';
 }
 
+// Parsed JSON files, re-read only when their mtime or size changes (a scan or a fetch rewrites them; no restart needed).
+// Callers must treat the result as read-only.
+const jsonCache = new Map(); // file -> { sig, value }
+function readJsonCached(f, fallback) {
+  let st; try { st = statSync(f); } catch { jsonCache.delete(f); return fallback; }
+  const sig = `${st.mtimeMs}:${st.size}`; const hit = jsonCache.get(f);
+  if (hit && hit.sig === sig) return hit.value;
+  const value = readJson(f, fallback); jsonCache.set(f, { sig, value }); return value;
+}
+// The jd/ directory as a Map urlKey -> parsed file. The listing and each file's stat are checked every call (cheap);
+// only new or changed files are parsed, and deleted ones drop out.
+const jdCache = new Map(); // file -> { sig, key, d }
+function loadJds() {
+  const dir = path.join(P.jobscan, 'data', 'jd');
+  let names; try { names = readdirSync(dir); } catch { jdCache.clear(); return new Map(); }
+  const seen = new Set(); const out = new Map();
+  for (const n of names) {
+    if (!n.endsWith('.json')) continue;
+    const f = path.join(dir, n); seen.add(f);
+    let st; try { st = statSync(f); } catch { jdCache.delete(f); continue; }
+    const sig = `${st.mtimeMs}:${st.size}`; let e = jdCache.get(f);
+    if (!e || e.sig !== sig) { const d = readJson(f, null); e = { sig, key: d?.url ? urlKey(d.url) : null, d }; jdCache.set(f, e); }
+    if (e.key) out.set(e.key, e.d);
+  }
+  for (const f of jdCache.keys()) if (!seen.has(f)) jdCache.delete(f);
+  return out;
+}
+
 function state() {
-  const scan =readJson(path.join(P.jobscan, 'data', 'jobs.json'), { scannedAt: null, stats: [], jobs: [] });
-  const gaps = readJson(path.join(OUT_DIR, 'gaps.json'), { jobs: [], backlog: [], generatedAt: null });
+  const scan = readJsonCached(path.join(P.jobscan, 'data', 'jobs.json'), { scannedAt: null, stats: [], jobs: [] });
+  const gaps = readJsonCached(path.join(OUT_DIR, 'gaps.json'), { jobs: [], backlog: [], generatedAt: null });
   const gapByIdx = new Map(gaps.jobs.map((j) => [j.idx, j]));
-  const jdDir = path.join(P.jobscan, 'data', 'jd');
-  const jd = new Map();
-  if (existsSync(jdDir)) for (const f of readdirSync(jdDir)) if (f.endsWith('.json')) { const d = readJson(path.join(jdDir, f), null); if (d?.url) jd.set(urlKey(d.url), d); }
+  const jd = loadJds();
   const apps = loadApplications();
   const appByUrl = new Map(apps.map((a) => [postingKey(a.url), a]));
   const sl = shortlist();
