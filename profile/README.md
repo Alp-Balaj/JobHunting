@@ -15,16 +15,21 @@ jobscan ──► postings ──► gaps.mjs ──► backlog ──► brian-
 
 ## The flow
 
-Find posting → put everything it asks for on that application's CV → the skills
-Alp lacks become brian-brennt tiers → learn them before the interview.
+Find posting → start the application with the master CV (`cv/master/master-cv.pdf`,
+one PDF on the desk, the default for every application) → fit assessment, cover
+letter, likely questions → Alp submits and marks it sent, which freezes the CV
+used into `cv/sent/`.
 
-`tailor.mjs` does the first three in one step: the application CV lists every
-skill the posting names; each one that is not `have` flips to `learning`, gets a
-skeleton pack if the game does not teach it yet, and is recorded against the
-application in `applications.yml`. brian-brennt shows those as "Before the
-interview" and sprints toward the nearest interview date (`track.mjs`).
+Tailoring is optional, only when Alp asks for a CV written for one posting. Then
+`tailor.mjs <n> --slug x --fit` puts everything the posting asks for on that
+application's CV; each skill Alp lacks flips to `learning`, gets a skeleton pack
+if the game does not teach it yet, and is recorded against the application in
+`applications.yml`. brian-brennt shows those as "Before the interview" and
+sprints toward the nearest interview date (`track.mjs`). A tailored CV, when one
+exists for an application, is used instead of the master. Master mode
+(`tailor.mjs <n> --slug x --master`) lists and commits nothing new.
 
-The CV it writes is meant to go out as it is, and is different for every posting. A zero-token relevance step
+A tailored CV is meant to go out as it is, and is different for every posting. A zero-token relevance step
 (`lib/relevance.mjs`) weighs each skill the posting names (1, +2 when the title says it, up to +2 by how often the
 description does) and scores every bullet by the weights of the skill ids it is tagged with plus overlap with the
 words the description repeats. The best bullets per block are kept and printed best first (`\orderbullets`), projects
@@ -56,10 +61,11 @@ Two things stay strict:
 
 Putting a skill on a CV before having it is a commitment, not a claim; the
 pipeline exists to make that commitment visible and to get it paid before the
-interview.
+interview. Only a tailored CV commits skills; the master CV never does.
 
 Two applications can go out with one CV (`tailor.mjs <n> --slug b --cv a`, or
-"Use a CV I have" on the desk). The second one commits only to what that CV
+"Use a CV I have" on the desk). An application with no CV file (`cv: null`) goes
+out with the master CV. The second one commits only to what that CV
 lists (its `\wanted{}` line): a skill its posting names that the page does not
 carry is recorded as `unlisted`, claimed nowhere and owed to no one. Deleting a
 CV leaves the applications that used it on record with no CV (`cv: null`).
@@ -76,7 +82,7 @@ CV leaves the applications that used it on record with no CV (`cv: null`).
 | `companies.json` | what you wrote down about employers on the Companies tab: tracked, muted, website, careers page, notes. Keyed by the company's name without its legal form (`lib/common.mjs companyKey`); written the first time you save one |
 | `dashboard/` | the web view: `server.mjs` plus a static page, and `mcp.mjs`, the same desk as an MCP server for Claude Code. The repo root's `DEPLOY.md` covers the container, Railway, tunnels and connecting Claude Code. |
 | `lib/desk-files.mjs` | which files the desk and its MCP tools may read and write, and the checks every write passes |
-| `sync.mjs` | `status`/`pull`/`push` the runtime state (scan data, reports, applications, companies, skills.yml, application CVs, sent PDFs) between this PC and a desk in the cloud. A file travels when one side changed it since the last sync; one that changed on both waits for `--force`. An application CV deleted on one side is deleted on the other; nothing else is |
+| `sync.mjs` | `status`/`pull`/`push` the runtime state (scan data, reports, applications, companies, skills.yml, the master CV, application CVs, sent PDFs) between this PC and a desk in the cloud. A file travels when one side changed it since the last sync; one that changed on both waits for `--force`. An application CV deleted on one side is deleted on the other; nothing else is |
 | `out/` | generated: `gaps.json`, `gaps.md`, `backlog.md`, `today.json` (gitignored) |
 
 ## The web view
@@ -95,9 +101,11 @@ employer behind a posting or an application, plus the ones you add: its
 postings, its applications, your notes, its website and careers page; track
 the ones to watch, mute the ones whose postings you never want in Jobs),
 **Applications** (status, interview date, committed skills, PDF, which CV it
-goes out with; delete one; marking one sent freezes its PDF into `cv/sent/`),
-**CVs** (edit the .tex, save and build, read the PDF, duplicate one, delete
-one), **Profile** (`profile.yml` and the shared blocks in `cv/content/`: edit, save after a check of
+goes out with; "Apply with master CV" starts one with the master; delete one;
+marking one sent freezes its PDF into `cv/sent/`), **CVs** (the Master CV card:
+upload or replace `cv/master/master-cv.pdf`, read it, served at `/pdf/master.pdf`;
+edit a .tex, save and build, read the PDF, duplicate one, delete one; "Tailor a
+CV for this posting" is optional), **Profile** (`profile.yml` and the shared blocks in `cv/content/`: edit, save after a check of
 the YAML and the skill ids, see which CVs input each block, start a new block), **Learning**
 (commitments, packs waiting to be written, market backlog),
 **Skills** (the states behind every CV). "Scan now" runs the scanner, fetches
@@ -125,7 +133,8 @@ In Claude Code, from this folder: `/daily` does the above and shortlists;
 ```bash
 node gaps.mjs [--since N] [--job <n|text>] [--all] [--push]
 node render-skills.mjs [--dry]                      # skills.yml → cv/content/skills.tex
-node tailor.mjs <n|text> [--slug name] [--force] [--no-commit] [--fit]   # one posting → application CV + learning commitments; --fit builds and shrinks to one page
+node tailor.mjs <n|text> --slug name --master                    # the default: application goes out with cv/master/master-cv.pdf; no file, no commitments
+node tailor.mjs <n|text> [--slug name] [--force] [--no-commit] [--fit]   # optional: one posting → tailored application CV + learning commitments; --fit builds and shrinks to one page
 node tailor.mjs <n|text> --slug name --cv other                  # the same posting, sent with a CV that exists: no file written
 node cvdiff.mjs [<a> <b>] [--json] [--strict]              # what differs between application CVs; flags near-identical pairs
 node track.mjs [<slug> --status sent|interview|rejected... --interview YYYY-MM-DD]   # list / update applications; sent freezes the PDF into cv/sent/
@@ -142,17 +151,19 @@ Row numbers (`#`) are the same as in `jobscan/data/jobs.md`.
 
 ## One application, start to finish
 
-1. `node tailor.mjs 12 --slug acme` — the posting names Kubernetes, which is `not-yet`.
-   The CV lists it anyway; the skill flips to `learning`; a skeleton
+1. `node tailor.mjs 12 --slug acme --master` — the application goes out with the master CV;
+   nothing new is listed and no skill is committed. Only if Alp asks for a CV written
+   for this posting: `node tailor.mjs 12 --slug acme --fit`. The posting names Kubernetes,
+   which is `not-yet`; the CV lists it anyway; the skill flips to `learning`; a skeleton
    `brian-brennt/content/packs/kubernetes.json` appears with a brief (which postings
    wanted it, in what words); the application is in `applications.yml`.
 2. Write the pack (`/learn kubernetes`), then `node learn.mjs kubernetes --register`.
    The topic is in the game's Library under "For your applications", and on Today under "Before the interview · Acme".
-3. Read the headline and Summary against the posting once; reword them if you like. With `--fit`
+3. With a tailored CV, read the headline and Summary against the posting once; reword them if you like. With `--fit`
    the PDF is already built and one page; otherwise `./build.sh acme` in `cv/` builds it and reports
    lines over a page (cut a bullet from a `\keepbullets` list, then a project slot, then a block) and
    exits 1 while a placeholder (`TODO`, `YOURHANDLE`, `YOURREPO`, `YOURAPP`) is in the PDF. Send it. `node track.mjs acme --status sent`
-   freezes the PDF as `cv/sent/acme-<date>.pdf`; commit that file.
+   freezes the CV used (the master, or the tailored PDF if one exists) as `cv/sent/acme-<date>.pdf`; commit that file.
 
 4. They call: `node track.mjs acme --interview 2026-11-20`. brian-brennt now
    counts down to that date and caps review intervals to fit.

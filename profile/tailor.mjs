@@ -14,6 +14,8 @@
  *                 in the roomy layout, starting from every bullet; --fit then holds it to two pages
  *   node tailor.mjs 31 --slug acme-backend --cv acme   # this posting goes out with a CV that exists:
  *                                         no file is written, and the commitment is what that CV lists
+ *   node tailor.mjs 31 --slug acme-backend --master    # this posting goes out with the master CV (cv/master):
+ *                                         no file is written, cv: null, nothing is committed (all of it is unlisted)
  *
  * The flow Alp asked for: find posting → put everything on the CV → the skills he lacks become
  * brian-brennt tiers → learn them before the interview. So this script:
@@ -39,13 +41,13 @@ import { skillWeights, postingVocabulary, scoreBullet, rankBullets, refineBrief 
 import { safeText, roleTitle, postingLabel, yearsOfExperience, writeSummary, isCurrent, nearDuplicate, FIT_LEVELS, FIT_LEVELS_TWO_PAGES } from './lib/tailoring.mjs';
 import { editSkill } from './lib/skills-edit.mjs';
 import { hasPack, writeSkeleton, tierIdFor } from './lib/packs.mjs';
-import { upsertApplication, loadApplications, pushTargets, wantedIds as cvWantedIds } from './lib/applications.mjs';
+import { upsertApplication, loadApplications, pushTargets, wantedIds as cvWantedIds, MASTER_REL } from './lib/applications.mjs';
 
 const args = process.argv.slice(2);
 const sel = args.find((a) => !a.startsWith('--'));
 const flag = (n) => args.includes(n);
 const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
-if (!sel) { console.error('usage: node tailor.mjs <#|substring> [--slug name] [--force] [--no-commit] [--fit] [--pages 2] [--cv existing-name]'); process.exit(2); }
+if (!sel) { console.error('usage: node tailor.mjs <#|substring> [--slug name] [--force] [--no-commit] [--fit] [--pages 2] [--cv existing-name | --master]'); process.exit(2); }
 const pagesTarget = opt('--pages') === undefined ? 1 : Number(opt('--pages'));
 if (![1, 2].includes(pagesTarget)) { console.error('--pages takes 1 or 2'); process.exit(2); }
 const LEVELS = pagesTarget === 2 ? FIT_LEVELS_TWO_PAGES : FIT_LEVELS;
@@ -92,6 +94,9 @@ const dst = path.join(cvRoot, 'applications', `${slug}.tex`);
 // written to cv/. Of the skills the posting names that Alp lacks, the ones that CV lists are the
 // commitment; the rest are recorded as `unlisted`: nothing on the page claims them.
 const useCv = opt('--cv') ? slugify(opt('--cv')) : null;
+// --master: the posting goes out with the master CV (cv/master). Nothing is written and nothing is listed on it, so
+// every gap the posting names is `unlisted` and no skill is committed.
+const master = flag('--master');
 const taken = loadApplications().find((a) => a.slug === slug);
 const before = prior ?? (taken?.url === job.url ? taken : null);
 let listed = null;
@@ -100,6 +105,9 @@ if (useCv) {
   if (!existsSync(src)) { console.error(`no CV at ${src}`); process.exit(1); }
   if (taken && taken.url !== job.url) { console.error(`an application named ${slug} exists (${taken.company}: ${taken.title}). Pass --slug for another name.`); process.exit(1); }
   listed = new Set(cvWantedIds(readFileSync(src, 'utf8')));
+} else if (master) {
+  if (taken && taken.url !== job.url) { console.error(`an application named ${slug} exists (${taken.company}: ${taken.title}). Pass --slug for another name.`); process.exit(1); }
+  listed = new Set();
 } else if (existsSync(dst) && !flag('--force')) { console.error(`${dst} exists. Pass --force to overwrite, or --slug for another name.`); process.exit(1); }
 
 // ── what goes on this CV ────────────────────────────────────────────────────
@@ -269,7 +277,8 @@ ${two ? `${skillsSection}\n\n\\newpage   % page 2 is the projects\n${projectsSec
 
 let level = 0;
 let pages = null;
-if (useCv) console.log(`using  ${path.join(cvRoot, 'applications', `${useCv}.tex`)} for ${slug}; no file written`);
+if (master) console.log(`using  the master CV (cv/${MASTER_REL}) for ${slug}; no file written`);
+else if (useCv) console.log(`using  ${path.join(cvRoot, 'applications', `${useCv}.tex`)} for ${slug}; no file written`);
 else {
   writeFileSync(dst, render(level));
   console.log(`wrote  ${dst}`);
@@ -299,9 +308,9 @@ console.log(`  headline   ${role}${stackForHeadline.length ? ` · ${stackForHead
 console.log(`  have       ${list('have')}`);
 console.log(`  learning   ${list('learning')}`);
 console.log(`  not yet    ${list('not-yet')}`);
-if (!useCv && rowOnly.length) console.log(`  skills row only, no bullet on the page shows it: ${rowOnly.map((r) => r.text).join('; ')}`);
-if (!useCv) console.log(`\n${refineBrief({ slug, company: safeText(job.company), headline: role + (stackForHeadline.length ? ` · ${stackForHeadline.join(', ')}` : ''), summary: safeText(summary.replace(/\\([#&%$_])/g, '$1')), weights, nameOf, picked: lastPicked, committed: committedNames, full: flag('--brief') })}`);
-if (useCv) console.log(`  on that CV ${committed.map((s) => s.name).join(', ') || '—'} (of what you lack)${unlisted.length ? `; not on it: ${unlisted.map((s) => s.name).join(', ')}` : ''}`);
+if (!useCv && !master && rowOnly.length) console.log(`  skills row only, no bullet on the page shows it: ${rowOnly.map((r) => r.text).join('; ')}`);
+if (!useCv && !master) console.log(`\n${refineBrief({ slug, company: safeText(job.company), headline: role + (stackForHeadline.length ? ` · ${stackForHeadline.join(', ')}` : ''), summary: safeText(summary.replace(/\\([#&%$_])/g, '$1')), weights, nameOf, picked: lastPicked, committed: committedNames, full: flag('--brief') })}`);
+if (useCv || master) console.log(`  on ${useCv ? 'that CV' : 'the master CV'} ${committed.map((s) => s.name).join(', ') || '—'} (of what you lack)${unlisted.length ? `; not on it: ${unlisted.map((s) => s.name).join(', ')}` : ''}`);
 
 // ── the commitment: gaps become learning tiers ──────────────────────────────
 if (!flag('--no-commit')) {
@@ -321,7 +330,7 @@ if (!flag('--no-commit')) {
     created: before?.created ?? todayStr(), status: before?.status ?? 'drafted', interview: before?.interview ?? null, coverage: job.coverage,
     ...(before?.sent ? { sent: before.sent, pdf: before.pdf } : {}),
     ...(before?.note ? { note: before.note } : {}),
-    ...(useCv && useCv !== slug ? { cv: useCv } : {}),
+    ...(master ? { cv: null } : useCv && useCv !== slug ? { cv: useCv } : {}),
     have: job.skills.have.filter((s) => !s.unproven).map((s) => s.id),
     committed: committed.map((s) => s.id),
     ...(unlisted.length ? { unlisted: unlisted.map((s) => s.id) } : {}),
@@ -336,7 +345,8 @@ if (!flag('--no-commit')) {
   if (unproven.length) console.log(`on the CV but not evidenced: ${unproven.map((s) => s.name).join(', ')} — add evidence in skills.yml (no lesson created)`);
   console.log(`recorded in applications.yml; pushed ${path.relative(process.cwd(), dstTargets)}`);
 }
-if (useCv) console.log(`\nnext: read cv/out/${useCv}.pdf against this posting before it goes out (in cv/: ./build.sh ${useCv})`);
+if (master) console.log(`\nnext: nothing to build; the master CV goes out with ${slug} (a tailored one: node tailor.mjs ${job.idx} --slug ${slug} --fit)`);
+else if (useCv) console.log(`\nnext: read cv/out/${useCv}.pdf against this posting before it goes out (in cv/: ./build.sh ${useCv})`);
 else if (pages !== null && pages <= pagesTarget) console.log(`\nnext: read cv/out/${slug}.pdf against the posting once, then send it`);
 else console.log(`\nnext: read the headline and Summary, then in cv/: ./build.sh ${slug}`);
 if (!job.hasJd) console.log(`note: no full description for this posting — in jobscan run: node fetch-jd.mjs --ids ${job.idx}, then gaps.mjs, then re-run tailor with --force`);

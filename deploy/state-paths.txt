@@ -22,3 +22,4 @@ cv/applications/
 cv/content/   seed-new
 cv/out/
 cv/sent/
+cv/master/   seed-new
