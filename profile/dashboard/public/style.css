@@ -109,6 +109,16 @@ kbd { display: inline-block; min-width: 1.5em; padding: 0 5px; text-align: cente
 .nav a:hover { text-decoration: none; background: var(--fill); }
 .nav a.active { background: var(--tint-soft); font-weight: 650; }
 .nav a.active .ic { color: var(--tint-text); }
+.more { position: relative; }
+.more-btn { display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 10px; border: 0; border-radius: var(--r-ctl); background: none; color: var(--ink); font: inherit; font-weight: 500; cursor: pointer; }
+.more-btn .ic { width: 18px; height: 18px; color: var(--ink-2); }
+.more-btn:hover, .more.open .more-btn { background: var(--fill); }
+.more-btn.active { background: var(--tint-soft); font-weight: 650; }
+.more-btn.active .ic { color: var(--tint-text); }
+.more-here { margin-left: auto; color: var(--tint-text); font-size: 0.8125rem; }
+.more-dot { width: 7px; height: 7px; margin-left: auto; border-radius: 50%; background: var(--tint); }
+.more-here + .more-dot, .more-dot + .more-here { margin-left: 6px; }
+.more-menu { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); display: flex; flex-direction: column; gap: 2px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: 0 8px 24px rgb(0 0 0 / 0.14); }
 .nav-count { margin-left: auto; color: var(--ink-3); font-size: 0.8125rem; font-weight: 500; }
 .side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 14px; }
 .scan-card { display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--surface); border-radius: var(--r-card); }
@@ -611,6 +621,21 @@ select.st-rejected, select.st-withdrawn { color: var(--ink-3); }
   .nav a.active { background: none; color: var(--tint-text); }
   .nav a:hover { background: none; }
   .nav-count { display: none; }
+  .more { flex: 1; min-width: 0; }
+  .more-btn { flex-direction: column; justify-content: center; gap: 2px; height: 46px; padding: 0; font-size: 0.625rem; font-weight: 550; letter-spacing: -0.01em; color: var(--ink-3); }
+  .more-btn .ic { width: 21px; height: 21px; color: inherit; }
+  .more-btn:hover { background: none; }
+  .more-btn.active { background: none; color: var(--tint-text); }
+  .more-btn span[data-short] { font-size: 0; }
+  .more-btn span[data-short]::after { content: attr(data-short); font-size: 0.625rem; }
+  .more-here { display: none; }
+  .more-dot { position: absolute; top: 6px; right: calc(50% - 16px); margin: 0; }
+  .more-menu { left: auto; right: 0; top: auto; bottom: calc(100% + 8px); width: 200px; }
+  .more-menu a { flex-direction: row; height: 40px; padding: 0 10px; gap: 10px; font-size: 0.9375rem; color: var(--ink); }
+  .more-menu a span[data-short] { font-size: inherit; }
+  .more-menu a span[data-short]::after { content: none; }
+  .more-menu a.active { background: var(--tint-soft); color: var(--tint-text); }
+  .more-menu .nav-count { display: inline; }
   .mbar { position: sticky; top: 0; z-index: 11; display: flex; align-items: center; justify-content: space-between; padding: 8px 14px; background: var(--bar); -webkit-backdrop-filter: saturate(1.6) blur(18px); backdrop-filter: saturate(1.6) blur(18px); border-bottom: 1px solid var(--line); }
   .mbar .brand { padding: 0; }
   .view { padding: 20px 14px 28px; }

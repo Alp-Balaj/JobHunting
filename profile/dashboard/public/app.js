@@ -53,7 +53,17 @@ const ICONS = {
 };
 const I = (name, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 const CHEV = '<svg class="chev" viewBox="0 0 13 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0.5 0 12.5 50 0.5 100" vector-effect="non-scaling-stroke"/></svg>';
-const TABS = [['overview', 'Overview', 'grid', 'Home'], ['jobs', 'Jobs', 'briefcase'], ['companies', 'Companies', 'building', 'Firms'], ['sources', 'Sources', 'rss', 'Feeds'], ['applications', 'Applications', 'send', 'Applied'], ['cvs', 'CVs', 'file'], ['profile', 'Profile', 'user'], ['learning', 'Learning', 'cap', 'Learn'], ['skills', 'Skills', 'layers']];
+// Tracker first: the primary tabs are the job hunt itself; CVs, Profile, Learning and Skills sit behind "More". Every id stays routable.
+const TABS = [['overview', 'Overview', 'grid', 'Home'], ['jobs', 'Jobs', 'briefcase'], ['applications', 'Applications', 'send', 'Applied'], ['companies', 'Companies', 'building', 'Firms'], ['sources', 'Sources', 'rss', 'Feeds'], ['cvs', 'CVs', 'file'], ['profile', 'Profile', 'user'], ['learning', 'Learning', 'cap', 'Learn'], ['skills', 'Skills', 'layers']];
+const MORE_TABS = ['cvs', 'profile', 'learning', 'skills'];
+let moreOpen = false;
+
+// The last visit is read once per page load, so the diff stays put while the page is open; it is written when the page is left.
+const VISIT_KEY = 'desk-last-visit';
+const LAST_VISIT = (() => { try { const v = localStorage.getItem(VISIT_KEY); return v && !Number.isNaN(Date.parse(v)) ? new Date(v) : null; } catch { return null; } })();
+const stampVisit = () => { try { localStorage.setItem(VISIT_KEY, new Date().toISOString()); } catch { /* private window */ } };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') stampVisit(); });
+addEventListener('pagehide', stampVisit);
 
 let S = null;                 // server state
 let sel = null;               // the posting open in the inspector (job key)
@@ -311,6 +321,7 @@ function render() {
   const [tab, arg] = route();
   const name = TABS.some(([id]) => id === tab) ? tab : 'overview';
   const view = $('#view');
+  if (name !== lastTab) moreOpen = false;
   paintNav(name); paintScan(); paintAbout();
   const fn = { overview: viewOverview, jobs: viewJobs, companies: viewCompanies, sources: viewSources, applications: viewApplications, cvs: viewCvs, profile: viewProfile, learning: viewLearning, skills: viewSkills }[name];
   keepFocus(view, () => { view.innerHTML = fn(arg); if (name === 'cvs') fillCv(); if (name === 'profile') fillPf(); });
@@ -327,7 +338,10 @@ function paintNav(tab) {
     learning: [lessonsToWrite().length, 'lessons still to write'],
     sources: [S.sources.entries.filter((x) => srcHealth(x) === 'bad').length, 'sources failing'],
   };
-  const html = TABS.map(([id, label, icon, short]) => `<a href="#${id}"${id === tab ? ' class="active" aria-current="page"' : ''}>${I(icon)}<span${short ? ` data-short="${short}"` : ''}>${label}</span>${counts[id]?.[0] ? `<span class="nav-count num" title="${counts[id][0]} ${counts[id][1]}">${counts[id][0]}</span>` : ''}</a>`).join('');
+  const link = ([id, label, icon, short]) => `<a href="#${id}"${id === tab ? ' class="active" aria-current="page"' : ''}>${I(icon)}<span${short ? ` data-short="${short}"` : ''}>${label}</span>${counts[id]?.[0] ? `<span class="nav-count num" title="${counts[id][0]} ${counts[id][1]}">${counts[id][0]}</span>` : ''}</a>`;
+  const primary = TABS.filter(([id]) => !MORE_TABS.includes(id)); const more = TABS.filter(([id]) => MORE_TABS.includes(id));
+  const inMore = MORE_TABS.includes(tab); const moreDot = more.some(([id]) => counts[id]?.[0]);
+  const html = primary.map(link).join('') + `<div class="more${moreOpen ? ' open' : ''}"><button type="button" class="more-btn${inMore ? ' active' : ''}" data-act="more" aria-haspopup="true" aria-expanded="${moreOpen}">${I('layers')}<span data-short="More">More</span>${moreDot ? '<i class="more-dot" title="Something waits under More"></i>' : ''}${inMore ? `<span class="more-here">${esc(TABS.find(([id]) => id === tab)[1])}</span>` : ''}</button>${moreOpen ? `<div class="more-menu" role="menu" aria-label="More sections">${more.map(link).join('')}</div>` : ''}</div>`;
   if (html !== paintNav.last) { paintNav.last = html; $('#tabs').innerHTML = html; }
 }
 function paintScan() {
@@ -346,34 +360,29 @@ function paintAbout() {
 // ───────────────────────────── overview ─────────────────────────────
 // What is waiting on Alp, most pressing first. One row per kind of thing, each with the place to deal with it.
 function nextUp() {
-  const out = []; const jobs = S.jobs.filter((j) => !j.hidden); const apps = S.applications;
-  const due = apps.filter((x) => isOpen(x) && x.health?.followUpDue);
+  const out = []; const jobs = S.jobs.filter((j) => !j.hidden); const apps = S.applications; const open = apps.filter(isOpen);
+  // Tracker actions only: what is due, what is coming, what is new, what is waiting on someone else.
+  const due = open.filter((x) => x.health?.followUpDue);
   if (due.length) out.push({ icon: 'send', tone: 'learn', title: plural(due.length, 'follow-up due', 'follow-ups due'), sub: due.map((a) => `${a.company}${isDay(a.followUp) ? `, ${shortDate(a.followUp)}` : ''}`).join(', '), go: '#applications', cta: 'Open' });
-  const stale = apps.filter((x) => isOpen(x) && x.health?.stale);
+  const week = open.filter((x) => isDay(x.interview) && daysTo(x.interview) >= 0 && daysTo(x.interview) <= 7).sort((x, y) => (x.interview < y.interview ? -1 : 1));
+  if (week.length) out.push({ icon: 'calendar', tone: 'have', title: week.length === 1 ? `Interview with ${week[0].company} ${until(week[0].interview)}` : `${week.length} interviews this week`, sub: week.length === 1 ? shortDate(week[0].interview) : week.map((a) => `${a.company}, ${shortDate(a.interview)}`).join(' · '), go: '#applications', cta: 'Open' });
+  // New since the last visit; on a first run there is no last visit, so the last scan's new postings stand in.
+  const lastDay = LAST_VISIT ? new Date(LAST_VISIT.getTime() - LAST_VISIT.getTimezoneOffset() * 6e4).toISOString().slice(0, 10) : '';
+  const sinceVisit = (j) => { if (!LAST_VISIT) return !!j.isNew; const f = String(j.firstSeen || ''); if (!f) return !!j.isNew; if (f.length > 10) return new Date(f) > LAST_VISIT; return f.slice(0, 10) > lastDay || (f.slice(0, 10) === lastDay && !!j.isNew); };
+  const workNew = jobs.filter((j) => sinceVisit(j) && !j.application && workable(j));
+  if (workNew.length) out.push({ icon: 'inbox', tone: 'have', title: `${plural(workNew.length, 'new eligible job', 'new eligible jobs')} ${LAST_VISIT ? 'since your last visit' : 'in the last scan'}`, sub: workNew.slice(0, 4).map((j) => j.company).join(', ') + (workNew.length > 4 ? ` and ${workNew.length - 4} more` : ''), go: '#jobs', scope: 'new', elig: 'workable', cta: 'Review' });
+  const waiting = open.filter((x) => ['sent', 'applied'].includes(x.status) && !x.health?.followUpDue);
+  if (waiting.length) out.push({ icon: 'send', tone: 'tint', title: plural(waiting.length, 'application awaiting a reply', 'applications awaiting a reply'), sub: waiting.map((a) => a.company).join(', '), go: '#applications', cta: 'Open' });
+  const stale = open.filter((x) => x.health?.stale);
   if (stale.length) out.push({ icon: 'alert', tone: 'learn', title: plural(stale.length, 'stale application', 'stale applications'), sub: stale.map((a) => a.company).join(', '), go: '#applications', cta: 'Open' });
-  const workNew = jobs.filter((j) => j.isNew && !j.application && workable(j));
-  if (workNew.length) out.push({ icon: 'inbox', tone: 'have', title: plural(workNew.length, 'workable new posting', 'workable new postings'), sub: 'Eligible or likely from Kosovo, first seen in the last scan', go: '#jobs', scope: 'new', elig: 'workable', cta: 'Review' });
-  for (const a of apps.filter((x) => x.status === 'interview' && x.interview && daysTo(x.interview) >= 0).sort((x, y) => (x.interview < y.interview ? -1 : 1)).slice(0, 2)) {
-    const open = a.committedSkills.filter((s) => !s.hasPack).length;
-    out.push({ icon: 'calendar', tone: 'have', title: `Interview with ${a.company} ${until(a.interview)}`, sub: open ? `${plural(open, 'committed skill')} still without a lesson` : shortDate(a.interview), go: '#learning', cta: 'Prepare' });
-  }
   if (!S.scan.scannedAt) out.push({ icon: 'refresh', tone: 'tint', title: 'No scan yet', sub: 'Scan the boards to fill the desk', act: 'scan', cta: 'Scan now' });
   else if (Date.now() - new Date(S.scan.scannedAt).getTime() > 20 * 3.6e6) out.push({ icon: 'refresh', title: `The last scan was ${ago(S.scan.scannedAt)}`, sub: 'Boards change daily', act: 'scan', cta: 'Scan now' });
   const watched = jobs.filter((j) => j.isNew && !j.application && SCOPES.tracked(j)); const at = [...new Set(watched.map((j) => j.companyKey))];
   if (watched.length) out.push({ icon: 'building', tone: 'tint', title: `${plural(watched.length, 'new posting')} at ${at.length === 1 ? watched[0].company : 'companies you track'}`, sub: at.length === 1 ? watched.map((j) => j.title).join(', ') : [...new Set(watched.map((j) => j.company))].join(', '), go: at.length === 1 ? `#companies/${at[0]}` : '#jobs', scope: at.length === 1 ? '' : 'tracked', cta: 'Open' });
-  const fresh = jobs.filter((j) => j.isNew && !j.application);
-  if (fresh.length) out.push({ icon: 'inbox', tone: 'tint', title: `${plural(fresh.length, 'new posting')} to look through`, sub: 'First seen in the last scan', go: '#jobs', scope: 'new', cta: 'Review' });
   const wanted = jobs.filter((j) => j.wanted && !j.application);
   if (wanted.length) out.push({ icon: 'star', tone: 'learn', title: wanted.length === 1 ? `Apply to ${wanted[0].company}` : `${wanted.length} wanted postings without an application`, sub: wanted.map((j) => j.company).join(', '), go: '#jobs', scope: 'wanted', cta: 'Open' });
-  const drafts = apps.filter((a) => a.status === 'drafted');
-  if (drafts.length) out.push({ icon: 'pencil', title: drafts.length === 1 ? `Finish and send the ${drafts[0].company} CV` : `${drafts.length} drafted CVs not sent yet`, sub: drafts.map((a) => a.company).join(', '), go: drafts.length === 1 ? `#cvs/${drafts[0].slug}` : '#applications', cta: 'Open' });
-  if (S.pendingPacks.length) out.push({ icon: 'book', tone: 'learn', title: `${plural(S.pendingPacks.length, 'lesson pack')} to write`, sub: S.pendingPacks.map(skillName).join(', '), go: '#learning', cta: 'Open' });
-  const bare = lessonsToWrite().filter((id) => !S.pendingPacks.includes(id));
-  if (bare.length) out.push({ icon: 'cap', tone: 'learn', title: `${plural(bare.length, 'committed skill')} without a lesson`, sub: bare.map(skillName).join(', '), go: '#learning', cta: 'Open' });
   const failed = S.scan.stats.filter((s) => s.status !== 'ok');
   if (failed.length) out.push({ icon: 'alert', tone: 'gap', title: `${plural(failed.length, 'source')} failed in the last scan`, sub: failed.map((s) => s.name).join(', ') });
-  const unproven = S.skills.filter((s) => s.state === 'have' && !s.proven);
-  if (unproven.length) out.push({ icon: 'layers', title: `${plural(unproven.length, 'skill')} you have ${unproven.length === 1 ? 'lacks' : 'lack'} evidence`, sub: 'Kept off the shared CV until evidenced', go: '#skills', cta: 'Open' });
   return out;
 }
 
@@ -404,12 +413,12 @@ function viewOverview() {
     <section class="card">
       <div class="card-head"><h2>Next up</h2>${todo.length ? `<span class="aside num">${todo.length}</span>` : ''}</div>
       ${todo.length ? `<ul class="rows">${todo.map((t) => `<li class="todo"><span class="todo-ic ${t.tone || ''}">${I(t.icon)}</span><div class="grow"><div class="todo-title">${esc(t.title)}</div>${t.sub ? `<div class="sub" title="${esc(t.sub)}">${esc(t.sub)}</div>` : ''}</div>${t.cta ? `<button class="btn small" data-act="${t.act || 'go'}"${t.go ? ` data-go="${esc(t.go)}"` : ''}${t.scope ? ` data-scope="${t.scope}"` : ''}${t.elig ? ` data-elig="${t.elig}"` : ''}>${t.cta}</button>` : ''}</li>`).join('')}</ul>`
-      : `<div class="clear">${I('check')}Nothing is waiting on you.</div>`}
+      : `<div class="clear">${I('check')}All caught up. No follow-ups, interviews or new postings are waiting.</div>`}
     </section>
     <section class="card">
       <div class="card-head"><h2>Before the interview</h2><span class="aside">${plural(committed.length, 'skill')} committed on CVs</span></div>
       ${committed.length ? `<ul class="rows">${committed.map((s) => `<li><span class="chip ${esc(s.state)}">${esc(nm(s.name))}</span><span class="grow clip small muted">${esc(s.app.company)}${s.app.interview ? `, interview ${until(s.app.interview)}` : ''}</span>${lesson(s.id, s.hasPack, true)}</li>`).join('')}</ul>`
-      : '<div class="empty">Nothing committed yet. Generate a CV for a posting you want; whatever it asks for that you lack lands here.</div>'}
+      : '<div class="empty">Nothing committed yet. Skills you lack that a tailored CV lists land here.</div>'}
     </section>
   </div>
   <div class="cols">
@@ -1288,6 +1297,7 @@ function viewSkills() {
 // ───────────────────────────── events ─────────────────────────────
 const ACTS = {
   scan: () => act({ type: 'scan', since: 3 }),
+  more: () => { moreOpen = !moreOpen; render(); },
   go: (d) => { if (d.scope) filters = { ...filters, q: '', source: '', minCov: 0, scope: d.scope, elig: d.elig || '' }; if (location.hash === d.go) render(); else location.hash = d.go; },
   want: (d) => toggleWant(d.key),
   hide: (d) => setHidden(d.key, d.val === '1'),
@@ -1335,6 +1345,7 @@ const ACTS = {
   'run-close': () => { $('#runbar').hidden = true; },
 };
 document.addEventListener('click', (e) => {
+  if (moreOpen && !e.target.closest('.more')) { moreOpen = false; paintNav(route()[0]); }
   const t = e.target.closest('[data-act]');
   if (t) { if (!t.disabled) ACTS[t.dataset.act]?.(t.dataset); return; }
   if (e.target === $('#modal')) { if (modalFree && downOnBackdrop) closeModal(); return; }   // a text selection dragged out of the sheet is not a dismissal
