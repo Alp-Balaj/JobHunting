@@ -28,7 +28,9 @@
 // employer's name carries a Kosovo town or the country ("…-prishtine",
 // "raiffeisen-tech-kosovo"), that is the location; likewise "Albania" for an
 // Albanian one. Otherwise, or when both are named, it is "Kosovo or Albania",
-// which is all the board itself tells us.
+// which is all the board itself tells us. That string is a default, not a statement:
+// lib/eligibility.mjs (BOARD_DEFAULT_LOCATION) reads it as "no place stated", so such a
+// row is 'unclear' until its body says remote or on-site.
 
 const SITEMAP_URL = 'https://www.talenta.jobs/sitemap.xml';
 const TRUSTED_HOST = 'www.talenta.jobs';

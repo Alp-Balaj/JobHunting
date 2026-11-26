@@ -10,7 +10,8 @@
  *
  * One verdict per posting:
  *
- *   home        located in the home country, or a remote role whose stated places include it
+ *   home-remote in the home country and remote, or a remote role whose stated places include it
+ *   home-onsite in the home country but not remote: shown, tagged on-site, not eligible
  *   open        remote, and open to the world or to a region the home country is part of
  *   unclear     remote, and nothing says where from
  *   relocate    on-site or hybrid somewhere else: only with a visa and a move
@@ -28,9 +29,14 @@
 const lower = (s) => String(s ?? '').toLowerCase();
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-export const VERDICTS = ['home', 'open', 'unclear', 'relocate', 'restricted'];
-/** Order in jobs.md: what can be applied for today first. */
-export const RANK = { home: 0, open: 1, unclear: 2, relocate: 3, restricted: 4 };
+export const VERDICTS = ['home-remote', 'open', 'unclear', 'home-onsite', 'relocate', 'restricted'];
+/** Order in jobs.md: what can be applied for today first. (`home` is the pre-split value, kept for stale rows.) */
+export const RANK = { 'home-remote': 0, home: 0, open: 1, unclear: 2, 'home-onsite': 3, relocate: 4, restricted: 5 };
+/** Talenta's sitemap states no place, so its rows carry the board's two countries: a default, not a statement. */
+export const BOARD_DEFAULT_LOCATION = /^\s*kosovo or albania\s*$/i;
+/** The body says the work is remote / on-site (negations removed first: "not remote", "no on-site"). */
+const BODY_REMOTE_RE = /\b(?:fully[- ]remote|100\s*%\s*remote|remote[- ]first|remote\s+(?:position|role|job|work|opportunity)|work(?:ing)?\s+remotely|work\s+from\s+home)\b/i;
+const BODY_ONSITE_RE = /\b(?:on[- ]?site|in[- ]office|office[- ]based|hybrid|in[- ]person)\b/i;
 export const DEFAULT_DROP = ['restricted'];
 
 /** Words that say how the work is done, not where; removed before a location is read for places. */
@@ -183,7 +189,7 @@ const REQUIRE_RE = new RegExp([
 /** "US only", "EU-based candidates", "UK residents": the place comes first. */
 const PLACE_FIRST_RE = /\b([A-Za-z.]{2,20}(?:\s+[A-Za-z.]{2,20})?)[\s-]+(?:only|based\s+(?:candidates?|applicants?|only)|residents?\s+only|citizens?\s+only|work\s+authori[sz]ation|work\s+permit)\b/gi;
 
-const CONTRACTOR_RE = /\b(independent\s+contractor|contractors?|contract\s+(?:role|position|basis|work)|b2b\s+(?:contract|agreement|invoice|basis|cooperation|collaboration)|freelance(?:r|rs)?|employer\s+of\s+record|\beor\b|self[- ]employed|freiberuf\w*|selbst[sä]ndig\w*)\b/i;
+const CONTRACTOR_RE = /\b(deel|remote\.com|oyster(?:hr)?|papaya\s+global|velocity\s+global|independent\s+contractor|contractors?|contract\s+(?:role|position|basis|work)|b2b\s+(?:contract|agreement|invoice|basis|cooperation|collaboration)|freelance(?:r|rs)?|employer\s+of\s+record|\beor\b|self[- ]employed|freiberuf\w*|selbst[sä]ndig\w*)\b/i;
 const SPONSOR_RE = /\b(visa\s+sponsorship|sponsor(?:s|ing)?\s+(?:your\s+|a\s+|work\s+)?visas?|relocation\s+(?:support|package|assistance|bonus|budget|allowance)|help\s+(?:you\s+)?relocat\w+|visa\s+(?:support|assistance))\b/i;
 const NO_SPONSOR_RE = /\b(?:no|not|unable\s+to|cannot|can't|do(?:es)?\s+not|don't|won't|without)\s+(?:\w+\s+){0,4}(?:visa\s+)?sponsor\w*/i;
 const ANYWHERE_RE = /\b(work\s+from\s+anywhere|anywhere\s+in\s+the\s+world|hire\s+(?:globally|worldwide|anywhere)|hiring\s+(?:globally|worldwide)|fully\s+remote\s+worldwide|remote\s+worldwide|location[- ]agnostic|any\s+time\s?zone|from\s+any\s+country)\b/i;
@@ -209,11 +215,13 @@ const label = (p) => (p.kind === 'country' ? p.name : p.scope === 'eu' ? 'the EU
 
 /**
  * What the posting text says about who may apply.
- * @returns {{ restricted?: string, anywhere: boolean, contractor: boolean, sponsorship: boolean }}
+ * @returns {{ restricted?: string, anywhere: boolean, contractor: boolean, sponsorship: boolean, remote: boolean, onsite: boolean, length: number }}
  */
 export function readText(text, home) {
   const t = String(text ?? '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;| /g, ' ').slice(0, 20_000);
-  const out = { restricted: undefined, anywhere: ANYWHERE_RE.test(t), contractor: CONTRACTOR_RE.test(t), sponsorship: SPONSOR_RE.test(t) && !NO_SPONSOR_RE.test(t) };
+  const bare = t.replace(/\b(?:not|non|no)[\s-]+(?:fully[- ]?)?remote/gi, ' ').replace(/\b(?:no|not|without|zero)\s+(?:\w+\s+){0,2}(?:on[- ]?site|office|hybrid)/gi, ' ');
+  const out = { restricted: undefined, anywhere: ANYWHERE_RE.test(t), contractor: CONTRACTOR_RE.test(t), sponsorship: SPONSOR_RE.test(t) && !NO_SPONSOR_RE.test(t),
+    remote: BODY_REMOTE_RE.test(bare), onsite: BODY_ONSITE_RE.test(bare), length: t.trim().length };
   if (!t.trim()) return out;
   const quote = (at, len) => t.slice(Math.max(0, at), at + len).replace(/\s+/g, ' ').trim();
   for (const m of t.matchAll(REQUIRE_RE)) {
@@ -257,14 +265,25 @@ export function makeEligibility(profile = {}) {
     const flags = [text.contractor && 'contractor', text.sponsorship && 'sponsorship'].filter(Boolean);
     const done = (verdict, why) => ({ verdict, why, flags });
 
-    const places = placesIn(location.replace(WORK_MODEL_RE, ' '), { codes: true });
+    // A board's default location says nothing about this posting: only the title and the body speak.
+    const boardDefault = BOARD_DEFAULT_LOCATION.test(location);
+    const places = boardDefault ? [] : placesIn(location.replace(WORK_MODEL_RE, ' '), { codes: true });
     const here = judgePlaces(places, home);
     const namesHome = places.some((p) => p.kind === 'country' && (p.code ? p.code === home.code : home.terms.includes(p.name.toLowerCase())))
-      || home.terms.some((t) => t.length > 3 && new RegExp(`(^|[^a-zë])${escapeRe(t)}`, 'i').test(`${location} ${title}`));
+      || home.terms.some((t) => t.length > 3 && new RegExp(`(^|[^a-zë])${escapeRe(t)}`, 'i').test(`${boardDefault ? '' : location} ${title}`));
     const remote = REMOTE_RE.test(`${location} ${title}`) || entry?.remote_board === true || places.some((p) => p.kind === 'world' || p.kind === 'region');
 
     // In or explicitly open to the home country: what the text says about other places is about other applicants.
-    if (namesHome) return done('home', remote ? `remote, ${home.name} is on its list` : `in ${location || home.name}`);
+    // Remote is required: a role in Kosovo that is not remote is shown, but is not one Alp can take.
+    if (namesHome) {
+      if (remote || (text.remote && !text.onsite)) return done('home-remote', remote ? `remote, ${home.name} is on its list` : `in ${location || home.name}, the posting says remote`);
+      return done('home-onsite', `in ${location || home.name}, not remote`);
+    }
+    if (boardDefault) {
+      if (text.remote && !text.onsite) return done('home-remote', `${home.name}/Albania board, the posting says remote`);
+      if (text.onsite) return done('home-onsite', `${home.name}/Albania board, the posting says on-site`);
+      return done('unclear', `board default location, the posting does not say remote or on-site`);
+    }
 
     // A title can narrow what the board's location field left wide: "Senior AI Engineer - EU", "… (US only)".
     const inTitle = judgePlaces(placesIn(title).filter((p) => p.kind !== 'world'), home);
@@ -278,6 +297,11 @@ export function makeEligibility(profile = {}) {
     if (text.restricted) return done('restricted', text.restricted);
     if (titleBlocks && !(here && !here.open)) return done('restricted', `remote, ${titleBlocks}`);
     if (titleOpens && !(here && here.open)) return done('open', `remote, the title is ${titleOpens}`);
+    if (here && !here.open && REMOTE_RE.test(location) && text.length >= 80) {
+      // "Berlin, Remote": the place is often just the employer's base. The body was read above and restricts nothing.
+      if (text.anywhere) return done('open', 'remote, the text says from anywhere');
+      return done('unclear', `remote, "${location.slice(0, 40)}" names ${here.reason} but the posting does not restrict residence`);
+    }
     if (here) return here.open ? done('open', `remote, ${here.reason}`) : done('restricted', `remote within ${here.reason}`);
     if (text.anywhere) return done('open', 'remote, the text says from anywhere');
     if (entry?.remote_scope) {
