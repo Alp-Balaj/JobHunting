@@ -205,7 +205,7 @@ function setTheme(t) {
 function cov(c) { if (c == null) return '<span class="faint">—</span>'; const cls = c >= 75 ? '' : c >= 50 ? 'mid' : 'low'; return `<span class="cov ${cls}"><span class="num">${c}%</span><span class="bar"><i style="width:${c}%"></i></span></span>`; }
 const chip = (s, cls) => `<span class="chip ${cls}" title="${esc((s.terms || []).join(', '))}">${esc(nm(s.name))}</span>`;
 const chips = (arr, cls) => (arr || []).map((s) => chip(s, cls)).join('');
-const LABELS = { 'not-yet': 'Not yet', ai: 'AI', devops: 'DevOps' };
+const LABELS = { sent: 'Applied', 'not-yet': 'Not yet', ai: 'AI', devops: 'DevOps' };
 const label = (id) => LABELS[id] ?? cap(id);
 const statusPill = (st) => `<span class="status ${esc(st)}">${esc(label(st))}</span>`;
 const breakable = (s) => esc(s).replace(/\//g, '/<wbr>');   // a/long/slash/joined title breaks after a slash, not mid-word
@@ -369,7 +369,7 @@ function nextUp() {
   const wanted = jobs.filter((j) => j.wanted && !j.application);
   if (wanted.length) out.push({ icon: 'star', tone: 'learn', title: wanted.length === 1 ? `Generate a CV for ${wanted[0].company}` : `${wanted.length} wanted postings without a CV`, sub: wanted.map((j) => j.company).join(', '), go: '#jobs', scope: 'wanted', cta: 'Open' });
   const drafts = apps.filter((a) => a.status === 'drafted');
-  if (drafts.length) out.push({ icon: 'pencil', title: drafts.length === 1 ? `Finish and send the ${drafts[0].company} CV` : `${drafts.length} drafted CVs not sent yet`, sub: drafts.map((a) => a.company).join(', '), go: drafts.length === 1 ? `#cvs/${drafts[0].slug}` : '#applications', cta: 'Open' });
+  if (drafts.length) out.push({ icon: 'pencil', title: drafts.length === 1 ? `Finish and send the ${drafts[0].company} CV` : `${drafts.length} drafted CVs not applied yet`, sub: drafts.map((a) => a.company).join(', '), go: drafts.length === 1 ? `#cvs/${drafts[0].slug}` : '#applications', cta: 'Open' });
   if (S.pendingPacks.length) out.push({ icon: 'book', tone: 'learn', title: `${plural(S.pendingPacks.length, 'lesson pack')} to write`, sub: S.pendingPacks.map(skillName).join(', '), go: '#learning', cta: 'Open' });
   const bare = lessonsToWrite().filter((id) => !S.pendingPacks.includes(id));
   if (bare.length) out.push({ icon: 'cap', tone: 'learn', title: `${plural(bare.length, 'committed skill')} without a lesson`, sub: bare.map(skillName).join(', '), go: '#learning', cta: 'Open' });
@@ -400,7 +400,7 @@ function viewOverview() {
     ${stage(withJd, 'Described', 'full text fetched', '#jobs', 'all')}
     ${stage(wanted, 'Wanted', 'starred for a CV', '#jobs', wanted ? 'wanted' : 'all')}
     ${stage(n('drafted'), 'Drafted', 'CV written, not sent', '#applications')}
-    ${stage(n('sent'), 'Sent', 'waiting to hear back', '#applications')}
+    ${stage(n('sent'), 'Applied', 'waiting to hear back', '#applications')}
     ${stage(interviews.length, 'Interviews', next ? `next: ${esc(next.company)} ${until(next.interview)}` : n('offer') ? plural(n('offer'), 'offer') : 'none scheduled', '#applications')}
   </div>
   <div class="cols">
@@ -752,7 +752,7 @@ function viewCompany(c) {
         ${jobs.map((j) => rowJob(j, true)).join('') || `<div class="empty" style="padding:22px 20px">No postings from ${esc(c.name)} on the desk. ${r.careers ? `Look through its <a href="${href(r.careers)}" target="_blank" rel="noopener noreferrer">careers page</a> and bring in what you find with Add posting.` : 'Save its careers page under About to keep it one click away, and bring in what you find there with Add posting.'}</div>`}
       </div>
       ${c.apps.length ? `<section class="card"><div class="card-head"><h2>Applications</h2><a class="small" href="#applications">All applications</a></div>
-        <ul class="rows">${c.apps.map((a) => `<li><span class="grow"><span class="title">${esc(a.title)}</span><span class="sub"> Created ${shortDate(a.created)}${a.sent ? `, sent ${shortDate(a.sent)}` : ''}${isDay(a.interview) ? `, interview ${until(a.interview)}` : ''}</span></span>${statusPill(a.status)}${a.file ? `<a class="btn small" href="#cvs/${esc(a.cv)}">${I('pencil')}CV</a>` : ''}</li>`).join('')}</ul></section>` : ''}
+        <ul class="rows">${c.apps.map((a) => `<li><span class="grow"><span class="title">${esc(a.title)}</span><span class="sub"> Created ${shortDate(a.created)}${a.sent ? `, applied ${shortDate(a.sent)}` : ''}${isDay(a.interview) ? `, interview ${until(a.interview)}` : ''}</span></span>${statusPill(a.status)}${a.file ? `<a class="btn small" href="#cvs/${esc(a.cv)}">${I('pencil')}CV</a>` : ''}</li>`).join('')}</ul></section>` : ''}
     </div>
     <aside class="card co-about"><div class="card-head"><h2>About</h2>${r.updated ? `<span class="aside">edited ${ago(r.updated)}</span>` : ''}</div>
       ${link('website', 'Website')}
@@ -992,9 +992,9 @@ function viewApplications() {
   ${apps.length ? `<div class="list apps">
     <div class="list-head apps-head"><span>Company</span><span>Status</span><span>Interview</span><span>Match</span><span>Committed to learn</span><span></span></div>
     ${apps.map((a) => { const shared = a.file ? usedBy(a.file, a.slug) : []; return `<div class="app-row">
-      <div class="app-who">${a.companyKey ? `<a class="title" href="#companies/${esc(a.companyKey)}">${esc(a.company)}</a>` : `<div class="title">${esc(a.company)}</div>`}<a href="${href(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a><div class="sub">Created ${shortDate(a.created)}${a.sent ? `, sent ${shortDate(a.sent)}` : ''}</div>${appFacts(a)}
+      <div class="app-who">${a.companyKey ? `<a class="title" href="#companies/${esc(a.companyKey)}">${esc(a.company)}</a>` : `<div class="title">${esc(a.company)}</div>`}<a href="${href(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a><div class="sub">Created ${shortDate(a.created)}${a.sent ? `, applied ${shortDate(a.sent)}` : ''}</div>${appFacts(a)}
         <div class="sub">${a.file ? `CV <a href="#cvs/${esc(a.cv)}">${esc(a.cv)}.tex</a>` : (a.origin ? '<span class="faint">No CV attached</span>' : '<span class="warn">No CV attached</span>')}${a.cvState?.state === 'shared' ? ' <span class="warn" title="That file was written for another posting">Shared, not written for this one</span>' : ''}${a.cvState?.state === 'untailored' ? ' <span class="warn">Not tailored to this posting yet</span>' : ''}${shared.length && a.cvState?.state !== 'shared' ? `, shared with ${esc(shared.join(', '))}` : ''}</div></div>
-      <div><div class="cell-label">Status</div><select class="st st-${esc(a.status)}" id="st-${esc(a.slug)}" data-status="${esc(a.slug)}" aria-label="Status of the ${esc(a.company)} application">${S.statuses.map((s) => `<option value="${esc(s)}"${a.status === s ? ' selected' : ''}>${esc(cap(s))}</option>`).join('')}</select></div>
+      <div><div class="cell-label">Status</div><select class="st st-${esc(a.status)}" id="st-${esc(a.slug)}" data-status="${esc(a.slug)}" aria-label="Status of the ${esc(a.company)} application">${S.statuses.map((s) => `<option value="${esc(s)}"${a.status === s ? ' selected' : ''}>${esc(label(s))}</option>`).join('')}</select></div>
       <div class="app-int"><div class="cell-label">Interview</div><input type="date" id="iv-${esc(a.slug)}" data-interview="${esc(a.slug)}" value="${esc(a.interview || '')}" aria-label="Interview date with ${esc(a.company)}">${isDay(a.interview) ? `<span class="sub">${cap(until(a.interview))}</span>` : ''}<div class="app-fu"><div class="cell-label">Follow up</div><input type="date" id="fu-${esc(a.slug)}" data-followup="${esc(a.slug)}" value="${esc(a.followUp || '')}" aria-label="Follow-up date for ${esc(a.company)}">${healthChips(a)}</div></div>
       <div class="app-match"><div class="cell-label">Match</div>${cov(a.coverage)}</div>
       <div class="app-skills"><div class="cell-label">Committed to learn</div><div class="chips">${a.committedSkills.map(packChip).join('') || '<span class="faint small">Nothing: you have it all</span>'}</div>${hearingCount(a)}${a.unlistedSkills.length ? `<div class="sub" title="The posting names these and you lack them, but the CV this application goes out with does not list them, so they are not commitments">Also asked for, not on this CV: ${esc(a.unlistedSkills.map((s) => nm(s.name)).join(', '))}</div>` : ''}</div>
