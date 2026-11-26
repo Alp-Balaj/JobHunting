@@ -37,6 +37,20 @@ Every request needs an allowed `Host` (above). Mutating requests (POST/PUT/PATCH
 
 The desk serves an MCP endpoint at `/mcp` (`profile/dashboard/mcp.mjs`: Streamable HTTP, stateless, JSON responses), so Claude Code works on the desk's own files: read postings and applications, run tailor, edit an application CV, the blocks or `profile.yml`, build and read the PDF. Writes pass the same checks as the Profile and CVs tabs, and stricter ones for a CV: an agent cannot change its `\wanted` line or make it name a skill Alp lacks that the line does not list. There is no tool that sends, marks sent, deletes, or changes a skill's state.
 
+Tracker tools (they run the same code as the Applications tab, so history entries and validation match):
+
+| Tool | May | May not |
+|---|---|---|
+| `list_applications` | read; filter by status, text, follow-up due/overdue/none, date range | write |
+| `get_application` | read one application with its status history | write |
+| `add_application_note` | append a dated line to the note | replace or delete the note, change anything else |
+| `set_follow_up` | set a follow-up date, or dismiss it (`null`) | change status |
+| `save_job` | record a posting (`idx`) or company + title (+ url) as `saved`; leaves an existing application alone | create or move one to applied |
+| `track_application` | record what happened after it went out (screening … offer, rejected, ghosted, withdrawn), interview date, rejection reason | set `applied` / `sent`; move a `saved` application to a later stage or give it an interview date |
+| `start_application`, `tailor_cv` | record a posting as `saved` with the master / a tailored CV | mark it applied |
+
+Human-only, in the desk: marking an application applied/sent (which also freezes the PDF that went out), deleting or un-recording an application, replacing the note, and changing a skill's state (`promote.mjs`).
+
 The bearer token is `MCP_TOKEN` when the service sets it, otherwise the desk `PASSPHRASE` (the fallback is kept so existing setups keep working, but the desk logs a startup warning; set `MCP_TOKEN` to a separate secret and update the Claude Code header). Once per machine:
 
 ```bash
