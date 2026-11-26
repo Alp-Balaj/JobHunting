@@ -1,3 +1,40 @@
 /* CVs tab (pages/cvs.css): tokens only: no new hex colors. */
 
 .cv-used { flex-basis: 100%; color: var(--ink-3); font-size: 0.8125rem; }
+
+/* Master CV card */
+.master-cv { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; margin-bottom: 14px; }
+.master-cv .mc-main { display: flex; align-items: center; gap: 14px; min-width: 0; flex: 1 1 280px; }
+.master-cv .mc-icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--r-ctl); background: var(--have-soft); color: var(--have); }
+.master-cv.missing .mc-icon { background: var(--learn-soft); color: var(--learn); }
+.master-cv .mc-text { min-width: 0; }
+.master-cv .card-head { margin-bottom: 2px; justify-content: flex-start; flex-wrap: wrap; }
+.master-cv .insp-actions { margin-top: 0; }
+
+/* Tabs strip */
+.doc-tabs { box-shadow: inset 0 0 0 0.5px var(--line); }
+.doc-tab { transition-property: background-color, color, box-shadow; }
+.doc-tab:not(.active):hover { background: var(--fill-2); }
+.doc-tab:focus-visible { outline-offset: -2px; }
+
+/* Editor card */
+.cv .cv-bar { background: var(--surface); position: relative; }
+.cv-state { transition: color var(--dur) var(--ease-out); }
+.cv-state.dirty::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--learn-fill); vertical-align: 1px; }
+.cv-split textarea { color: var(--ink); caret-color: var(--tint); }
+.cv-split textarea:disabled { opacity: 0.6; }
+
+/* Preview pane */
+.cv-out { position: relative; }
+.cv-out .cv-sk { position: absolute; inset: 0; }
+.cv-out .cv-frame { opacity: 0; transition: opacity var(--dur-slow) var(--ease-out); }
+.cv-out .cv-frame.ready { opacity: 1; }
+.cv-out .empty { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.cv-out .empty strong, .cv-empty .empty strong { color: var(--ink); font-weight: 600; }
+.cv-empty .empty { display: flex; flex-direction: column; gap: 4px; max-width: 52ch; }
+
+@container view (max-width: 540px) {
+  .master-cv .insp-actions { width: 100%; }
+  .master-cv .insp-actions .btn { flex: 1 1 auto; justify-content: center; }
+  .cv-bar .btn { min-height: 36px; }
+}

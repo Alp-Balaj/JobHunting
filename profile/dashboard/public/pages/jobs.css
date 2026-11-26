@@ -4,14 +4,16 @@
 
 /* ───────────── jobs ───────────── */
 
-.job { position: relative; padding-block: 10px; cursor: pointer; }
+.job { position: relative; padding-block: 10px; cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out), opacity var(--dur) var(--ease-out), transform var(--dur) var(--ease-out); }
 .job + .job::before { content: ""; position: absolute; left: 52px; right: 0; top: 0; border-top: 1px solid var(--line); }
 .job:hover { background: var(--well); }
 .job.sel { background: var(--tint-soft); }
 .job.sel::before, .job.sel + .job::before { border-color: transparent; }
-.job:focus-visible { outline-offset: -2px; border-radius: 10px; }
+.job:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; border-radius: 10px; }
+.job.leaving { opacity: 0; transform: translateX(-6px); pointer-events: none; }
 .job.dim { opacity: 0.55; }
-.job-title { font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.job-title { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; font-weight: 600; line-height: 1.35; }
+.job-name { min-width: 0; overflow-wrap: anywhere; }
 .job.gone .job-title { color: var(--ink-2); font-weight: 500; }
 .job-title .chip, .job-title .status { margin-right: 4px; vertical-align: 1px; font-size: 0.75rem; padding-block: 1px; }
 .job-sub { display: flex; flex-wrap: wrap; gap: 0 10px; margin-top: 1px; font-size: 0.8125rem; color: var(--ink-2); }
@@ -60,7 +62,19 @@
 }
 
 /* ── Jobs triage queue ── */
-.job.fresh::after { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--tint); }
+/* the selected row: a left accent bar. A posting seen since the last visit: a small dot beside its star. */
+.job.sel::after { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--tint); }
+.star { position: relative; }
+.job.fresh .star::after { content: ""; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--tint); box-shadow: 0 0 0 2px var(--surface); }
+.job-sub > * + *::before { content: "·"; margin-right: 10px; color: var(--ink-3); }
+.job-count { margin-top: 10px; color: var(--ink-3); font-size: 0.8125rem; }
+.job-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 14px 20px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 0.875rem; }
+
+/* empty and first-run states: a title, one helpful sentence, the one thing to do */
+.job-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 28px 20px 26px; }
+.job-empty-title { font-family: var(--display); font-size: 1rem; font-weight: 650; color: var(--ink); }
+.job-empty-text { max-width: 56ch; color: var(--ink-2); font-size: 0.875rem; }
+.job-empty .btn { margin-top: 8px; }
 .job-facts { display: flex; flex-wrap: wrap; gap: 0 12px; margin-top: 2px; font-size: 0.8125rem; color: var(--ink); font-weight: 500; }
 .job-facts span + span::before { content: "·"; margin-right: 12px; color: var(--ink-3); font-weight: 400; }
 .job-why { display: flex; flex-wrap: wrap; gap: 0 10px; margin-top: 2px; font-size: 0.8125rem; color: var(--ink-3); }
@@ -73,3 +87,40 @@
 .kh h3 { margin: 12px 0 6px; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-3); }
 .kh-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 0.875rem; }
 @media (max-width: 640px) { .kh { grid-template-columns: 1fr; } }
+
+/* ── Jobs inspector: one triage bar under the header, quiet secondary actions below ── */
+.insp-triage { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.insp-triage kbd { margin-left: 4px; font-size: 0.75rem; }
+.insp-quiet { margin-top: 10px; }
+.jd-load { white-space: normal; }
+.jd-load .skeleton { display: block; height: 12px; margin: 10px 0; border-radius: 6px; }
+.jd-load .skeleton:nth-child(2) { width: 88%; }
+.jd-load .skeleton:nth-child(3) { width: 62%; }
+.insp-head .btn.icon { flex: none; }
+
+/* ── Jobs toolbar: two rows. Queue and search; then scope (it scrolls sideways when it must) and the selects ── */
+.toolbar { display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin-bottom: 10px; }
+.tb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; min-width: 0; max-width: 100%; }
+.toolbar > *, .tb-row > * { min-width: 0; max-width: 100%; }
+@media (min-width: 861px) {
+  .tb-row > .search { flex: 1 1 200px; max-width: 320px; }
+  .tb-row > .seg[aria-label="Show"] { flex: 1 1 0; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .tb-row > .seg[aria-label="Show"]::-webkit-scrollbar { display: none; }
+  .toolbar .seg button { min-height: 30px; padding: 0 9px; }
+  .toolbar .filters { flex: 0 0 auto; gap: 6px; margin-left: 0; }
+  .toolbar .filters select { min-height: 30px; padding-block: 3px; }
+  .toolbar .filters .btn { min-height: 30px; padding: 0 10px; font-size: 0.8125rem; }
+}
+
+/* ── Jobs on a phone: the inspector is a sheet, its triage bar is the bottom action bar ── */
+@media (max-width: 860px) {
+  .inspector { top: 52px; }
+  .insp-body { order: 1; }
+  .insp-triage { order: 2; display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); border-bottom: 0; }
+  .insp-triage .btn { min-height: 44px; justify-content: center; }
+  .insp-triage kbd { display: none; }
+  .insp-head { min-height: 52px; }
+  .insp-head .btn.icon, .insp-head .btn.icon.small { width: 40px; height: 40px; }
+  .has-inspector .activity { bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .job-match .cov { font-size: 0.9375rem; }
+}

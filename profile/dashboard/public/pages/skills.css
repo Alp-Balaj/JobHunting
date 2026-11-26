@@ -1,15 +1,48 @@
 /* Skills tab (pages/skills.css): tokens only: no new hex colors. */
 
 .skill-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
-.cat { margin: 14px 0 0; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
-.skill { align-items: baseline !important; }
+
+/* summary strip: one proportional bar, then the counts */
+.skill-sum { margin-bottom: 16px; padding: 16px 20px; }
+.sk-bar { display: flex; gap: 3px; height: 8px; }
+.sk-bar i { min-width: 6px; border-radius: 4px; transition: flex-grow var(--dur-slow) var(--ease-out); }
+.sk-bar i.have { background: var(--have-fill); } .sk-bar i.learn { background: var(--learn-fill); } .sk-bar i.gap { background: var(--gap-fill); }
+.sk-legend { display: flex; flex-wrap: wrap; gap: 6px 28px; margin-top: 12px; }
+.sk-legend li { display: flex; align-items: baseline; gap: 8px; color: var(--ink-2); font-size: 0.8125rem; }
+.sk-legend b { font-size: 1.25rem; font-weight: 650; line-height: 1; color: var(--ink); }
+.sk-legend .have b { color: var(--have); } .sk-legend .learn b { color: var(--learn); } .sk-legend .gap b { color: var(--gap); }
+.sk-legend .all { margin-left: auto; }
+
+/* group cards carry their state color in a dot and a top edge */
+.skill-card { position: relative; overflow: hidden; }
+.skill-card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--c); }
+.skill-card.have { --c: var(--have-fill); } .skill-card.learn { --c: var(--learn-fill); } .skill-card.gap { --c: var(--gap-fill); }
+.skill-card .card-head h2 { display: flex; align-items: center; gap: 8px; }
+.sk-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
+.skill-card .card-head .aside { padding: 1px 9px; border-radius: 99px; font-weight: 600; }
+.skill-card.have .aside { background: var(--have-soft); color: var(--have); }
+.skill-card.learn .aside { background: var(--learn-soft); color: var(--learn); }
+.skill-card.gap .aside { background: var(--gap-soft); color: var(--gap); }
+
+.cat { display: flex; justify-content: space-between; margin: 16px 0 2px; padding-bottom: 4px; border-bottom: 1px solid var(--line); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-3); }
+.skill { align-items: baseline !important; margin: 0 -8px; padding-inline: 8px !important; border-radius: var(--r-xs); transition: background-color var(--dur-fast) var(--ease-out); }
+.skill:hover { background: var(--well); }
 .skill-name { font-weight: 550; }
 .skill > span:first-child { min-width: 0; }
-.skill .sub { margin-left: 8px; white-space: nowrap; }
+.skill .sub { margin-left: 8px; }
 .proof { margin-left: auto; max-width: 58%; text-align: right; font-size: 0.8125rem; color: var(--ink-2); overflow-wrap: anywhere; }
 .proof.bad { color: var(--gap); }
-.proof.plain { max-width: none; white-space: nowrap; }
+.proof.plain { max-width: none; white-space: nowrap; flex: none; padding-left: 8px; }
 .proof .sub { display: block; margin: 0; }
+
+/* empty + loading */
+.skill-empty { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 14px 0 4px; padding: 14px; border-radius: var(--r-ctl); background: var(--well); color: var(--ink-2); font-size: 0.8125rem; }
+.skill-empty .ic { color: var(--ink-3); }
+.sk-line { height: 14px; margin-top: 14px; border-radius: var(--r-xs); } .sk-line.w40 { width: 40%; height: 18px; } .sk-line.w70 { width: 70%; }
+
+/* entry on a tab switch only (.enter is not set on re-renders, so typing in the filter does not replay it) */
+.view.enter .skill-sum, .view.enter .skill-card { animation: m-slide-up var(--dur-slow) var(--ease-out) both; }
+.view.enter .skill-card:nth-child(2) { animation-delay: 30ms; } .view.enter .skill-card:nth-child(3) { animation-delay: 60ms; }
 
 @container view (max-width: 900px) { .skill-cols { grid-template-columns: minmax(0, 1fr); } }
 
@@ -17,3 +50,4 @@
   .skill-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .skill-cols > .card:first-child { grid-row: span 2; }
 }
+@container view (max-width: 520px) { .sk-legend .all { margin-left: 0; flex-basis: 100%; } .sk-legend { gap: 6px 20px; } .skill-sum { padding: 14px; } }

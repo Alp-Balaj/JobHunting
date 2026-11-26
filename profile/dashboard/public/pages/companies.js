@@ -15,6 +15,10 @@ function companies() {
     return { ...c, tracked: !!c.rec.tracked, muted: !!c.rec.muted, live, fresh: live.filter((j) => j.isNew).length, best: Math.max(-1, ...live.map((j) => j.coverage ?? -1)) };
   });
 }
+// A monogram stands in for a logo: the first letter, on a tint picked from the name so a company keeps its colour.
+const CO_HUES = ['tint', 'have', 'learn', 'gap'];
+function monogram(name) { const h = [...name].reduce((n, ch) => n + ch.charCodeAt(0), 0); return `<span class="co-mono ${CO_HUES[h % CO_HUES.length]}" aria-hidden="true">${esc((name.match(/[a-z0-9]/i) || ['?'])[0].toUpperCase())}</span>`; }
+function domain(u) { if (!u) return ''; try { return new URL(/^https?:/i.test(u) ? u : `https://${u}`).hostname.replace(/^www\./, ''); } catch { return ''; } }
 const CO_SCOPES = { all: (c) => !c.muted, tracked: (c) => c.tracked, applied: (c) => c.apps.length > 0, muted: (c) => c.muted };
 // A record is kept under the company's key with its name, so it still says who it is about once the postings are gone.
 function saveCompany(key, patch) { const c = companies().find((x) => x.key === key); return act({ type: 'company', key, name: c?.name, ...patch }); }
@@ -45,9 +49,9 @@ function viewCompanies(arg) {
   </div>
   <div class="list">
     <div class="list-head co-head"><span></span><span>Company</span><span>Postings</span><span class="h-match">Best match</span><span class="h-apps">Applications</span></div>
-    ${rows.map(rowCompany).join('') || `<div class="empty" style="padding:28px 20px">${coFilters.scope === 'tracked' && !coFilters.q ? 'No tracked companies yet. Star one to keep it at the top of this list and hear about its new postings.' : coFilters.scope === 'applied' && !coFilters.q ? 'No applications yet.' : 'Nothing matches.'} ${coFilters.scope !== 'all' || coFilters.q ? '<button class="btn small" data-act="co-clear">Show all</button>' : ''}</div>`}
+    ${rows.map(rowCompany).join('') || `<div class="empty co-empty">${I(coFilters.scope === 'tracked' && !coFilters.q ? 'star' : 'search')}<p><b>${!all.length ? 'No companies yet' : coFilters.scope === 'tracked' && !coFilters.q ? 'No tracked companies yet' : coFilters.scope === 'applied' && !coFilters.q ? 'No applications yet' : 'Nothing matches'}</b></p><p class="sub">${!all.length ? 'Companies show up once the scan finds postings, or add one yourself.' : coFilters.scope === 'tracked' && !coFilters.q ? 'Star a company to keep it at the top of this list and hear about its new postings.' : coFilters.scope === 'applied' && !coFilters.q ? 'Companies you apply to are listed here.' : 'Try fewer words, or search the notes you wrote.'}</p>${!all.length ? '<button class="btn small primary" data-act="add-company">Add company</button>' : coFilters.scope !== 'all' || coFilters.q ? '<button class="btn small" data-act="co-clear">Show all</button>' : ''}</div>`}
   </div>
-  <p class="small faint num" style="margin-top:10px">${rows.length} of ${all.length} shown</p>`;
+  <p class="small faint num co-foot" aria-live="polite">${rows.length} of ${all.length} shown</p>`;
 }
 
 function rowCompany(c) {
@@ -55,7 +59,7 @@ function rowCompany(c) {
   const sub = c.rec.note ? c.rec.note.trim().split('\n')[0] : `${where.slice(0, 2).join(' · ')}${where.length > 2 ? ` +${where.length - 2}` : ''}`;
   return `<div class="co-row${c.muted ? ' dim' : ''}" data-co="${esc(c.key)}" tabindex="0">
     <button class="star${c.tracked ? ' on' : ''}" data-act="co-track" data-key="${esc(c.key)}" aria-pressed="${c.tracked}" aria-label="Track ${esc(c.name)}" title="${c.tracked ? 'Tracked' : 'Track this company'}">${I('star')}</button>
-    <div class="co-who"><a class="co-name" href="#companies/${esc(c.key)}">${esc(c.name)}</a>${sub ? `<div class="sub clip">${esc(sub)}</div>` : ''}</div>
+    <div class="co-who">${monogram(c.name)}<div class="co-txt"><a class="co-name" href="#companies/${esc(c.key)}">${esc(c.name)}</a>${sub ? `<div class="sub clip">${esc(sub)}</div>` : ''}</div></div>
     <div class="co-count">${c.live.length ? `<b class="num">${c.live.length}</b> open${c.fresh ? ` <span class="chip new">${c.fresh} new</span>` : ''}` : `<span class="faint">${c.jobs.length ? 'None open' : 'None seen'}</span>`}</div>
     <div class="co-match">${cov(c.best < 0 ? null : c.best)}</div>
     <div class="co-apps chips">${c.apps.map((a) => statusPill(a.status)).join('')}</div>
@@ -71,7 +75,7 @@ function viewCompany(c) {
   const link = (id, label) => `<div class="field"><label for="co-${id}">${label}</label><div class="with-link"><input type="text" id="co-${id}" data-co-field="${id}" data-key="${k}" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://" value="${esc(r[id] || '')}">${r[id] ? `<a class="btn icon" href="${href(r[id])}" target="_blank" rel="noopener noreferrer" aria-label="Open the ${label.toLowerCase()}" title="Open the ${label.toLowerCase()}">${I('external')}</a>` : ''}</div></div>`;
   return `
   <a class="back" href="#companies">${I('left')}Companies</a>
-  <header class="head"><div><h1>${esc(c.name)}</h1><p class="lede">${c.jobs.length ? `${plural(c.live.length, 'open posting')} on the desk${gone ? `, ${gone} no longer listed` : ''}` : 'No postings on the desk'}${c.apps.length ? `. ${plural(c.apps.length, 'application')}.` : '.'}</p></div>
+  <header class="head co-hero"><div class="co-id">${monogram(c.name)}<div><h1>${esc(c.name)}</h1>${domain(r.website) ? `<a class="co-domain" href="${href(r.website)}" target="_blank" rel="noopener noreferrer">${domain(r.website)}</a>` : ''}<p class="lede">${c.jobs.length ? `${plural(c.live.length, 'open posting')} on the desk${gone ? `, ${gone} no longer listed` : ''}` : 'No postings on the desk'}${c.apps.length ? `. ${plural(c.apps.length, 'application')}.` : '.'}</p></div></div>
     <div class="head-actions">
       <button class="btn${c.tracked ? ' on' : ''}" data-act="co-track" data-key="${k}" aria-pressed="${c.tracked}" title="Tracked companies lead the list, and their new postings show up in Next up">${I('star', c.tracked ? 'solid' : '')}${c.tracked ? 'Tracked' : 'Track'}</button>
       <button class="btn${c.muted ? ' on' : ''}" data-act="co-mute" data-key="${k}" aria-pressed="${c.muted}" title="A muted company's postings stay out of Jobs and out of the counts">${I('eyeoff')}${c.muted ? 'Muted' : 'Mute'}</button>
@@ -79,19 +83,19 @@ function viewCompany(c) {
     </div></header>
   ${c.muted ? `<div class="note-bar">${I('eyeoff')}<span>Muted: its postings stay out of Jobs and out of the counts. They are still listed here.</span></div>` : ''}
   <div class="co-cols">
-    <div class="co-main">
+    <div class="co-main anim-slide-up">
       <div class="list">
         <div class="list-head"><span></span><span>Posting</span><span class="h-posted">Posted</span><span>Match</span><span class="h-gaps">To learn</span><span></span></div>
-        ${jobs.map((j) => rowJob(j, true)).join('') || `<div class="empty" style="padding:22px 20px">No postings from ${esc(c.name)} on the desk. ${r.careers ? `Look through its <a href="${href(r.careers)}" target="_blank" rel="noopener noreferrer">careers page</a> and bring in what you find with Add posting.` : 'Save its careers page under About to keep it one click away, and bring in what you find there with Add posting.'}</div>`}
+        ${jobs.map((j) => rowJob(j, true)).join('') || `<div class="empty co-empty">${I('search')}<p class="sub">No postings from ${esc(c.name)} on the desk. ${r.careers ? `Look through its <a href="${href(r.careers)}" target="_blank" rel="noopener noreferrer">careers page</a> and bring in what you find with Add posting.` : 'Save its careers page under About to keep it one click away, and bring in what you find there with Add posting.'}</p></div>`}
       </div>
       ${c.apps.length ? `<section class="card"><div class="card-head"><h2>Applications</h2><a class="small" href="#applications">All applications</a></div>
         <ul class="rows">${c.apps.map((a) => `<li><span class="grow"><span class="title">${esc(a.title)}</span><span class="sub"> Created ${shortDate(a.created)}${a.sent ? `, sent ${shortDate(a.sent)}` : ''}${isDay(a.interview) ? `, interview ${until(a.interview)}` : ''}</span></span>${statusPill(a.status)}${a.cvSlug ? `<a class="btn small" href="#cvs/${esc(a.cvSlug)}">${I('pencil')}CV</a>` : ''}</li>`).join('')}</ul></section>` : ''}
     </div>
-    <aside class="card co-about"><div class="card-head"><h2>About</h2>${r.updated ? `<span class="aside">edited ${ago(r.updated)}</span>` : ''}</div>
+    <aside class="card co-about anim-slide-up"><div class="card-head"><h2>About</h2>${r.updated ? `<span class="aside">edited ${ago(r.updated)}</span>` : ''}</div>
       ${link('website', 'Website')}
       ${link('careers', 'Careers page')}
       <div class="field"><label for="co-note">Notes</label><textarea id="co-note" data-co-field="note" data-key="${k}" placeholder="What they build, who you spoke to, the salary range, why you want to work there, or why not">${esc(r.note || '')}</textarea></div>
-      <p class="sub">Saved when you leave a field.</p>
+      <p class="sub co-saved">Saved when you leave a field.</p>
     </aside>
   </div>`;
 }
