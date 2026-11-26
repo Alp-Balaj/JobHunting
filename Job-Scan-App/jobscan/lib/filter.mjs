@@ -15,9 +15,27 @@ export const anyMatch = (haystack, needles) =>
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * Title match. Needles of three characters or fewer ("api", "qa", "go", "rag",
- * "iot") match whole words only, so "api" does not hit "Capital" and "rag"
- * does not hit "storage". Longer needles are plain substrings. Case-insensitive.
+ * A phrase as a regex that matches it only as whole words. A letter or digit at
+ * an end of the phrase must not touch another letter or digit, so "intern"
+ * misses "International" and "lead" misses "Leading". Punctuation at an end is
+ * not a boundary ("C#" and ".NET" still match inside "ASP.NET"). Spaces and
+ * hyphens in the phrase match either, so "full stack" also hits "Full-Stack".
+ * `suffix` is an optional regex fragment placed before the closing boundary,
+ * e.g. '(?:e?s)?' for plurals.
+ */
+export function wordRe(phrase, suffix = '') {
+  const p = lower(phrase).trim();
+  const body = p.split(/[\s-]+/).map(escapeRe).join('[\\s-]+');
+  const left = /^[\p{L}\p{N}]/u.test(p) ? '(?<![\\p{L}\\p{N}])' : '';
+  const right = /[\p{L}\p{N}]$/u.test(p) ? '(?![\\p{L}\\p{N}])' : '';
+  return new RegExp(left + body + suffix + right, 'iu');
+}
+
+/**
+ * Title match for title_include. Needles of three characters or fewer ("api",
+ * "qa", "go", "rag", "iot") match whole words only, so "api" does not hit
+ * "Capital" and "rag" does not hit "storage". Longer needles stay plain
+ * substrings, so "entwickler" still hits "Softwareentwickler". Case-insensitive.
  */
 export function titleMatches(title, needles) {
   if (!needles?.length) return true;
@@ -25,8 +43,29 @@ export function titleMatches(title, needles) {
   return needles.some((needle) => {
     const n = lower(needle).trim();
     if (!n) return false;
-    if (n.length <= 3) return new RegExp(`(^|[^a-z0-9])${escapeRe(n)}([^a-z0-9]|$)`).test(t);
+    if (n.length <= 3) return wordRe(n, '(?:s)?').test(t);
     return t.includes(n);
+  });
+}
+
+/**
+ * Title match for title_exclude. A bare needle matches as whole words, with an
+ * optional plural: "intern" hits "Intern" and "Interns", not "International";
+ * "coach" hits "Coaches". A needle ending in "*" matches as a plain substring,
+ * which the German compounds need ("leitung*" hits "Teamleitung") and which
+ * older entries relied on. Case-insensitive. An empty list matches nothing.
+ */
+export function titleExcludes(title, needles) {
+  if (!needles?.length) return false;
+  const t = lower(title);
+  return needles.some((needle) => {
+    const n = lower(needle).trim();
+    if (!n) return false;
+    if (n.endsWith('*')) {
+      const sub = n.slice(0, -1).trim();
+      return !!sub && t.includes(sub);
+    }
+    return wordRe(n, '(?:e?s)?').test(t);
   });
 }
 
@@ -68,7 +107,7 @@ export function makeKeep(F = {}) {
     const blob = `${job.title} ${job.location} ${job.description ?? ''}`;
 
     if (F.title_include?.length && !titleMatches(job.title, F.title_include)) return 'title';
-    if (F.title_exclude?.length && titleMatches(job.title, F.title_exclude)) return 'title_exclude';
+    if (F.title_exclude?.length && titleExcludes(job.title, F.title_exclude)) return 'title_exclude';
     if (F.exclude?.length && anyMatch(blob, F.exclude)) return 'exclude';
 
     if (F.location_include?.length) {

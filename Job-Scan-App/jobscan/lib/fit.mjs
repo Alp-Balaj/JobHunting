@@ -21,6 +21,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import * as yaml from 'js-yaml';
 import { makeEligibility, resolveHome, dropSet as verdictDropSet, BOARD_DEFAULT_LOCATION } from './eligibility.mjs';
+import { wordRe } from './filter.mjs';
 
 export const TAGS = ['eligible', 'likely', 'unclear', 'blocked'];
 export const TAG_RANK = { eligible: 0, likely: 1, unclear: 2, blocked: 3 };
@@ -140,4 +141,85 @@ export function loadFit(root) {
   const file = `${root}/config/profile.yml`;
   if (!existsSync(file)) return null;
   try { return makeFit(yaml.load(readFileSync(file, 'utf8')) ?? {}); } catch { return null; }
+}
+
+// ── scoring: how well the stack fits, within the eligible rows ───────────────
+// Separate from the eligibility tag above. It never changes `eligibility`, `eligibilityWhy` or
+// `apply`. It writes `stackScore` and `stackHits`, and low-fit niches are appended to
+// `eligibilitySignals` as 'low-fit:<niche>'. Pure, no network. Posting text is data, matched only.
+
+const HOME_STACK = [
+  ['dotnet', ['.net', 'dotnet', 'asp.net', 'c#', 'csharp']],
+  ['angular', ['angular', 'angularjs']],
+  ['typescript', ['typescript']],
+  ['react', ['react', 'reactjs']],
+  ['sql-server', ['sql server', 'mssql', 't-sql']],
+  ['llm', ['llm', 'llms', 'large language model']],
+  ['mcp', ['mcp', 'model context protocol']],
+].map(([name, phrases]) => [name, phrases.map((p) => wordRe(p))]);
+
+/** Off-stack niches: `title` phrases are checked in the title, `text` phrases in title and description. */
+const LOW_FIT = [
+  { name: 'dynamics', text: ['dynamics 365', 'dynamics crm', 'dynamics nav', 'dynamics ax', 'dynamics ce', 'dynamics f&o', 'microsoft dynamics'] },
+  { name: 'business-central', text: ['business central'] },
+  { name: 'sap', text: ['sap', 'sapui5', 'abap', 's/4hana'] },
+  { name: 'power-bi', text: ['power bi', 'powerbi'] },
+  { name: 'magento', text: ['magento'] },
+  { name: 'servicenow', text: ['servicenow'] },
+  { name: 'mobile-native', title: ['swift', 'swiftui', 'objective-c', 'kotlin', 'ios', 'iphone', 'android'],
+    text: ['ios developer', 'ios engineer', 'android developer', 'android engineer', 'swift developer', 'kotlin developer', 'native ios', 'native android'] },
+  { name: 'embedded', title: ['embedded', 'firmware', 'fpga', 'microcontroller', 'hardware engineer'],
+    text: ['firmware', 'embedded c', 'embedded software', 'embedded systems', 'microcontroller', 'rtos', 'fpga'] },
+  { name: 'kernel', title: ['kernel'], text: ['linux kernel', 'kernel developer', 'kernel engineer', 'kernel module', 'device driver'] },
+].map((n) => ({
+  name: n.name,
+  title: (n.title ?? []).map((p) => wordRe(p)),
+  text: (n.text ?? []).map((p) => wordRe(p)),
+}));
+
+// Go as the main language: a Go title, or a description that says "golang" or "Go developer" again and again.
+const GO_TITLE_RE = /\bgolang\b|\bgo\b(?=\s+(?:developer|engineer|programmer|dev|backend|microservices?)\b)|\(go\)/i;
+const GO_TEXT_RE = /\bgolang\b|\bgo\s+(?:developers?|engineers?|services?|microservices?|codebase|backend|language|stack|applications?|apps?|code|modules?)\b|\b(?:in|with|written in) go\b/gi;
+const GO_TEXT_MIN = 3;
+
+const NICHE_MAIN_MENTIONS = 3;
+const BASE_SCORE = 50;
+const PER_STACK_HIT = 10;
+const MAX_STACK_HITS = 5;
+const LOW_FIT_PENALTY = 50;
+
+/**
+ * Stack fit for one posting. `extraText` is an optional description that overrides job.description.
+ * @returns {{ score: number, stackHits: string[], signals: string[], lowFit: boolean }}
+ */
+export function scoreFit(job = {}, extraText = '') {
+  const title = String(job.title ?? '');
+  const body = String(extraText || job.description || '').replace(/<[^>]+>/g, ' ').slice(0, 20_000);
+  const both = `${title}\n${body}`;
+
+  const stackHits = HOME_STACK.filter(([, res]) => res.some((re) => re.test(both))).map(([name]) => name);
+
+  const signals = [];
+  // A niche in the title always counts. From the description alone it counts only when no home-stack
+  // skill is named, or when the niche is the main subject (3+ mentions): "integrate with SAP" in a C# role is not low-fit.
+  for (const n of LOW_FIT) {
+    const inTitle = n.title?.some((re) => re.test(title)) || n.text.some((re) => re.test(title));
+    const bodyMentions = n.text.reduce((sum, re) => sum + (body.match(new RegExp(re.source, 'gi')) ?? []).length, 0);
+    if (inTitle || (bodyMentions > 0 && (stackHits.length === 0 || bodyMentions >= NICHE_MAIN_MENTIONS))) signals.push(`low-fit:${n.name}`);
+  }
+  const goCount = (body.match(GO_TEXT_RE) ?? []).length;
+  if (GO_TITLE_RE.test(title) || (goCount >= GO_TEXT_MIN && stackHits.length === 0)) signals.push('low-fit:go-only');
+
+  const lowFit = signals.length > 0;
+  const hits = Math.min(stackHits.length, MAX_STACK_HITS);
+  const score = Math.max(0, BASE_SCORE + PER_STACK_HIT * hits - (lowFit ? LOW_FIT_PENALTY : 0));
+  return { score, stackHits, signals, lowFit };
+}
+
+/** Write a scoreFit() result onto a jobs.json row: stackScore, stackHits, and low-fit tags in eligibilitySignals. */
+export function stampScore(job, r) {
+  job.stackScore = r.score;
+  job.stackHits = r.stackHits;
+  if (r.signals.length) job.eligibilitySignals = [...new Set([...(job.eligibilitySignals ?? []), ...r.signals])];
+  return job;
 }
