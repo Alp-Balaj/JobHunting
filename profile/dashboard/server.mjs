@@ -22,7 +22,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import * as yaml from 'js-yaml';
 import { ROOT, OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, urlKey, hasEvidence, evidenceShape, companyKey, inKosovo, todayStr } from '../lib/common.mjs';
 import { fetchHearings } from '../lib/brennt.mjs';
-import { loadApplications, saveApplications, removeApplication, pushTargets, freezePdf, cvOf, effectiveCv, masterPath, attachCv, deleteCv, touchStatus, noteInterview, migrateApplicationsFile, normalizeStatus, appHealth, isDay, postingKey, FOLLOW_UP_NONE, STATUSES } from '../lib/applications.mjs';
+import { loadApplications, saveApplications, removeApplication, pushTargets, freezePdf, cvOf, effectiveCv, masterPath, attachCv, deleteCv, touchStatus, noteInterview, migrateApplicationsFile, normalizeStatus, appHealth, isDay, postingKey, FOLLOW_UP_NONE, STATUSES, CLOSED_STATUSES, isArchived, lastActivity, cleanContacts, cleanSalary, addLog, removeLog } from '../lib/applications.mjs';
 import { computeStats } from '../lib/stats.mjs';
 import { eligibilityOf, jobScore } from '../lib/eligibility.mjs';
 import { hasPack, packPath, readManifest, teaches } from '../lib/packs.mjs';
@@ -186,6 +186,8 @@ function state() {
     file: fileBySlug.get(cvOf(a)) || null,
     ...cvView(a),
     health: appHealth(a, today),
+    lastActivity: lastActivity(a), archivedView: isArchived(a),
+    history: a.history ?? [], log: a.log ?? [], contacts: a.contacts ?? [],
     committedSkills: (a.committed || []).map((id) => { const s = byId.get(id); return { id, name: s?.name ?? id, state: s?.state ?? 'unknown', tier: s?.tier ?? null, hasPack: s ? hasPack(pipeline, s) : false, pending: pendingPacks.includes(id) }; }),
     unlistedSkills: (a.unlisted || []).map((id) => ({ id, name: byId.get(id)?.name ?? id })),
   }));
@@ -377,6 +379,8 @@ async function action(body) {
         // Marking it applied keeps the PDF that went out (cv/sent/); no PDF, or one with a placeholder, is not sent.
         if (body.status === 'applied' && a.status !== 'applied') { try { freezePdf(pipeline, a); } catch (e) { throw Object.assign(e, { code: 409 }); } }
         touchStatus(a, body.status, { rejectionReason: body.rejectionReason ? String(body.rejectionReason) : undefined });
+        // An open status brings an archived application back into the working list.
+        if (!CLOSED_STATUSES.includes(body.status) && a.archived) { delete a.archived; delete a.archivedAt; }
       } else if (body.rejectionReason !== undefined && a.status === 'rejected') {
         if (body.rejectionReason) a.rejectionReason = String(body.rejectionReason).slice(0, 300); else delete a.rejectionReason;
       }
@@ -410,9 +414,33 @@ async function action(body) {
       saveApplications(apps); await pushTargets(pipeline);
       return { sync: true, state: st() };
     }
+    case 'app-edit': {
+      // Note, salary, contacts and the activity log of one application. Does not change its status.
+      const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw fail(400, 'bad slug');
+      const apps = loadApplications(); const a = apps.find((x) => x.slug === slug); if (!a) throw fail(404, 'no such application');
+      if (body.note !== undefined) a.note = String(body.note ?? '').slice(0, 2000);
+      if (body.salary !== undefined) { const s = cleanSalary(body.salary); if (s) a.salary = s; else delete a.salary; }
+      if (body.contacts !== undefined) { const c = body.contacts === null ? [] : cleanContacts(body.contacts); if (c.length) a.contacts = c; else delete a.contacts; }
+      if (body.addLog !== undefined) addLog(a, body.addLog);
+      if (body.removeLog !== undefined) removeLog(a, body.removeLog);
+      saveApplications(apps);
+      return { sync: true, state: st() };
+    }
+    case 'app-archive': {
+      // Out of the working list (and the game's targets) or back in. Closed statuses are archived without this.
+      const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw fail(400, 'bad slug');
+      if (typeof body.archived !== 'boolean') throw fail(400, 'archived is true or false');
+      const apps = loadApplications(); const a = apps.find((x) => x.slug === slug); if (!a) throw fail(404, 'no such application');
+      if (body.archived) { if (!a.archived) { a.archived = true; a.archivedAt = todayStr(); } }
+      else { delete a.archived; delete a.archivedAt; }
+      saveApplications(apps); await pushTargets(pipeline);
+      return { sync: true, state: st() };
+    }
     case 'app-delete': {
       const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw fail(400, 'bad slug');
       idle();
+      const found = loadApplications().find((x) => x.slug === slug);
+      if (found && !isArchived(found)) throw fail(409, 'archive it first');
       let a; try { a = removeApplication(slug); } catch (e) { throw Object.assign(e, { code: 404 }); }
       // Its CV goes with it only when asked, and only when no other application goes out with that file.
       const cv = cvOf(a);
