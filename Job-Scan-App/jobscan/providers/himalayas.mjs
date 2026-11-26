@@ -95,14 +95,39 @@ export default {
    * @returns {Promise<Array<{title: string, url: string, company: string, location: string, postedAt?: number}>>}
    */
   async fetch(entry, ctx) {
-    const feedUrl = assertHimalayasUrl(FEED_URL);
-    // redirect:'error' prevents SSRF via server-side redirects; combined with
-    // assertHimalayasUrl above it keeps the request pinned to himalayas.app.
-    const json = await ctx.fetchJson(feedUrl, { redirect: 'error' });
-    if (!json || !Array.isArray(json.jobs)) {
-      throw new Error(`himalayas: unexpected API response - expected { jobs: [...] }, got keys: [${json ? Object.keys(json).join(', ') : 'null'}]`);
+    // The browse feed is the 20 newest jobs of every kind, so nothing survives the title
+    // filter. With `queries: [".net", "angular"]` the search endpoint is used instead, 20 per
+    // page, `pages` pages each (default 2); `worldwide: true` (default) keeps worldwide roles.
+    const queries = Array.isArray(entry.queries) ? entry.queries.filter(q => typeof q === 'string' && q.trim()) : [];
+    if (!queries.length) {
+      const feedUrl = assertHimalayasUrl(FEED_URL);
+      // redirect:'error' prevents SSRF via server-side redirects; combined with
+      // assertHimalayasUrl above it keeps the request pinned to himalayas.app.
+      const json = await ctx.fetchJson(feedUrl, { redirect: 'error' });
+      if (!json || !Array.isArray(json.jobs)) {
+        throw new Error(`himalayas: unexpected API response - expected { jobs: [...] }, got keys: [${json ? Object.keys(json).join(', ') : 'null'}]`);
+      }
+      return parseHimalayasResponse(json);
     }
-    return parseHimalayasResponse(json);
+    const pages = Math.min(Math.max(Number(entry.pages) || 2, 1), 5);
+    const seen = new Set();
+    const rows = [];
+    for (const q of queries) {
+      for (let page = 1; page <= pages; page++) {
+        const p = new URLSearchParams({ q: q.trim(), page: String(page) });
+        if (entry.worldwide !== false) p.set('worldwide', 'true');
+        if (typeof entry.country === 'string' && entry.country) p.set('country', entry.country);
+        const json = await ctx.fetchJson(assertHimalayasUrl(`https://himalayas.app/jobs/api/search?${p}`), { redirect: 'error' });
+        if (!json || !Array.isArray(json.jobs)) {
+          throw new Error(`himalayas: unexpected search response - keys: [${json ? Object.keys(json).join(', ') : 'null'}]`);
+        }
+        for (const r of parseHimalayasResponse(json)) {
+          if (!seen.has(r.url)) { seen.add(r.url); rows.push(r); }
+        }
+        if (json.jobs.length < 20) break;
+      }
+    }
+    return rows;
   },
 };
 
