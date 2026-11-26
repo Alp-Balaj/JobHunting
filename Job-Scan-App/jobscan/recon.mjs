@@ -19,6 +19,7 @@
  */
 
 import { makeHttpCtx, BROWSER_LIKE_USER_AGENT } from './providers/_http.mjs';
+import { robotsRules, robotsAllows } from './lib/robots.mjs';
 
 const ctx = makeHttpCtx();
 const argv = process.argv.slice(2);
@@ -36,25 +37,28 @@ const target = listPath ? new URL(listPath, origin).href : base;
 const get = (u) => ctx.fetchText(u, { timeoutMs: 15_000, headers: { 'user-agent': BROWSER_LIKE_USER_AGENT } });
 
 const say = (icon, label, detail = '') => console.log(`${icon} ${label}${detail ? ` — ${detail}` : ''}`);
-const findings = { api: [], feeds: [], ssr: null, framework: null, robots: null };
+const findings = { api: [], feeds: [], ssr: null, framework: null, robots: null, blocked: false };
 
 // ── 1. robots.txt — read this first, and mean it ────────────────────────────
 console.log(`\n▸ robots.txt`);
 try {
   const robots = await get(`${origin}/robots.txt`);
   findings.robots = robots;
-  const disallows = [...robots.matchAll(/^\s*Disallow:\s*(\S+)/gim)].map((m) => m[1]);
-  const sitemaps = [...robots.matchAll(/^\s*Sitemap:\s*(\S+)/gim)].map((m) => m[1]);
-  const blanket = disallows.includes('/');
+  // Only the rules that bind this scanner count: its own group, else the `*` group. A
+  // "Disallow: /" under another crawler's name (LinkedInBot, GPTBot) says nothing to us.
+  const rules = robotsRules(robots);
+  const targetUrl = new URL(target);
+  const targetPath = targetUrl.pathname + targetUrl.search;
+  findings.blocked = !robotsAllows(rules, targetPath);
+  const who = rules.group === '*' ? 'for every crawler' : `for ${rules.group}`;
 
-  const real = disallows.filter((d) => d && d !== '');
-  if (blanket) say('⛔', 'Disallow: /', 'this site asks not to be crawled — stop here, see NOTES');
-  else if (!real.length) say('✓', 'Disallow: (empty)', 'an empty Disallow means ALLOW ALL — nothing here blocks you');
-  else say('✓', `${real.length} Disallow rules`, real.slice(0, 8).join(' '));
+  if (!robotsAllows(rules, '/') && !rules.allow.length) say('⛔', 'Disallow: /', `${who}: this site asks not to be crawled — stop here, see NOTES`);
+  else if (findings.blocked) say('⛔', `${targetPath} is disallowed`, `${who} — stop here, see NOTES`);
+  else if (!rules.disallow.length) say('✓', 'nothing disallowed', rules.group ? `${who} — nothing here blocks you` : 'no rules apply to this scanner');
+  else say('✓', `${rules.disallow.length} Disallow rules ${who}, none covers ${targetPath}`, rules.disallow.slice(0, 8).join(' '));
 
-  const apiBlocked = disallows.some((d) => /^\/api/i.test(d));
-  if (apiBlocked) say('⚠', '/api is disallowed', 'do not use the JSON endpoints below');
-  for (const s of sitemaps) { say('·', 'sitemap', s); findings.feeds.push(s); }
+  if (!robotsAllows(rules, '/api/')) say('⚠', '/api is disallowed', 'do not use the JSON endpoints below');
+  for (const s of rules.sitemaps) { say('·', 'sitemap', s); findings.feeds.push(s); }
 } catch (err) {
   say('·', 'no robots.txt', err.message.slice(0, 50));
 }
@@ -182,8 +186,8 @@ if (findings.ssr) {
 
 // ── verdict ─────────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(70)}`);
-if (/Disallow:\s*\/\s*$/im.test(findings.robots || '') && !/Allow:/i.test(findings.robots || '')) {
-  console.log('VERDICT: robots.txt disallows crawling. Do not write a provider for this source.');
+if (findings.blocked) {
+  console.log('VERDICT: robots.txt disallows this page. Do not write a provider for this source.');
 } else if (findings.feeds.some((f) => !/sitemap/i.test(f))) {
   console.log('VERDICT: use the FEED shape. Cheapest and most stable — copy providers/_TEMPLATE.mjs, feed section.');
 } else if (findings.api.length) {

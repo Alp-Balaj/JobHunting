@@ -97,6 +97,37 @@ job_boards:
     provider: landingjobs
     enabled: true
 
+  # ── Investor portfolio boards: every opening at the firm's companies. ─────
+  # a16z: 18,000 postings and no paging a program can use, so the provider
+  # asks narrow questions, one request each, 25 newest per answer
+  # (providers/a16z.mjs). Values are the board's own filter values. Rows link
+  # to the employer's posting, not to the board.
+  - name: a16z portfolio
+    provider: a16z
+    queries:
+      - locations: [country:xk]              # every opening that names Kosovo
+      - locations: [country:al, country:mk]  # and the neighbours, remote only
+        remote: true
+      - remote: true                         # remote engineering in Europe, this week
+        roles: [engineering, software-engineer]
+        locations: [continent:eu]
+        posted_days: 7
+    enabled: true
+
+  # Sequoia: a Consider-hosted board (providers/consider.mjs), 11,000 postings
+  # behind one search endpoint. One page load, then a request per page of each
+  # query. Locations and functions are the labels the board's filters show.
+  - name: Sequoia portfolio
+    provider: consider
+    careers_url: "https://jobs.sequoiacap.com/jobs"
+    queries:
+      - locations: [Kosovo, Albania, North Macedonia]
+      - remote: true                         # remote engineering in Europe, last two weeks
+        functions: [Engineering]
+        locations: [Europe]
+        posted_days: 14
+    enabled: true
+
   # ── Kosovo. ───────────────────────────────────────────────────────────────
   # Telegrafi Jobs: the national board with a public feed. Mostly retail,
   # finance and service roles; an IT posting shows up when one is listed.

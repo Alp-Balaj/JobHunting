@@ -104,5 +104,39 @@ const emptyDisallow = r => {
 t('empty "Disallow:" reads as allow-all', () => assert.equal(emptyDisallow('User-agent: *\nDisallow:'), true));
 t('"Disallow: /" does not read as allow-all', () => assert.equal(emptyDisallow('User-agent: *\nDisallow: /'), false));
 
+console.log('\n▸ robots.txt: whose rules');
+const { robotsRules, robotsAllows } = await import('./lib/robots.mjs');
+const blocked = (txt, path = '/jobs') => !robotsAllows(robotsRules(txt), path);
+t('a "Disallow: /" under another crawler\'s name does not bind us (the Sequoia board)', () => {
+  const txt = '# www.robotstxt.org/\n\nUser-agent: LinkedInBot\nDisallow: /\n\nUser-agent: *\nAllow: /\n';
+  assert.equal(blocked(txt), false);
+  assert.equal(robotsRules(txt).group, '*');
+});
+t('"Disallow: /" for every crawler does', () => assert.equal(blocked('User-agent: *\nDisallow: /'), true));
+t('agent lines one after another share the rules below them', () => {
+  assert.equal(blocked('User-agent: GPTBot\nUser-agent: *\nDisallow: /'), true);
+});
+t('a group that names this scanner replaces the * group', () => {
+  assert.equal(blocked('User-agent: *\nDisallow:\n\nUser-agent: career-ops\nDisallow: /'), true);
+  assert.equal(blocked('User-agent: *\nDisallow: /\n\nUser-agent: Career-Ops\nDisallow: /private'), false);
+});
+t('no group for us, or no file, allows everything', () => {
+  assert.equal(blocked('User-agent: GPTBot\nDisallow: /'), false);
+  assert.equal(blocked(''), false);
+  assert.equal(robotsRules('User-agent: GPTBot\nDisallow: /').group, null);
+});
+t('the longest matching rule decides; wildcards and $ are read; comments are not', () => {
+  const txt = 'User-agent: *   # everyone\nDisallow: /jobs/  # the listing\nAllow: /jobs/public/\nDisallow: /*.json$\nDisallow: /api';
+  assert.equal(blocked(txt, '/jobs/1'), true);
+  assert.equal(blocked(txt, '/jobs/public/1'), false);
+  assert.equal(blocked(txt, '/jobs'), false);
+  assert.equal(blocked(txt, '/feed/all.json'), true);
+  assert.equal(blocked(txt, '/feed/all.json?x=1'), false);
+  assert.equal(blocked(txt, '/api/'), true);
+});
+t('sitemaps are read whatever group they sit in', () => {
+  assert.deepEqual(robotsRules('User-agent: GPTBot\nDisallow: /\nSitemap: https://x.co/sitemap.xml').sitemaps, ['https://x.co/sitemap.xml']);
+});
+
 console.log(`\n${fail ? '✖' : '▸'} ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

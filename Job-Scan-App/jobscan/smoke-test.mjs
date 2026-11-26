@@ -285,6 +285,157 @@ await test('zohorecruit: an empty page is [], a page without the list says so, a
   await assert.rejects(() => zoho.fetch({ name: 'Evil', careers_url: 'https://evil.example.com/jobs/Careers', provider: 'zohorecruit' }, stubCtx({})), /cannot derive the career site/);
 });
 
+// The a16z board ships its rows inside the React payload: string chunks pushed onto self.__next_f.
+const a16zPage = (data) => {
+  const payload = `1:["$","div",null,{"initialData":${JSON.stringify(data)},"initialFilterKey":"{}"}]`;
+  const cut = Math.floor(payload.length / 2); // the site splits the payload across chunks
+  return `<html><body><script>self.__next_f.push([1,${JSON.stringify(payload.slice(0, cut))}])</script><script>self.__next_f.push([1,${JSON.stringify(payload.slice(cut))}])</script></body></html>`;
+};
+const a16zRow = (over) => ({ id: 'ats:1', title: 'Backend Engineer', apply_url: 'https://job-boards.greenhouse.io/acme/jobs/1', locations: ['Kosovo'], remote: false, active: true, company_name: 'Acme', company_slug: 'acme', posted_at: '2026-11-12T10:00:00.000Z', ...over });
+const A16Z = { name: 'a16z portfolio', provider: 'a16z' };
+
+await test('a16z: only an explicit provider: a16z reaches it; a query becomes the board\'s own filter URL', async () => {
+  const { a16zQueryUrl } = await import('./providers/a16z.mjs');
+  const r = resolveProvider(A16Z, providers);
+  assert.ok(r && 'provider' in r && r.provider.id === 'a16z');
+  assert.equal(providers.get('a16z').detect({ name: 'x', careers_url: 'https://jobs.a16z.com/jobs' }), null);
+  assert.equal(a16zQueryUrl({ title: 'full stack', roles: ['engineering', 'software-engineer'], locations: 'continent:eu', remote: true, posted_days: 7 }),
+    'https://jobs.a16z.com/jobs?titlePrefix=full+stack&jobTypes=engineering&jobTypes=software-engineer&locations=continent%3Aeu&remoteOnly=true&postedSince=P7D');
+  assert.equal(a16zQueryUrl({ remote: 'hybrid-or-remote', locations: ['country:xk'] }), 'https://jobs.a16z.com/jobs?locations=country%3Axk&hybridOrRemoteOnly=true');
+  for (const bad of [{}, { remote: false }, { roles: ['a&b=c'] }, { posted_days: 0 }, { remote: 'sometimes' }, { role: ['engineering'] }, 'remote', null]) {
+    assert.throws(() => a16zQueryUrl(bad), /^Error: a16z: /, `accepted ${JSON.stringify(bad)}`);
+  }
+});
+
+await test('a16z: rows link to the employer\'s posting, a remote row says so, a place listed twice is listed once', async () => {
+  const { parseA16zPage } = await import('./providers/a16z.mjs');
+  const { total, jobs } = parseA16zPage(a16zPage({ total: 40, jobs: [
+    a16zRow({ id: 'ats:1', salary_min: 90000, salary_max: 120000, salary_currency: 'usd' }),
+    a16zRow({ id: 'ats:2', title: 'Full Stack Engineer', apply_url: 'https://jobs.ashbyhq.com/acme/9f3c/application', remote: true, locations: ['Paris', 'Paris, Ile-de-France, France', 'Kosovo'] }),
+    a16zRow({ id: 'ats:3', title: 'Developer "API" {x}', apply_url: 'https://acme.wd1.myworkdayjobs.com/Acme/job/Remote/Dev_JR1/apply', remote: true, locations: ['Remote, Europe'], posted_at: null }),
+    a16zRow({ id: 'ats:4', title: 'No link', apply_url: 'javascript:alert(1)' }),
+    a16zRow({ id: 'ats:5', title: 'Nowhere to go', apply_url: 'http://acme.example/jobs/5', company_slug: '../evil' }),
+    a16zRow({ id: 'ats:6', title: 'Closed', active: false }),
+    a16zRow({ id: 'ats:7', title: '  ' }),
+  ] }));
+  assert.equal(total, 40);
+  assert.deepEqual(jobs, [
+    { title: 'Backend Engineer', url: 'https://job-boards.greenhouse.io/acme/jobs/1', company: 'Acme', location: 'Kosovo', id: 'ats:1', postedAt: Date.parse('2026-11-12T10:00:00.000Z'), salary: { min: 90000, max: 120000, currency: 'USD' } },
+    { title: 'Full Stack Engineer', url: 'https://jobs.ashbyhq.com/acme/9f3c', company: 'Acme', location: 'Remote: Paris, Ile-de-France, France; Kosovo', id: 'ats:2', postedAt: Date.parse('2026-11-12T10:00:00.000Z') },
+    { title: 'Developer "API" {x}', url: 'https://acme.wd1.myworkdayjobs.com/Acme/job/Remote/Dev_JR1', company: 'Acme', location: 'Remote, Europe', id: 'ats:3' },
+    { title: 'No link', url: 'https://jobs.a16z.com/jobs/acme', company: 'Acme', location: 'Kosovo', id: 'ats:4', postedAt: Date.parse('2026-11-12T10:00:00.000Z') },
+  ]);
+  assert.deepEqual(parseA16zPage(a16zPage({ total: 0, jobs: [] })), { total: 0, jobs: [] });
+  assert.throws(() => parseA16zPage('<html>checkpoint</html>'), /no initialData\.jobs/);
+});
+
+await test('a16z: one request per query, the same opening from two queries is one row, a health probe asks one, no redirects', async () => {
+  const calls = [];
+  const full = Array.from({ length: 25 }, (_, i) => a16zRow({ id: `ats:${i}`, title: `Engineer ${i}`, apply_url: `https://job-boards.greenhouse.io/acme/jobs/${i}` }));
+  const mk = () => ({ sleep: async () => {}, async fetchText(url, opts) {
+    calls.push({ url, opts });
+    return url.includes('country%3Axk') ? a16zPage({ total: 2, jobs: [a16zRow({ id: 'ats:3' }), a16zRow({ id: 'ats:x', title: 'Only in Kosovo' })] }) : a16zPage({ total: 300, jobs: full });
+  } });
+  const entry = { ...A16Z, queries: [{ remote: true, roles: ['engineering'] }, { locations: ['country:xk'] }] };
+  const warned = []; const warn = console.warn; console.warn = (m) => warned.push(String(m));
+  let jobs;
+  try { jobs = await providers.get('a16z').fetch(entry, mk()); } finally { console.warn = warn; }
+  assert.equal(calls.length, 2); assert.ok(calls.every((c) => c.opts.redirect === 'error' && c.url.startsWith('https://jobs.a16z.com/jobs?')));
+  assert.equal(jobs.length, 26); assert.ok(jobs.every((j) => !('id' in j)));
+  assert.equal(jobs.filter((j) => j.url.endsWith('/jobs/3')).length, 1);
+  assert.equal(warned.length, 1); assert.match(warned[0], /matches 300, the board serves the 25 newest/);
+  calls.length = 0;
+  await providers.get('a16z').fetch(entry, { ...mk(), maxPages: 1 }); assert.equal(calls.length, 1);
+  calls.length = 0;
+  await providers.get('a16z').fetch(A16Z, mk()); assert.equal(calls.length, 1); assert.match(calls[0].url, /remoteOnly=true.*postedSince=P7D/);
+  calls.length = 0;
+  await assert.rejects(() => providers.get('a16z').fetch({ ...A16Z, queries: [{ remote: true }, { nope: 1 }] }, mk()), /unknown query key "nope"/);
+  assert.equal(calls.length, 0, 'a bad query must stop the entry before any request');
+});
+
+// A Consider board: the page states the board and a CSRF token and sets a session cookie; the search wants all three back.
+const CONSIDER = { name: 'Sequoia portfolio', provider: 'consider', careers_url: 'https://jobs.acme-vc.example/jobs?remoteOnly=true' };
+const considerPage = '<html><script>window.serverInitialData = {"fixedBoard":"acme-vc","csrfToken":"ZdvKhFNh-CPP1UGg4J2U","board":{"id":"acme-vc","isParent":true},"clientConfig":{}};</script></html>';
+const considerRow = (over) => ({ title: 'Backend Engineer', url: 'https://job-boards.greenhouse.io/acme/jobs/1', applyUrl: 'https://job-boards.greenhouse.io/acme/jobs/1', companyName: 'Acme', companySlug: 'acme', jobId: '1', locations: ['Kosovo'], remote: false, timeStamp: '2026-11-12T10:00:00Z', ...over });
+const considerCtx = (pages) => {
+  const calls = [];
+  return { calls, sleep: async () => {},
+    async fetchResponse(url, opts) {
+      calls.push({ url, opts });
+      const headers = new Headers({ 'content-type': 'text/html' });
+      headers.append('set-cookie', 'session=abc; path=/; httponly'); headers.append('set-cookie', 'session.sig=def; path=/; secure');
+      return new Response(considerPage, { status: 200, headers });
+    },
+    async fetchJson(url, opts) { calls.push({ url, opts, body: JSON.parse(opts.body) }); return pages(JSON.parse(opts.body)); },
+    async fetchText() { throw new Error('stub: fetchText unused'); },
+  };
+};
+
+await test('consider: only an explicit provider: consider with an https board address reaches it; a query becomes the search\'s own', async () => {
+  const { considerQuery } = await import('./providers/consider.mjs');
+  const r = resolveProvider(CONSIDER, providers);
+  assert.ok(r && 'provider' in r && r.provider.id === 'consider');
+  const consider = providers.get('consider');
+  assert.equal(consider.detect(CONSIDER).url, 'https://jobs.acme-vc.example/jobs');
+  for (const bad of [{ careers_url: 'https://jobs.sequoiacap.com/jobs' }, { provider: 'consider', careers_url: 'http://jobs.acme-vc.example/jobs' }, { provider: 'consider', careers_url: 'https://u:p@jobs.acme-vc.example/jobs' }, { provider: 'consider' }]) {
+    assert.equal(consider.detect(bad), null, `claimed ${JSON.stringify(bad)}`);
+  }
+  assert.deepEqual(considerQuery({ title: 'backend', roles: 'software-engineer', functions: ['Engineering'], locations: ['Europe', 'Kosovo'], remote: true, posted_days: 14 }),
+    { titlePrefix: 'backend', jobTypes: ['software-engineer'], jobFunctions: ['Engineering'], locations: ['Europe', 'Kosovo'], remoteOnly: true, postedSince: 'P14D' });
+  assert.deepEqual(considerQuery({ remote: 'hybrid-or-remote' }), { hybridOrRemoteOnly: true });
+  for (const bad of [{}, { remote: false }, { posted_days: 1.5 }, { remote: 'no' }, { region: ['Europe'] }, { locations: ['x'.repeat(81)] }, [], null]) {
+    assert.throws(() => considerQuery(bad), /^Error: consider: /, `accepted ${JSON.stringify(bad)}`);
+  }
+});
+
+await test('consider: the page\'s cookie, token and board go back with each search; pages follow the cursor to max_pages; no redirects', async () => {
+  const ctx = considerCtx(({ meta, query }) => {
+    if (query.locations?.[0] === 'Kosovo') return { jobs: [considerRow({ jobId: '1' }), considerRow({ jobId: 'k', title: 'Only in Kosovo' })], total: 2, meta: { size: 100 }, errors: [] };
+    const page = meta.sequence ? Number(meta.sequence.slice(1)) : 1;
+    return { jobs: [considerRow({ jobId: String(page), title: `Engineer ${page}` })], total: 500, meta: { size: 100, sequence: `p${page + 1}` }, errors: [] };
+  });
+  const entry = { ...CONSIDER, max_pages: 2, queries: [{ remote: true, functions: ['Engineering'] }, { locations: ['Kosovo'] }] };
+  const warned = []; const warn = console.warn; console.warn = (m) => warned.push(String(m));
+  let jobs;
+  try { jobs = await providers.get('consider').fetch(entry, ctx); } finally { console.warn = warn; }
+  assert.equal(ctx.calls[0].url, 'https://jobs.acme-vc.example/jobs');
+  const searches = ctx.calls.slice(1);
+  assert.equal(searches.length, 3); // two pages of the first query, one of the second
+  for (const c of [ctx.calls[0], ...searches]) assert.equal(c.opts.redirect, 'error');
+  for (const c of searches) {
+    assert.equal(c.url, 'https://jobs.acme-vc.example/api-boards/search-jobs'); assert.equal(c.opts.method, 'POST');
+    assert.equal(c.opts.headers.cookie, 'session=abc; session.sig=def'); assert.equal(c.opts.headers['x-csrf-token'], 'ZdvKhFNh-CPP1UGg4J2U');
+    assert.deepEqual(c.body.board, { id: 'acme-vc', isParent: true });
+  }
+  assert.deepEqual(searches.map((c) => c.body.meta), [{ size: 100 }, { size: 100, sequence: 'p2' }, { size: 100 }]);
+  assert.deepEqual(jobs.map((j) => j.title), ['Engineer 1', 'Engineer 2', 'Only in Kosovo']); // jobId 1 came back twice, once
+  assert.equal(warned.length, 1); assert.match(warned[0], /matches 500, read the first 200/);
+  const probe = considerCtx(() => ({ jobs: [considerRow({})], total: 500, meta: { sequence: 'p2' }, errors: [] }));
+  await providers.get('consider').fetch(entry, { ...probe, maxPages: 1 }); assert.equal(probe.calls.length, 2);
+});
+
+await test('consider: rows link to the employer\'s posting; a search without a job list, a page that is not a board, a bad entry all say so', async () => {
+  const { considerJobs, parseConsiderPage } = await import('./providers/consider.mjs');
+  assert.deepEqual(considerJobs([
+    considerRow({ remote: true, locations: ['', 'Berlin', 'Berlin, Germany', 'Kosovo'], salary: { minValue: 90000, maxValue: 120000, period: { value: 'year' }, currency: { value: 'eur' } } }),
+    considerRow({ jobId: '2', url: 'https://jobs.ashbyhq.com/acme/9f3c/application', salary: { minValue: 50, maxValue: 70, period: { value: 'hour' }, currency: { value: 'USD' } }, timeStamp: 'soon' }),
+    considerRow({ jobId: '3', url: 'javascript:alert(1)', applyUrl: 'http://acme.example/3' }),
+    considerRow({ jobId: '4', title: '' }), null, 'row',
+  ]), [
+    { title: 'Backend Engineer', url: 'https://job-boards.greenhouse.io/acme/jobs/1', company: 'Acme', location: 'Remote: Berlin, Germany; Kosovo', id: 'acme/1', postedAt: Date.parse('2026-11-12T10:00:00Z'), salary: { min: 90000, max: 120000, currency: 'EUR' } },
+    { title: 'Backend Engineer', url: 'https://jobs.ashbyhq.com/acme/9f3c', company: 'Acme', location: 'Kosovo', id: 'acme/2' },
+  ]);
+  assert.throws(() => parseConsiderPage('<html>Just a moment…</html>'), /no serverInitialData/);
+  assert.throws(() => parseConsiderPage('<script>serverInitialData = {"board":{"id":"acme-vc"}}</script>'), /no board id or no CSRF token/);
+  const consider = providers.get('consider');
+  await assert.rejects(() => consider.fetch(CONSIDER, considerCtx(() => ({ errors: [{ code: 'BOARDS_JOBS_ERROR' }] }))), /no job list \(BOARDS_JOBS_ERROR\)/);
+  const untouched = considerCtx(() => ({ jobs: [] }));
+  await assert.rejects(() => consider.fetch({ ...CONSIDER, careers_url: 'http://jobs.acme-vc.example/jobs' }, untouched), /careers_url must be the board's https address/);
+  await assert.rejects(() => consider.fetch({ ...CONSIDER, queries: [{ nope: 1 }] }, untouched), /unknown query key "nope"/);
+  assert.equal(untouched.calls.length, 0, 'a bad entry must not reach the network');
+  assert.deepEqual(await consider.fetch(CONSIDER, considerCtx(() => ({ jobs: [], total: 0, meta: {}, errors: [] }))), []);
+});
+
 const TELEGRAFI_FEED = `<?xml version="1.0" encoding="UTF-8" ?><rss version="2.0"><channel><title>Telegrafi Jobs - Job Board</title>
   <item><title><![CDATA[Backend Developer (C# & .NET) at Acme sh.p.k]]></title>
     <link>https://jobs.telegrafi.com/companies/acme/jobs/backend-developer-1</link><pubDate>Thu, 05 Nov 2026 02:00:00 GMT</pubDate>
