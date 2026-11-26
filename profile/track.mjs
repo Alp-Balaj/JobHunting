@@ -59,7 +59,7 @@ if (!app) { console.error(`no application matching "${slug}". node track.mjs lis
 const status = opt('--status');
 if (status && !STATUSES.includes(status)) { console.error(`status must be one of ${STATUSES.join('|')}`); process.exit(1); }
 const interview = opt('--interview');
-if (interview && !/^\d{4}-\d{2}-\d{2}$/.test(interview)) { console.error('interview must be YYYY-MM-DD'); process.exit(1); }
+if (interview && !isDay(interview)) { console.error('interview must be a real day, YYYY-MM-DD'); process.exit(1); }
 const followUp = opt('--follow-up');
 if (followUp !== undefined && followUp !== FOLLOW_UP_NONE && !isDay(followUp)) { console.error('--follow-up must be a real day, YYYY-MM-DD, or none to dismiss it'); process.exit(1); }
 const note = opt('--note');
