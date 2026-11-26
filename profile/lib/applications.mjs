@@ -339,6 +339,7 @@ export function saveApplications(apps) {
 export function upsertApplication(entry) {
   const apps = loadApplications().filter((a) => a.slug !== entry.slug);
   apps.unshift(entry);
+  saveApplications(apps);
   return apps;
 }
 
