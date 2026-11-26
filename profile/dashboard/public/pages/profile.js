@@ -19,7 +19,7 @@ function viewProfile(arg) {
   pfSel = has(want) ? want : has(pfSel) ? pfSel : (files[0]?.path || null);
   const f = pfFile(); let group = null;
   const tabs = files.map((x) => {
-    const head = x.group !== group && x.group !== 'Profile' ? `<span class="doc-group">${esc(x.group)}</span>` : ''; group = x.group;
+    const head = x.group !== group && x.group !== 'Profile' ? `<span class="doc-group" role="presentation">${esc(x.group)}</span>` : ''; group = x.group;
     return `${head}<a href="#profile/${encodeURIComponent(x.path)}" class="doc-tab${x.path === pfSel ? ' active' : ''}" data-pf="${esc(x.path)}" title="${esc(x.path)}"><span class="dot${pfDirty(x.path) ? ' dirty' : ''}"></span>${esc(x.label)}</a>`;
   }).join('');
   const notes = pfNotes.get(pfSel) || [];
@@ -28,16 +28,17 @@ function viewProfile(arg) {
   return `
   <header class="head"><div><h1>Profile</h1><p class="lede">What every CV is assembled from: profile.yml and the shared blocks. Each save is checked first. Claude edits the same files through the desk.</p></div><button class="btn" data-act="pf-new">${I('plus')}New block</button></header>
   <nav class="doc-tabs" aria-label="Profile files">${tabs}</nav>
-  ${f ? `<section class="cv">
+  ${f ? `<section class="cv pf-cv anim-fade">
     <div class="cv-bar">
-      <div class="cv-id"><span class="cv-name">${esc(f.path)}</span><span class="cv-state" id="pf-state"></span></div>
+      <div class="cv-id"><span class="cv-name">${esc(f.path)}</span><span class="cv-state pf-state" id="pf-state" role="status" aria-live="polite"></span></div>
       <div class="seg cv-panes" role="group" aria-label="Pane">${[['editor', 'Editor'], ['pdf', 'About']].map(([p, l]) => `<button class="${pfPane === p ? 'active' : ''}" data-act="pf-pane" data-pane="${p}">${l}</button>`).join('')}</div>
-      ${ro ? '<span class="cv-state">Read-only</span>' : '<button class="btn primary" id="pf-save" data-act="pf-save" title="Ctrl or ⌘ S">Save</button>'}
+      ${ro ? '<span class="pf-ro">Read-only</span>' : '<button class="btn primary" id="pf-save" data-act="pf-save" title="Ctrl or ⌘ S">Save</button>'}
     </div>
     <div class="cv-split" data-pane="${pfPane}">
       <textarea id="pf-text" spellcheck="false" autocapitalize="off" aria-label="${esc(f.path)}" disabled${ro ? ' readonly' : ''}></textarea>
-      <div class="cv-out pf-about">
-        <p>${esc(PF_ABOUT[f.kind] || '')}</p>
+      <div class="cv-out pf-about anim-slide-up">
+        <span class="pf-kind">${esc({ profile: 'Profile', block: 'CV block', readonly: 'Generated', portals: 'Scan config', filters: 'Scan config' }[f.kind] || 'File')}</span>
+        <p class="pf-lead">${esc(PF_ABOUT[f.kind] || '')}</p>
         ${f.kind === 'block' ? `<h3>Where it prints</h3>
           <p>${f.entry ? `In profile.yml as <b>${esc(f.entry)}</b>.` : `<span class="warn">No profile.yml entry points at it yet.</span> Add it under history or projects with <code>block: ${esc(f.path.replace(/^cv\//, ''))}</code>.`}</p>
           <p>${f.inputBy.length ? `Input by ${f.inputBy.map((s) => `<a href="#cvs/${esc(s)}">${esc(s)}</a>`).join(', ')}. Rebuild those to see the change.` : 'No application CV inputs it today.'}</p>
@@ -57,8 +58,10 @@ function fillPf() {
 function pfMark() {
   const f = pfFile(); const d = docs.get(`p:${pfSel}`); const st = $('#pf-state'); if (!f || !st) return;
   const dirty = pfDirty(pfSel);
+  if (st.classList.contains('saving')) return;
+  st.classList.remove('err');
   st.textContent = dirty ? 'Unsaved changes' : d?.saved ? `Saved ${ago(d.saved)}` : `Edited ${ago(f.updated)}`;
-  st.classList.toggle('dirty', dirty);
+  st.classList.toggle('dirty', dirty); st.classList.toggle('ok', !dirty && !!d?.saved);
   const b = $('#pf-save'); if (b) b.disabled = !dirty;
   const dot = $(`.doc-tab[data-pf="${CSS.escape(pfSel)}"] .dot`); if (dot) dot.className = `dot${dirty ? ' dirty' : ''}`;
 }
@@ -74,15 +77,22 @@ async function loadPf() {
 }
 async function pfSave() {
   const p = pfSel; const d = docs.get(`p:${p}`); if (!d || !pfDirty(p)) return;
-  const body = d.draft;
+  const body = d.draft; const st = $('#pf-state'); const sb = $('#pf-save');
+  if (st) { st.className = 'cv-state pf-state saving'; st.textContent = 'Saving'; } sb?.classList.add('loading');
   try {
-    const r = await putChecked(`/api/file?path=${encodeURIComponent(p)}`, body, d, p.split('/').pop()); if (!r) return;
+    const r = await putChecked(`/api/file?path=${encodeURIComponent(p)}`, body, d, p.split('/').pop());
+    if (!r) { st?.classList.remove('saving'); sb?.classList.remove('loading'); pfMark(); return; }
     d.text = body; d.hash = r.hash; d.saved = r.saved;
     pfNotes.set(p, r.warnings || []);
     toast(r.warnings?.length ? `Saved, with ${plural(r.warnings.length, 'note')} beside the editor` : 'Saved');
+    st?.classList.remove('saving'); sb?.classList.remove('loading'); pfMark();
     await load();   // where each block prints, and the file times, follow from what was saved
     d.mtime = pfFile()?.updated ?? d.mtime;
-  } catch (e) { toast(e.status === 422 ? `Not saved. ${e.message}` : e.message, { error: true }); }
+  } catch (e) {
+    const s2 = $('#pf-state'); if (s2 && pfSel === p) { s2.className = 'cv-state pf-state err'; s2.textContent = e.status === 422 ? 'Not saved: fix the file' : 'Not saved'; }
+    $('#pf-save')?.classList.remove('loading');
+    toast(e.status === 422 ? `Not saved. ${e.message}` : e.message, { error: true });
+  }
 }
 function askBlock() {
   modal(`<form id="nb-form"><h2>New block</h2>
