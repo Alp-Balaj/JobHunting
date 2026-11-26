@@ -92,7 +92,7 @@ const lessonsToWrite = () => [...new Set([...S.applications.filter(isOpen).flatM
 
 // ───────────────────────────── data ─────────────────────────────
 async function api(path, opts) {
-  const r = await fetch(path, { headers: { 'content-type': 'application/json' }, ...opts });
+  const r = await fetch(path, { ...opts, headers: { 'content-type': 'application/json', 'x-desk': '1', ...(opts?.headers) } });
   const body = await r.json().catch(() => ({}));
   if (r.status === 401 && body.needsPassphrase) { await login(); return api(path, opts); }
   if (!r.ok) throw Object.assign(new Error(body.error || `HTTP ${r.status}`), { status: r.status, body });
@@ -110,6 +110,13 @@ async function act(body) {
   } catch (e) { toast(e.message, { error: true }); load().catch(() => render()); }   // drop whatever was shown ahead of the server
 }
 
+// Log out button, shown only when the desk has a passphrase.
+fetch('/api/session').then((r) => r.json()).then((d) => {
+  if (!d.passphrase) return;
+  const out = async () => { await fetch('/api/logout', { method: 'POST', headers: { 'content-type': 'application/json', 'x-desk': '1' }, body: '{}' }); location.reload(); };
+  for (const host of document.querySelectorAll('.side-foot, .mbar')) { const b = document.createElement('button'); b.className = 'btn small'; b.textContent = 'Log out'; b.onclick = out; host.append(b); }
+}).catch(() => {});
+
 let loginP = null;
 function login() {
   return loginP ||= new Promise((resolve) => {
@@ -118,7 +125,7 @@ function login() {
       ${SHEET_ERR}<div class="sheet-foot"><button class="btn primary" type="submit">Unlock</button></div></form>`, (box) => {
       $('#pp-form', box).onsubmit = async (e) => {
         e.preventDefault();
-        const r = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ passphrase: $('#pp', box).value }) });
+        const r = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-desk': '1' }, body: JSON.stringify({ passphrase: $('#pp', box).value }) });
         if (r.ok) { closeModal(); resolve(); } else { sheetError(box, 'Wrong passphrase.', '#pp'); $('#pp', box).select(); }
       };
       $('#pp', box).focus();
