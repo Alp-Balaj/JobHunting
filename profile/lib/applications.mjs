@@ -20,10 +20,16 @@ export const FOLLOW_UP_DAYS = 7;    // default follow-up: this many days after a
 export const FOLLOW_UP_NONE = 'none'; // followUp value: dismissed. Suppresses the applied + FOLLOW_UP_DAYS default.
 // No reply this many days after applying: the desk suggests marking it ghosted. Env GHOST_DAYS, default 21.
 export const GHOST_DAYS = Number(process.env.GHOST_DAYS) || 21;
+export const HISTORY_MAX = 100;     // status changes kept per application (newest)
+export const LOG_MAX = 200;         // activity log entries kept per application (newest)
+export const CONTACTS_MAX = 20;
 const LIVE_STATES = ['applied', 'saved'];
 const LEGACY_STATUS = { drafted: 'saved', sent: 'applied', interview: 'screening' };
 const BUCKET_RANK = { overdue: 0, today: 1, week: 2 };
 export const CHANNELS = ['linkedin', 'email', 'referral', 'company-site', 'other'];
+
+/** Archived by hand, or closed (accepted, declined, rejected, ghosted, withdrawn): out of the working list, deletable. */
+export const isArchived = (a) => a.archived === true || CLOSED_STATUSES.includes(a.status);
 
 /** A status as it is today: old values (drafted, sent, interview) map to the new ones; anything else passes through. */
 export const normalizeStatus = (s) => LEGACY_STATUS[s] ?? s;
@@ -45,6 +51,7 @@ export function touchStatus(a, status, opts = {}) {
     const e = { status, at: stamp() };
     if (opts.note) e.note = String(opts.note).slice(0, 300);
     a.history.push(e);
+    if (a.history.length > HISTORY_MAX) a.history = a.history.slice(-HISTORY_MAX);
   }
   if (status === 'rejected') { if (opts.rejectionReason) a.rejectionReason = String(opts.rejectionReason).slice(0, 300); }
   else delete a.rejectionReason;
@@ -98,6 +105,66 @@ export function migrateApplication(a) {
 }
 
 const dayOf = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : (v ? String(v).slice(0, 10) : null));
+const list = (x) => (Array.isArray(x) ? x : []);
+const bad = (msg) => Object.assign(new Error(msg), { code: 400 });
+const trimCap = (v, max) => (v === undefined || v === null ? '' : String(v).trim().slice(0, max));
+
+/** The latest day anything happened to an application (YYYY-MM-DD), or '' when nothing is recorded. */
+export function lastActivity(a) {
+  const days = [a.updated, a.sent, a.created, ...list(a.log).map((x) => x?.at), ...list(a.history).map((x) => x?.at)].map(dayOf).filter(Boolean);
+  return days.sort().at(-1) ?? '';
+}
+
+/** Validate and tidy a contacts list from the page. Throws 400 on bad input; contacts with every field empty are dropped. */
+export function cleanContacts(input) {
+  if (!Array.isArray(input)) throw bad('contacts is a list');
+  const out = [];
+  for (const c of input) {
+    if (!c || typeof c !== 'object' || Array.isArray(c)) throw bad('each contact is an object with name, role, email and link');
+    const r = { name: trimCap(c.name, 120), role: trimCap(c.role, 120), email: trimCap(c.email, 200), link: trimCap(c.link, 500) };
+    if (!r.name && !r.role && !r.email && !r.link) continue;
+    if (r.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.email)) throw bad(`not an email: ${r.email}`);
+    if (r.link && !/^https?:\/\/\S+$/i.test(r.link)) throw bad('a contact link must start with http:// or https://');
+    out.push(r);
+  }
+  if (out.length > CONTACTS_MAX) throw bad(`at most ${CONTACTS_MAX} contacts`);
+  return out;
+}
+
+/** Validate and tidy a salary from the page. Returns null when nothing is set (the caller deletes the key). Throws 400 on bad input. */
+export function cleanSalary(input) {
+  if (input === null) return null;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw bad('salary is an object');
+  const num = (v, label) => {
+    if (v === undefined || v === null || (typeof v === 'string' && !v.trim())) return null;
+    const n = typeof v === 'number' ? v : Number(String(v).trim());
+    if (!Number.isFinite(n) || n < 0) throw bad(`salary ${label} is a number, zero or more`);
+    return n;
+  };
+  const min = num(input.min, 'min'); const max = num(input.max, 'max');
+  if (min !== null && max !== null && min > max) throw bad('salary min is above max');
+  const r = { min, max, currency: trimCap(input.currency, 8), text: trimCap(input.text, 200) };
+  const out = Object.fromEntries(Object.entries(r).filter(([, v]) => v !== null && v !== ''));
+  return Object.keys(out).length ? out : null;
+}
+
+/** Append an activity log entry (text 1..1000 characters, trimmed); the oldest go past LOG_MAX. */
+export function addLog(a, text) {
+  const t = String(text ?? '').trim();
+  if (t.length < 1 || t.length > 1000) throw bad('a log entry is 1 to 1000 characters');
+  a.log = [...list(a.log), { at: new Date().toISOString(), text: t }].slice(-LOG_MAX);
+  return a;
+}
+
+/** Remove a log entry by its index, or by its `at` timestamp. Throws 404 when nothing matches. */
+export function removeLog(a, key) {
+  if (typeof key !== 'number' && typeof key !== 'string') throw bad('removeLog is an index or a timestamp');
+  const before = list(a.log);
+  const after = typeof key === 'number' ? before.filter((_, i) => i !== key) : before.filter((x) => x?.at !== key);
+  if (after.length === before.length) throw Object.assign(new Error('no such log entry'), { code: 404 });
+  a.log = after;
+  return a;
+}
 const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
 const addDays = (day, n) => new Date(Date.parse(day) + n * 86400000).toISOString().slice(0, 10);
 const sentDayOf = (a) => dayOf(a.sent) ?? dayOf(a.updated) ?? dayOf(a.created);
@@ -258,15 +325,20 @@ export function migrateApplicationsFile() {
 }
 
 export function saveApplications(apps) {
-  const header = `# applications.yml — every application CV tailor.mjs produced, newest first.\n# status: ${STATUSES.join(' | ')}.  history: [{status | event, at, note?}], oldest first: every status change, interview, follow-up, follow-up done, next round and outcome.  rejectionReason: why, when rejected.  interview: YYYY-MM-DD once you have one; brian-brennt sprints toward the nearest.\n# committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.\n# cv: the tailored file in cv/applications this one goes out with, when it is not its own <slug>.tex (two applications can share one). null: the master CV (cv/master), the default.\n# unlisted: skills the posting names that Alp lacks and a shared CV does not list, so nothing is claimed and nothing is owed.\n# updated: YYYY-MM-DD of the last status or interview change (staleness counts from it). followUp: YYYY-MM-DD to chase it (default: sent + 7 days); none: dismissed, no follow-up.
-# ghosted: no reply GHOST_DAYS (env, default 21) after applying; the desk suggests it, a status change makes it so.\n# note: free text, up to 2000 characters, for yourself.\n# origin: 'job' or 'manual' when recorded without tailoring (no CV unless one is attached later); absent = tailored with tailor.mjs.\n# sent: YYYY-MM-DD the application went out (date applied). url: the posting or application link. channel: linkedin | email | referral | company-site | other.\n# salary, terms (location / remote terms), contact: { name, link } (link = email or LinkedIn URL). All optional.\n# Edit by hand or with: node track.mjs <slug> --status applied --interview 2026-11-20\n`;
+  const header = `# applications.yml — every application CV tailor.mjs produced, newest first.\n# status: ${STATUSES.join(' | ')}.  history: [{status | event, at, note?}], oldest first: every status change, interview, follow-up, follow-up done, next round and outcome. log: [{at, text}] activity and notes, newest last.  rejectionReason: why, when rejected.  interview: YYYY-MM-DD once you have one; brian-brennt sprints toward the nearest.\n# committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.\n# cv: the tailored file in cv/applications this one goes out with, when it is not its own <slug>.tex (two applications can share one). null: the master CV (cv/master), the default.\n# unlisted: skills the posting names that Alp lacks and a shared CV does not list, so nothing is claimed and nothing is owed.\n# updated: YYYY-MM-DD of the last status or interview change (staleness counts from it). followUp: YYYY-MM-DD to chase it (default: sent + 7 days); none: dismissed, no follow-up.\n# note: free text, up to 2000 characters, for yourself.\n# ghosted: no reply GHOST_DAYS (env, default 21) after applying; the desk suggests it, a status change makes it so.
+# origin: 'job' or 'manual' when recorded without tailoring (no CV unless one is attached later); absent = tailored with tailor.mjs.
+# sent: YYYY-MM-DD the application went out (date applied). url: the posting or application link. channel: linkedin | email | referral | company-site | other.
+# contact: { name, link } (link = email or LinkedIn URL), terms: location / remote terms. All optional.
+# archived: true + archivedAt: YYYY-MM-DD once it is out of the working list (closed statuses count as archived too).
+# contacts: [{name, role, email, link}] up to 20.  salary: {min, max, currency, text}, or a plain string.
+# Edit by hand or with: node track.mjs <slug> --status applied --interview 2026-11-20
+`;
   writeFileSync(FILE, header + yaml.dump({ applications: apps }, { lineWidth: 120, noRefs: true }));
 }
 
 export function upsertApplication(entry) {
   const apps = loadApplications().filter((a) => a.slug !== entry.slug);
   apps.unshift(entry);
-  saveApplications(apps);
   return apps;
 }
 
@@ -376,7 +448,7 @@ export function freezePdf(pipeline, a) {
 export function buildTargets(pipeline) {
   const skills = loadSkills();
   const byId = new Map(skills.map((s) => [s.id, s]));
-  const open = loadApplications().filter((a) => !['offer', ...CLOSED_STATUSES].includes(a.status));
+  const open = loadApplications().filter((a) => a.status !== 'offer' && !isArchived(a));
   return {
     generatedAt: new Date().toISOString(),
     applications: open.map((a) => ({

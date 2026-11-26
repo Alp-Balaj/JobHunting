@@ -49,6 +49,9 @@ const ICONS = {
   building: '<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/>',
   trash: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/>',
   left: '<path d="m15 18-6-6 6-6"/>',
+  filter: '<path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/>',
+  table: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18"/><path d="M9 4v16"/>',
+  archive: '<rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
   user: '<circle cx="12" cy="8" r="4.5"/><path d="M20 21a8 8 0 0 0-16 0"/>',
   rss: '<path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1.5"/>',
   inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
@@ -87,7 +90,7 @@ const workable = (j) => j.elig?.level === 'eligible' || j.elig?.level === 'likel
 const SCOPES = { all: () => true, new: (j) => j.isNew, wanted: (j) => j.wanted, kosovo: (j) => j.kosovo, apply: workable, tracked: (j) => !!S.companies[j.companyKey]?.tracked, nojd: (j) => j.jd?.status !== 'ok' };
 const ELIG_LABEL = { eligible: 'Eligible', likely: 'Likely', unclear: 'Unclear', blocked: 'Blocked' };
 const IN_INTERVIEW = ['screening', 'technical', 'final'];
-const isOpen = (a) => !['offer', 'accepted', 'declined', 'rejected', 'ghosted', 'withdrawn'].includes(a.status);
+const isOpen = (a) => !['offer', 'accepted', 'declined', 'rejected', 'ghosted', 'withdrawn'].includes(a.status) && !archivedOf(a);
 const skillName = (id) => nm(S.skills.find((s) => s.id === id)?.name ?? id);
 // Skills with nothing to drill yet: committed on an open application without a pack, or a skeleton waiting for one.
 const lessonsToWrite = () => [...new Set([...S.applications.filter(isOpen).flatMap((a) => a.committedSkills.filter((s) => !s.hasPack).map((s) => s.id)), ...S.pendingPacks])];
@@ -167,7 +170,7 @@ function toast(msg, opt = {}) {
 }
 let modalFree = true;   // false: only its own buttons close it (the passphrase)
 let modalFrom = null;   // what had the keyboard before the sheet opened
-const BEHIND = ['.app', '#inspector', '#runbar'];
+const BEHIND = ['.app', '#inspector', '#appdrawer', '#runbar'];
 const SHEET_ERR = '<p class="sheet-note warn" id="m-err" role="alert" hidden></p>';
 function sheetError(box, msg, field) { const p = $('#m-err', box); p.textContent = msg; p.hidden = false; if (field) $(field, box).focus(); }
 function modal(html, bind, free = true) {
@@ -325,13 +328,13 @@ function askSlug(job, onOk) {
 }
 
 // ───────────────────────────── frame ─────────────────────────────
-function route() { return (location.hash || '#overview').slice(1).split('/'); }
+function route() { return (location.hash || '#overview').slice(1).split('?')[0].split('/'); }   // #applications?view=board is the tab plus a query
 
 function render() {
   if (!S) return;
   const [tab, arg] = route();
   const name = TABS.some(([id]) => id === tab) ? tab : 'overview';
-  const view = $('#view');
+  const view = $('#view'); view.removeAttribute('aria-busy');
   if (name !== lastTab) moreOpen = false;
   paintNav(name); paintScan(); paintAbout();
   const fn = { overview: viewOverview, jobs: viewJobs, companies: viewCompanies, sources: viewSources, applications: viewApplications, stats: () => window.DeskStats.view(), cvs: viewCvs, profile: viewProfile, learning: viewLearning, skills: viewSkills }[name];
@@ -341,6 +344,7 @@ function render() {
   if ((name === 'applications' || name === 'learning') && !H) loadHearings();
   if (name !== lastTab) { lastTab = name; window.scrollTo(0, 0); view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter'); }
   renderInspector();
+  paintAppDrawer(name === 'applications' ? arg : null);
 }
 function paintNav(tab) {
   const counts = {
@@ -1062,26 +1066,329 @@ const hist = (a) => {
   const h = [...(a.history || [])].reverse().sort((x, y) => (y.date > x.date ? 1 : y.date < x.date ? -1 : 0));
   return h.length ? `<details class="app-hist"><summary>History, ${plural(h.length, 'entry', 'entries')}</summary><ul class="rows">${h.map(histItem).join('')}</ul></details>` : '';
 };
-function viewApplications() {
-  // Open applications that want a follow-up or have gone quiet come first; then the rest; closed ones last.
-  const rank = (a) => (!isOpen(a) ? 2 : a.health?.followUpDue || a.health?.stale ? 0 : 1);
-  const apps = [...S.applications].sort((x, y) => rank(x) - rank(y));
-  return `
-  <header class="head"><div><h1>Applications</h1><p class="lede">Every application, the CV it goes out with, and where it stands. Set an interview date and brian-brennt starts counting down to it.</p></div><button class="btn primary" data-act="app-add">${I('plus')}Add application</button></header>
-  ${calendarFeed('feed-top')}
-  ${apps.length ? `<div class="list apps">
-    <div class="list-head apps-head"><span>Company</span><span>Status</span><span>Interview</span><span>Match</span><span>Committed to learn</span><span></span></div>
-    ${apps.map((a) => `<div class="app-row">
-      <div class="app-who">${a.companyKey ? `<a class="title" href="#companies/${esc(a.companyKey)}">${esc(a.company)}</a>` : `<div class="title">${esc(a.company)}</div>`}<a href="${href(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a><div class="sub">Created ${shortDate(a.created)}${a.sent ? `, sent ${shortDate(a.sent)}` : ''}</div>${appFacts(a)}
-        <div class="sub">${a.cvPdf ? `CV: <a href="${esc(a.cvPdf)}" target="_blank" rel="noopener">${a.cvSource === 'tailored' ? `tailored (${esc(a.cvSlug)})` : 'Master CV'}</a>` : 'CV: none yet'}</div>${hist(a)}</div>
-      <div><div class="cell-label">Status</div><select class="st st-${esc(a.status)}" id="st-${esc(a.slug)}" data-status="${esc(a.slug)}" aria-label="Status of the ${esc(a.company)} application">${S.statuses.map((s) => `<option value="${esc(s)}"${a.status === s ? ' selected' : ''}>${esc(cap(s))}</option>`).join('')}</select></div>
-      <div class="app-int"><div class="cell-label">Interview</div><input type="date" id="iv-${esc(a.slug)}" data-interview="${esc(a.slug)}" value="${esc(a.interview || '')}" aria-label="Interview date with ${esc(a.company)}">${isDay(a.interview) ? `<span class="sub">${cap(until(a.interview))}</span>` : ''}<div class="app-fu"><div class="cell-label">Follow up</div><input type="date" id="fu-${esc(a.slug)}" data-followup="${esc(a.slug)}" value="${esc(a.followUp || '')}" aria-label="Follow-up date for ${esc(a.company)}">${healthChips(a)}</div></div>
-      <div class="app-match"><div class="cell-label">Match</div>${cov(a.coverage)}</div>
-      <div class="app-skills"><div class="cell-label">Committed to learn</div><div class="chips">${a.committedSkills.map(packChip).join('') || '<span class="faint small">Nothing: you have it all</span>'}</div>${hearingCount(a)}${a.unlistedSkills.length ? `<div class="sub" title="The posting names these and you lack them, but the CV this application goes out with does not list them, so they are not commitments">Also asked for, not on this CV: ${esc(a.unlistedSkills.map((s) => nm(s.name)).join(', '))}</div>` : ''}</div>
-      <div class="app-actions">${a.cvPdf ? `<a class="btn small" href="${esc(a.cvPdf)}" target="_blank" rel="noopener">${I('external')}${a.cvSource === 'tailored' ? 'Tailored CV' : 'Master CV'}</a>` : ''}${a.pdf ? `<a class="btn small" href="/pdf/${esc(a.pdf)}" target="_blank" title="The CV as it was sent${a.sent ? ` on ${esc(a.sent)}` : ''}">Sent CV</a>` : ''}${a.cvSlug ? `<a class="btn small" href="#cvs/${esc(a.cvSlug)}">${I('pencil')}Edit CV</a>` : ''}${isOpen(a) && ['applied', ...IN_INTERVIEW].includes(a.status) ? `<button class="btn small" data-act="followed-up" data-slug="${esc(a.slug)}" title="Logs a follow-up and sets the next one a week out">Followed up</button>` : ''}<button class="btn small" data-act="app-edit" data-slug="${esc(a.slug)}" aria-label="Edit the details of the ${esc(a.company)} application">Edit details</button><span class="brk"></span><button class="btn small" data-act="app-cv" data-slug="${esc(a.slug)}" title="Pick the CV this application goes out with">Change CV</button><button class="btn small icon danger" data-act="app-delete" data-slug="${esc(a.slug)}" aria-label="Delete the ${esc(a.company)} application" title="Delete this application">${I('trash')}</button></div>
-    </div>`).join('')}
-  </div>${hearingNote()}` : `<div class="card"><div class="empty">No applications yet. Add one you sent by hand, or mark a posting applied in Jobs.</div><div class="empty-act"><button class="btn primary" data-act="app-add">${I('plus')}Add application</button></div></div>`}`;
+// lives in the hash query (#applications?view=board&q=...); a bare #applications falls back to what was last used here.
+const AP_DEF = { view: 'board', q: '', status: '', source: '', from: '', to: '', sort: 'activity', dir: 'desc', arch: '' };
+const AP_KEYS = Object.keys(AP_DEF);
+const AP_SORT_LABEL = { applied: 'Applied date', activity: 'Last activity', company: 'Company' };
+const CLOSED = ['accepted', 'declined', 'rejected', 'ghosted', 'withdrawn'];          // statuses that put an application in Archived
+const STAGES = ['saved', 'applied', 'screening', 'technical', 'final', 'offer'];     // the open board columns, in order
+const EMPTY_COL = { saved: 'No CV saved and waiting.', applied: 'Nothing waiting to hear back.', screening: 'No screening yet.', technical: 'No technical round yet.', final: 'No final round yet.', offer: 'No offer yet.' };
+const SOURCE_LABEL = { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', workable: 'Workable', smartrecruiters: 'SmartRecruiters', linkedin: 'LinkedIn' };
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const CT_FIELDS = ['name', 'role', 'email', 'link'];
+let apPop = false; let boardStage = null; let drawerFor = null; let drawerTab = 'overview'; let apReturn = null;
+const apDraft = new Map();                                    // slug → contacts being edited and not yet saved
+const apSalDraft = new Map();                                 // slug → salary fields being edited and not yet saved
+let archOpen = false; try { archOpen = localStorage.getItem('desk-apps-archived') === '1'; } catch { /* private window */ }
+const saveArchOpen = () => { try { localStorage.setItem('desk-apps-archived', archOpen ? '1' : '0'); } catch { /* private window */ } };
+
+const archivedOf = (a) => !!(a.archivedView ?? (a.archived || CLOSED.includes(a.status)));
+const appDay = (a) => String(a.sent || a.created || '').slice(0, 10);          // the applied date: sent, else created
+const actOf = (a) => a.lastActivity || a.updated || a.sent || a.created || '';
+const ts = (x) => Date.parse(x) || 0;
+const colOf = (a) => (archivedOf(a) ? 'archived' : STAGES.includes(a.status) ? a.status : 'saved');
+const srcLabel = (s) => (s ? (Object.hasOwn(SOURCE_LABEL, String(s).toLowerCase()) ? SOURCE_LABEL[String(s).toLowerCase()] : cap(String(s).replace(/[-_]+/g, ' '))) : '');
+const sourceChip = (a) => (a.source ? `<span class="chip">${esc(srcLabel(a.source))}</span>` : '');
+const sinceAct = (a) => (isDay(actOf(a)) ? until(actOf(a)) : '');
+const stamp = (iso) => {
+  if (!iso) return '';
+  if (!String(iso).includes('T')) return shortDate(iso);
+  const d = new Date(iso); return Number.isNaN(d.getTime()) ? esc(iso) : d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+};
+
+// The toolbar state: the hash query when it has one, else the last state used on this desk.
+function routeQuery() { return new URLSearchParams(location.hash.split('?')[1] || ''); }
+function AP() {
+  const qs = routeQuery(); const has = AP_KEYS.some((k) => qs.has(k));
+  let src = {};
+  if (has) src = Object.fromEntries(qs);
+  else { try { src = JSON.parse(localStorage.getItem('desk-apps') || '{}') || {}; } catch { src = {}; } }
+  const s = { ...AP_DEF };
+  for (const k of AP_KEYS) if (src[k] != null) s[k] = String(src[k]);
+  if (!['board', 'table'].includes(s.view)) s.view = 'board';
+  if (!Object.hasOwn(AP_SORT_LABEL, s.sort)) s.sort = 'activity';
+  if (!['asc', 'desc'].includes(s.dir)) s.dir = 'desc';
+  s.from = isDay(s.from) ? s.from.slice(0, 10) : ''; s.to = isDay(s.to) ? s.to.slice(0, 10) : '';
+  s.arch = s.arch ? '1' : '';
+  return s;
 }
+function apQuery(s) { const qs = new URLSearchParams(); for (const k of AP_KEYS) if (s[k] && s[k] !== AP_DEF[k]) qs.set(k, s[k]); const t = qs.toString(); return t ? `?${t}` : ''; }
+// Replace the query without a hashchange (so typing keeps its place); the redraw keeps the focused field.
+function apSet(patch) {
+  const next = { ...AP(), ...patch }; const slug = route()[1];
+  history.replaceState(null, '', `#applications${slug ? `/${slug}` : ''}${apQuery(next)}`);
+  try { localStorage.setItem('desk-apps', JSON.stringify(next)); } catch { /* private window */ }
+  render();
+}
+const openApp = (slug) => { location.hash = `#applications/${slug}${apQuery(AP())}`; };
+function closeApp() { apReturn = route()[1] || null; location.hash = `#applications${apQuery(AP())}`; }
+
+function apList(ap) {
+  const q = ap.q.trim().toLowerCase();
+  const out = S.applications.filter((a) => {
+    const day = appDay(a);
+    if (ap.status && a.status !== ap.status) return false;
+    if (ap.source && a.source !== ap.source) return false;
+    if (ap.from && day < ap.from) return false;
+    if (ap.to && day > ap.to) return false;
+    return !q || [a.company, a.title, a.note, ...(a.log || []).map((l) => l.text)].join('\n').toLowerCase().includes(q);
+  });
+  const key = { applied: (a) => ts(appDay(a)), activity: (a) => ts(actOf(a)), company: (a) => String(a.company || '').toLowerCase() }[ap.sort];
+  const sign = ap.dir === 'asc' ? 1 : -1;
+  return out.sort((x, y) => { const p = key(x); const r = key(y); return (p < r ? -1 : p > r ? 1 : 0) * sign; });
+}
+const apActive = (ap) => [ap.status, ap.source, ap.from, ap.to].filter(Boolean).length;
+
+function viewApplications() {
+  const ap = AP();
+  const head = '<header class="head"><div><h1>Applications</h1><p class="lede">Each application with the stage it is at, the CV it goes out with and what it asks of you. Move one along the board, open it for dates, contacts and notes. Closed ones wait in Archived.</p></div><button class="btn primary" data-act="app-add">' + I('plus') + 'Add application</button></header>';
+  if (!S.applications.length) return `${head}<div class="card ap-first"><div class="empty"><h2>No applications yet</h2><p class="sub">An application starts from a posting. Open one in Jobs and choose Tailor CV: that writes its CV and puts the application here, with its own countdown and notes.</p><div class="ap-go"><a class="btn primary" href="#jobs">Go to Jobs</a></div></div></div>`;
+  const list = apList(ap);
+  const sources = [...new Set(S.applications.map((a) => a.source).filter(Boolean))].sort();
+  return `${head}${toolbar(ap, sources)}${!list.length
+    ? '<div class="card ap-none"><div class="empty">Nothing matches these filters.<div class="ap-go"><button class="btn small" data-act="ap-clear">Clear filters</button></div></div></div>'
+    : ap.view === 'table' ? table(list, ap) : board(list)}${hearingNote()}`;
+}
+
+function toolbar(ap, sources) {
+  const n = apActive(ap);
+  const view = (v, text, icon) => `<button id="ap-view-${v}" data-act="ap-view" data-view="${v}" aria-pressed="${ap.view === v}" class="${ap.view === v ? 'active' : ''}">${I(icon)}${text}</button>`;
+  return `<div class="toolbar ap-bar">
+    <div class="search">${I('search')}<input type="search" id="ap-q" value="${esc(ap.q)}" placeholder="Search company, title, notes, log" aria-label="Search applications" autocomplete="off" spellcheck="false"></div>
+    <div class="seg" role="group" aria-label="View">${view('board', 'Board', 'grid')}${view('table', 'Table', 'table')}</div>
+    ${ap.view === 'table' ? `<button class="btn${ap.arch ? ' on' : ''}" id="ap-arch-btn" data-act="ap-arch" aria-pressed="${!!ap.arch}">${I('archive')}Show archived</button>` : ''}
+    <div class="ap-pop-wrap"><button class="btn${n ? ' on' : ''}" id="ap-filter-btn" data-act="ap-filters" aria-expanded="${apPop}" aria-controls="ap-pop">${I('filter')}Filters${n ? ` <span class="num">${n}</span>` : ''}</button>${apPop ? popover(ap, sources) : ''}</div>
+    <div class="ap-sort"><label for="ap-sort">Sort</label><select id="ap-sort" data-ap="sort">${Object.entries(AP_SORT_LABEL).map(([k, text]) => `<option value="${k}"${ap.sort === k ? ' selected' : ''}>${text}</option>`).join('')}</select><button class="btn icon" id="ap-dir" data-act="ap-dir" aria-label="${ap.dir === 'asc' ? 'Ascending' : 'Descending'}, switch direction" title="${ap.dir === 'asc' ? 'Ascending' : 'Descending'}">${I(ap.dir === 'asc' ? 'up' : 'down')}</button></div>
+  </div>`;
+}
+function popover(ap, sources) {
+  return `<div class="ap-pop" id="ap-pop" role="group" aria-label="Filters">
+    <div class="field"><label for="ap-f-status">Status</label><select id="ap-f-status" data-ap="status"><option value="">Any status</option>${S.statuses.map((s) => `<option value="${esc(s)}"${ap.status === s ? ' selected' : ''}>${esc(label(s))}</option>`).join('')}</select></div>
+    <div class="field"><label for="ap-f-source">Source</label><select id="ap-f-source" data-ap="source"><option value="">Any source</option>${sources.map((s) => `<option value="${esc(s)}"${ap.source === s ? ' selected' : ''}>${esc(srcLabel(s))}</option>`).join('')}</select></div>
+    <fieldset class="ap-range"><legend>Applied between</legend><div class="ap-range-in"><label>From<input type="date" id="ap-f-from" data-ap="from" value="${esc(ap.from)}"></label><label>To<input type="date" id="ap-f-to" data-ap="to" value="${esc(ap.to)}"></label></div></fieldset>
+    <div class="sheet-foot"><button class="btn quiet" data-act="ap-clear">Clear filters</button><button class="btn primary" data-act="ap-filters">Done</button></div>
+  </div>`;
+}
+
+function board(list) {
+  const cols = [...STAGES.filter((s) => S.statuses.includes(s)), 'archived'];
+  const groups = Object.fromEntries(cols.map((c) => [c, []]));
+  for (const a of list) groups[colOf(a)]?.push(a);
+  const stage = cols.includes(boardStage) ? boardStage : (cols.find((c) => groups[c].length) || cols[0]);   // the one column a phone shows
+  const name = (c) => (c === 'archived' ? 'Archived' : label(c));
+  return `<div class="seg ap-stages" role="group" aria-label="Stage">${cols.map((c) => `<button id="ap-stage-${c}" data-act="ap-stage" data-stage="${c}" aria-pressed="${stage === c}" class="${stage === c ? 'active' : ''}">${name(c)} <span class="num n">${groups[c].length}</span></button>`).join('')}</div>
+  <div class="ap-board">${cols.map((c) => column(c, groups[c], stage, name(c))).join('')}</div>`;
+}
+function column(c, items, stage, name) {
+  const arch = c === 'archived'; const open = !arch || archOpen;
+  return `<section class="ap-col${stage === c ? ' on' : ''}${arch ? ' ap-col-arch' : ''}" data-col="${c}" aria-labelledby="ap-col-${c}">
+    <header class="ap-col-head"><h2 id="ap-col-${c}">${name}</h2><span class="num ap-count">${items.length}</span>${arch ? `<button class="btn quiet small" id="ap-arch-toggle" data-act="ap-arch-toggle" aria-expanded="${open}">${open ? 'Hide' : 'Show'}</button>` : ''}</header>
+    ${open ? `<div class="ap-col-body">${items.map(card).join('') || `<p class="ap-empty">${arch ? 'Nothing archived.' : esc(EMPTY_COL[c] || '')}</p>`}</div>` : `<p class="ap-empty">${plural(items.length, 'application')} hidden.</p>`}
+  </section>`;
+}
+function card(a) {
+  const slug = esc(a.slug); const n = a.committedSkills?.length || 0; const ago = sinceAct(a); const day = appDay(a);
+  return `<article class="ap-card" draggable="true" data-card="${slug}" data-open="${slug}" tabindex="0" aria-label="${esc(`${a.company}, ${a.title}`)}">
+    <div class="ap-card-top">${sourceChip(a)}${a.archived ? '<span class="chip">Archived</span>' : ''}</div>
+    <div class="title ap-card-co">${esc(a.company)}</div>
+    <div class="ap-card-title">${esc(a.title)}</div>
+    <div class="sub">${isDay(day) ? `${a.sent ? 'Applied' : 'Created'} ${shortDate(day)}` : 'Not sent yet'}${ago ? `, last activity ${ago}` : ''}</div>
+    ${isDay(a.interview) ? `<div class="ap-card-iv">${I('calendar')}Interview ${shortDate(a.interview)}, ${until(a.interview)}</div>` : ''}
+    ${healthChips(a)}
+    <div class="ap-card-foot"><span class="sub">${n ? plural(n, 'committed skill') : 'Nothing to learn'}</span><select id="mv-${slug}" class="ap-move" data-status="${slug}" aria-label="Move ${esc(a.company)} to">${S.statuses.map((s) => `<option value="${esc(s)}"${a.status === s ? ' selected' : ''}>${esc(label(s))}</option>`).join('')}</select></div>
+  </article>`;
+}
+
+function table(list, ap) {
+  const showArch = !!ap.arch || CLOSED.includes(ap.status);
+  const rows = list.filter((a) => showArch || !archivedOf(a));
+  const th = (key, text) => { const on = ap.sort === key; const dir = on ? (ap.dir === 'asc' ? 'ascending' : 'descending') : 'none'; return `<div class="ap-tcell" role="columnheader" aria-sort="${dir}"><button class="ap-th${on ? ' on' : ''}" id="th-${key}" data-act="ap-sort" data-key="${key}">${text}${on ? I(ap.dir === 'asc' ? 'up' : 'down') : ''}</button></div>`; };
+  const plain = (text, c = '') => `<div class="ap-tcell${c}" role="columnheader">${text}</div>`;
+  const cell = (lbl, html, c = '') => `<div class="ap-cell${c}" role="cell" data-label="${lbl}">${html}</div>`;
+  const dash = '<span class="faint">—</span>';
+  const row = (a) => `<div class="ap-tr${archivedOf(a) ? ' is-arch' : ''}" role="row" data-open="${esc(a.slug)}" tabindex="0">
+    <div class="ap-cell ap-who" role="cell"><div class="title clip">${esc(a.company)}</div><div class="sub clip">${esc(a.title)}</div>${healthChips(a)}</div>
+    ${cell('Source', sourceChip(a) || dash, ' ap-c-src')}
+    ${cell('Status', `<select class="st st-${esc(a.status)}" id="st-${esc(a.slug)}" data-status="${esc(a.slug)}" aria-label="Status of the ${esc(a.company)} application">${S.statuses.map((s) => `<option value="${esc(s)}"${a.status === s ? ' selected' : ''}>${esc(label(s))}</option>`).join('')}</select>`)}
+    ${cell('Applied', isDay(appDay(a)) ? shortDate(appDay(a)) : dash)}
+    ${cell('Last activity', sinceAct(a) || dash)}
+    ${cell('Interview', isDay(a.interview) ? `${shortDate(a.interview)}<span class="sub"> ${until(a.interview)}</span>` : dash)}
+    ${cell('Follow up', isDay(a.followUp) ? shortDate(a.followUp) : dash, ' ap-c-fu')}
+    ${cell('Match', cov(a.coverage))}
+  </div>`;
+  return `<div class="list ap-table" role="table" aria-label="Applications">
+    <div class="ap-tr ap-tr-head" role="row">${th('company', 'Company')}${plain('Source', ' ap-c-src')}${plain('Status')}${th('applied', 'Applied')}${th('activity', 'Last activity')}${plain('Interview')}${plain('Follow up', ' ap-c-fu')}${plain('Match')}</div>
+    ${rows.map(row).join('') || `<div class="ap-tr-empty">${showArch ? 'Nothing here.' : 'Only archived applications match. <button class="btn small" data-act="ap-arch">Show archived</button>'}</div>`}
+  </div>`;
+}
+
+// ── the drawer: one application, Overview / Notes / Activity ──
+function paintAppDrawer(slug) {
+  const el = $('#appdrawer'); const a = slug ? S.applications.find((x) => x.slug === slug) : null;
+  if (!a) {
+    el.hidden = true;
+    if (apReturn) $(`[data-open="${CSS.escape(apReturn)}"]`)?.focus({ preventScroll: true });   // closed: back to the card or row
+    apReturn = null; drawerFor = null; return;
+  }
+  const fresh = drawerFor !== a.slug; drawerFor = a.slug;
+  if (fresh) drawerTab = 'overview';
+  keepFocus(el, () => { el.innerHTML = appDrawer(a); });
+  el.hidden = false;
+  if (fresh) $('#dr-title', el)?.focus({ preventScroll: true });
+}
+function appDrawer(a) {
+  const tabs = [['overview', 'Overview'], ['notes', 'Notes'], ['activity', 'Activity']];
+  const body = drawerTab === 'notes' ? notesTab(a) : drawerTab === 'activity' ? activityTab(a) : overviewTab(a);
+  return `<header class="insp-head">${statusPill(a.status)}<span class="spacer"></span><button class="btn icon small" data-act="ap-close" id="dr-close" aria-label="Close" title="Close (Esc)">${I('x')}</button></header>
+  <div class="insp-body">
+    <h2 class="insp-title" id="dr-title" tabindex="-1">${esc(a.company)}</h2>
+    <p class="insp-co"><span>${esc(a.title)}</span>${sourceChip(a)}</p>
+    <div class="insp-actions">${a.url ? `<a class="btn small" href="${href(a.url)}" target="_blank" rel="noopener noreferrer">${I('external')}Posting</a>` : ''}${a.companyKey ? `<a class="btn small" href="#companies/${esc(a.companyKey)}">${I('building')}Company</a>` : ''}</div>
+    <div class="seg ap-dr-tabs" role="group" aria-label="Sections">${tabs.map(([id, text]) => `<button id="dr-tab-${id}" data-act="ap-dr-tab" data-tab="${id}" aria-pressed="${drawerTab === id}" class="${drawerTab === id ? 'active' : ''}">${text}</button>`).join('')}</div>
+    ${body}
+  </div>`;
+}
+function overviewTab(a) {
+  const s = esc(a.slug); const cv = esc(a.cv || '');
+  const sd = apSalDraft.get(a.slug) || { min: a.salary?.min ?? '', max: a.salary?.max ?? '', cur: a.salary?.currency || '', text: a.salary?.text || '' };
+  const archNote = a.archived ? 'Archived: out of the open columns and the countdown. Nothing is deleted.'
+    : archivedOf(a) ? `It is ${esc(label(a.status).toLowerCase())}, so it sits in Archived. Set an open stage to bring it back.`
+      : 'Archiving takes it out of the open columns and the countdown. Nothing is deleted.';
+  const archBtn = a.archived ? `<button class="btn" data-act="ap-archive" data-slug="${s}" data-val="0">${I('archive')}Unarchive</button>`
+    : archivedOf(a) ? '' : `<button class="btn" data-act="ap-archive" data-slug="${s}" data-val="1">${I('archive')}Archive</button>`;
+  const ctRows = apDraft.get(a.slug) || a.contacts || [];
+  const ctHtml = ctRows.map((c, i) => `<div class="ap-ct" data-ct-row>${CT_FIELDS.map((f) => `<div class="field"><label for="ct-${s}-${i}-${f}">${cap(f)}</label><input type="${f === 'email' ? 'email' : f === 'link' ? 'url' : 'text'}" id="ct-${s}-${i}-${f}" data-f="${f}" value="${esc(c[f] || '')}" maxlength="${f === 'link' ? 500 : 160}" autocapitalize="off" spellcheck="false"></div>`).join('')}<button class="btn small quiet danger" data-act="ap-ct-del" data-slug="${s}" data-i="${i}">Remove contact</button></div>`).join('');
+  const saved = (a.contacts || []).length ? `<ul class="ap-ct-view">${a.contacts.map((c) => `<li><b>${esc(c.name || 'Contact')}</b>${c.role ? `<span class="sub">${esc(c.role)}</span>` : ''}${EMAIL.test(c.email || '') ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : ''}${c.link ? `<a href="${href(c.link)}" target="_blank" rel="noopener noreferrer">${I('external')}Link</a>` : ''}</li>`).join('')}</ul>` : '';
+  return `
+  <section class="insp-sec"><div class="ap-dr-grid">
+    <div class="field"><label for="dr-st-${s}">Status</label><select id="dr-st-${s}" class="st st-${esc(a.status)}" data-status="${s}">${S.statuses.map((x) => `<option value="${esc(x)}"${a.status === x ? ' selected' : ''}>${esc(label(x))}</option>`).join('')}</select></div>
+    <div class="field"><label for="dr-iv-${s}">Interview</label><input type="date" id="dr-iv-${s}" data-interview="${s}" value="${esc(a.interview || '')}"></div>
+    <div class="field"><label for="dr-fu-${s}">Follow up</label><input type="date" id="dr-fu-${s}" data-followup="${s}" value="${esc(a.followUp || '')}"></div>
+  </div>${healthChips(a)}</section>
+  <section class="insp-sec"><h3>CV</h3>
+    <p>${a.file ? `<a href="#cvs/${cv}">${cv}.tex</a>${a.cvState?.state === 'shared' ? ' <span class="warn">shared, not written for this posting</span>' : ''}${a.cvState?.state === 'untailored' ? ' <span class="warn">not tailored to this posting yet</span>' : ''}` : '<span class="warn">No CV attached</span>'}</p>
+    <div class="insp-actions">${a.file?.hasPdf ? `<a class="btn small" href="/pdf/${cv}.pdf" target="_blank" rel="noopener">${I('external')}Built PDF</a>` : ''}${a.pdf ? `<a class="btn small" href="/pdf/${esc(a.pdf)}" target="_blank" rel="noopener" title="The PDF as it was sent${a.sent ? ` on ${esc(a.sent)}` : ''}">${I('external')}Sent PDF</a>` : ''}${a.file ? `<a class="btn small" href="#cvs/${cv}">${I('pencil')}Edit CV</a>` : ''}<button class="btn small" data-act="app-cv" data-slug="${s}">${a.file ? 'Change CV' : 'Choose a CV'}</button></div>
+  </section>
+  <section class="insp-sec"><h3>Salary</h3>
+    <div class="ap-sal">
+      <div class="field"><label for="sal-min-${s}">Min</label><input type="number" id="sal-min-${s}" min="0" step="1" inputmode="numeric" value="${esc(sd.min)}"></div>
+      <div class="field"><label for="sal-max-${s}">Max</label><input type="number" id="sal-max-${s}" min="0" step="1" inputmode="numeric" value="${esc(sd.max)}"></div>
+      <div class="field"><label for="sal-cur-${s}">Currency</label><input type="text" id="sal-cur-${s}" maxlength="3" value="${esc(sd.cur)}" placeholder="EUR" autocapitalize="characters" spellcheck="false"></div>
+      <div class="field"><label for="sal-text-${s}">Details</label><input type="text" id="sal-text-${s}" maxlength="200" value="${esc(sd.text)}" placeholder="Bonus, equity, range not stated"></div>
+    </div>
+    <div class="insp-actions"><button class="btn small" data-act="ap-salary" data-slug="${s}">Save salary</button></div>
+  </section>
+  <section class="insp-sec"><h3>Contacts</h3>
+    ${saved}
+    <div id="ct-list-${s}">${ctHtml || '<p class="sub">No contacts yet.</p>'}</div>
+    <div class="insp-actions"><button class="btn small" data-act="ap-ct-add" data-slug="${s}">${I('plus')}Add contact</button><button class="btn small primary" data-act="ap-ct-save" data-slug="${s}">Save contacts</button></div>
+  </section>
+  <section class="insp-sec"><h3>Committed to learn</h3>
+    <div class="chips">${a.committedSkills.map(packChip).join('') || '<span class="faint small">Nothing: you have it all</span>'}</div>
+    ${hearingCount(a)}
+    ${a.unlistedSkills?.length ? `<p class="sub" title="The posting names these and you lack them, but the CV this application goes out with does not list them">Also asked for, not on this CV: ${esc(a.unlistedSkills.map((x) => nm(x.name)).join(', '))}</p>` : ''}
+  </section>
+  <section class="insp-sec"><h3>${a.archivedView ? 'Archived' : 'Archive'}</h3>
+    <p class="sub">${archNote}</p>
+    <div class="insp-actions">${archBtn}${a.archivedView ? `<button class="btn danger" data-act="app-delete" data-slug="${s}">${I('trash')}Delete permanently</button>` : ''}</div>
+  </section>`;
+}
+function notesTab(a) {
+  const s = esc(a.slug);
+  const log = [...(a.log || [])].sort((x, y) => ts(y.at) - ts(x.at));
+  return `<section class="insp-sec"><h3><label for="dr-note-${s}">Note</label></h3>
+    <textarea id="dr-note-${s}" data-ap-note="${s}" maxlength="2000" rows="6" placeholder="Who you spoke to, what they asked, what is left to do">${esc(a.note || '')}</textarea>
+    <p class="sub">Saved when you leave the box.</p>
+  </section>
+  <section class="insp-sec"><h3><label for="dr-log-${s}">Log</label></h3>
+    <div class="ap-log-add"><input type="text" id="dr-log-${s}" data-ap-log="${s}" maxlength="1000" placeholder="A call, a reply, a date they gave you"><button class="btn small" data-act="ap-log-add" data-slug="${s}">Add</button></div>
+    ${log.length ? `<ul class="ap-log">${log.map((l) => `<li><div class="sub">${stamp(l.at)}</div><button class="btn quiet small icon" data-act="ap-log-del" data-slug="${s}" data-at="${esc(l.at)}" aria-label="Remove this entry" title="Remove">${I('x')}</button><p>${esc(l.text)}</p></li>`).join('')}</ul>` : '<p class="sub">No entries yet.</p>'}
+  </section>`;
+}
+function activityTab(a) {
+  // Applications from before the history was kept show what the record does say: created, sent, last change.
+  const hist = Array.isArray(a.history) && a.history.length ? a.history
+    : [{ status: 'saved', at: a.created }, { status: 'applied', at: a.sent }, { status: a.status, at: a.updated }];
+  const items = [
+    ...hist.filter((h) => h && h.at).map((h) => ({ kind: 'status', at: h.at, status: h.status })),
+    ...(a.log || []).filter((l) => l && l.at).map((l) => ({ kind: 'log', at: l.at, text: l.text })),
+  ].sort((x, y) => ts(x.at) - ts(y.at));
+  if (!items.length) return '<section class="insp-sec"><p class="sub">Nothing recorded yet.</p></section>';
+  return `<section class="insp-sec"><ol class="ap-tl">${items.map((x) => (x.kind === 'status'
+    ? `<li><span class="ap-dot ${esc(x.status)}"></span><div><div class="title">${esc(label(x.status))}</div><time class="sub">${stamp(x.at)}</time></div></li>`
+    : `<li><span class="ap-dot"></span><div><div class="sub">Note</div><time class="sub">${stamp(x.at)}</time><p>${esc(x.text)}</p></div></li>`)).join('')}</ol></section>`;
+}
+
+// ── saving from the drawer ──
+const saveNote = (slug, text) => { const a = S.applications.find((x) => x.slug === slug); if (a && (a.note || '') !== text) act({ type: 'app-edit', slug, note: text }); };
+async function addLog(slug) {
+  const text = $(`#dr-log-${slug}`)?.value.trim();
+  if (!text) return toast('Write the entry first', { error: true });
+  const r = await act({ type: 'app-edit', slug, addLog: text });
+  if (r?.state) { const t = $(`#dr-log-${slug}`); if (t) t.value = ''; }   // the redraw put the typed text back; the entry is saved
+}
+const readSalary = (slug) => ({ min: $(`#sal-min-${slug}`)?.value ?? '', max: $(`#sal-max-${slug}`)?.value ?? '', cur: $(`#sal-cur-${slug}`)?.value ?? '', text: $(`#sal-text-${slug}`)?.value ?? '' });
+async function saveSalary(slug) {
+  const { min: a0, max: b0, cur, text } = readSalary(slug);
+  const num = (x) => (x === '' ? null : Number(x));
+  const min = num(a0); const max = num(b0);
+  if ((min != null && !(min >= 0)) || (max != null && !(max >= 0))) return toast('A salary is a number, zero or more', { error: true });
+  if (min != null && max != null && min > max) return toast('The minimum is above the maximum', { error: true });
+  const r = await act({ type: 'app-edit', slug, salary: { min, max, currency: cur.trim().toUpperCase().slice(0, 3), text: text.trim() } });
+  if (r?.state) { apSalDraft.delete(slug); render(); }
+}
+// The contacts being edited, read from the inputs (a redraw would otherwise drop what was typed).
+function readContacts(slug) {
+  return $$(`#ct-list-${slug} [data-ct-row]`).map((row) => Object.fromEntries(CT_FIELDS.map((f) => [f, $(`[data-f="${f}"]`, row).value.trim()])));
+}
+async function saveContacts(slug) {
+  const rows = readContacts(slug).filter((c) => CT_FIELDS.some((f) => c[f]));
+  const bad = rows.find((c) => (c.email && !EMAIL.test(c.email)) || (c.link && !/^https?:\/\/\S+$/i.test(c.link)));
+  if (bad) return toast(`${bad.name || 'A contact'}: the email or the link is not valid`, { error: true });
+  const r = await act({ type: 'app-edit', slug, contacts: rows });
+  if (r?.state) { apDraft.delete(slug); render(); }
+}
+
+// ── moving an application between columns ──
+async function moveApp(slug, status) {
+  const a = S.applications.find((x) => x.slug === slug); if (!a || a.status === status) return;
+  if (a.archived && !CLOSED.includes(status)) { const r = await act({ type: 'app-archive', slug, archived: false }); if (!r) return; }   // an open stage brings it back
+  act({ type: 'track', slug, status });   // a refused move (a sent PDF that cannot be frozen, say) is toasted by act()
+}
+function dropOn(slug, col) {
+  const a = S.applications.find((x) => x.slug === slug); if (!a) return;
+  if (col === 'archived') { if (!archivedOf(a)) askArchiveAs(slug); return; }
+  moveApp(slug, col);
+}
+function askArchiveAs(slug) {
+  const a = S.applications.find((x) => x.slug === slug); if (!a) return;
+  let end = CLOSED[0];
+  modal(`<form id="aa-form"><h2>Archive the ${esc(a.company)} application?</h2>
+    <p class="sheet-note">How did it end? It leaves the open columns and the countdown. Nothing is deleted.</p>
+    <div class="seg sheet-seg" role="group" aria-label="How it ended">${CLOSED.map((x) => `<button type="button" data-end="${x}" class="${x === end ? 'active' : ''}" aria-pressed="${x === end}">${cap(x)}</button>`).join('')}</div>
+    <div class="sheet-foot"><button class="btn" type="button" id="m-cancel">Cancel</button><button class="btn primary" type="submit">Archive</button></div></form>`, (box) => {
+    $$('[data-end]', box).forEach((b) => {
+      b.onclick = () => { end = b.dataset.end; $$('[data-end]', box).forEach((x) => { const on = x === b; x.classList.toggle('active', on); x.setAttribute('aria-pressed', on); }); };
+    });
+    $('#m-cancel', box).onclick = closeModal;
+    $('#aa-form', box).onsubmit = (e) => { e.preventDefault(); closeModal(); act({ type: 'track', slug, status: end }); };
+    $('[data-end].active', box).focus();
+  });
+}
+// Drag a card onto a column. The card's Move to select does the same from the keyboard and on a phone.
+document.addEventListener('dragstart', (e) => { const c = e.target.closest?.('[data-card]'); if (!c) return; e.dataTransfer.setData('text/plain', c.dataset.card); e.dataTransfer.effectAllowed = 'move'; c.classList.add('dragging'); });
+document.addEventListener('dragend', () => { $$('.ap-card.dragging').forEach((c) => c.classList.remove('dragging')); $$('.ap-col.over').forEach((c) => c.classList.remove('over')); });
+document.addEventListener('dragover', (e) => {
+  const col = e.target.closest?.('[data-col]'); if (!col || !e.dataTransfer || ![...e.dataTransfer.types].includes('text/plain')) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+  $$('.ap-col.over').forEach((c) => { if (c !== col) c.classList.remove('over'); }); col.classList.add('over');
+});
+document.addEventListener('dragleave', (e) => { const col = e.target.closest?.('[data-col]'); if (col && !col.contains(e.relatedTarget)) col.classList.remove('over'); });
+document.addEventListener('drop', (e) => {
+  const col = e.target.closest?.('[data-col]'); if (!col || !e.dataTransfer) return;
+  e.preventDefault(); $$('.ap-col.over').forEach((c) => c.classList.remove('over'));
+  dropOn(e.dataTransfer.getData('text/plain'), col.dataset.col);
+});
 
 // The details an application was recorded with, compact: channel, salary, terms, contact, note.
 const CHANNEL = { linkedin: 'LinkedIn', email: 'Email', referral: 'Referral', 'company-site': 'Company site', other: 'Other' };
@@ -1225,7 +1532,10 @@ function askDeleteApp(slug) {
     $('#ad-form', box).onsubmit = async (e) => {
       e.preventDefault(); const withCv = !!$('#ad-cv', box)?.checked; closeModal();
       const r = await act({ type: 'app-delete', slug, withCv });
-      if (r?.state) { if (withCv) docs.delete(file.slug); toast(`Deleted the ${a.company} application`); }
+      if (r?.state) {
+        if (withCv) docs.delete(file.slug); toast(`Deleted the ${a.company} application`);
+        if (route()[1] === slug) history.replaceState(null, '', `#applications${apQuery(AP())}`);   // the drawer's own address goes with it
+      }
     };
     $('#m-cancel', box).focus();   // Enter must not be the destructive answer
   });
@@ -1529,6 +1839,24 @@ const ACTS = {
   'src-delete': (d) => srcDelete(d.name),
   'app-cv': (d) => askAppCv(d.slug),
   'app-delete': (d) => askDeleteApp(d.slug),
+  'ap-view': (d) => apSet({ view: d.view }),
+  'ap-filters': () => { apPop = !apPop; render(); },
+  'ap-clear': () => apSet({ q: '', status: '', source: '', from: '', to: '' }),
+  'ap-dir': () => apSet({ dir: AP().dir === 'asc' ? 'desc' : 'asc' }),
+  'ap-sort': (d) => { const ap = AP(); apSet(d.key === ap.sort ? { dir: ap.dir === 'asc' ? 'desc' : 'asc' } : { sort: d.key, dir: d.key === 'company' ? 'asc' : 'desc' }); },
+  'ap-arch': () => apSet({ arch: AP().arch ? '' : '1' }),
+  'ap-stage': (d) => { boardStage = d.stage; if (d.stage === 'archived') { archOpen = true; saveArchOpen(); } render(); },
+  'ap-arch-toggle': () => { archOpen = !archOpen; saveArchOpen(); render(); },
+  'ap-dr-tab': (d) => { drawerTab = d.tab; render(); },
+  'ap-close': () => closeApp(),
+  'ap-archive': (d) => act({ type: 'app-archive', slug: d.slug, archived: d.val === '1' }),
+  'ap-salary': (d) => saveSalary(d.slug),
+  'ap-ct-add': (d) => { const rows = readContacts(d.slug); rows.push({ name: '', role: '', email: '', link: '' }); apDraft.set(d.slug, rows); render(); },
+  'ap-ct-del': (d) => { const rows = readContacts(d.slug); rows.splice(Number(d.i), 1); apDraft.set(d.slug, rows); render(); },
+  'ap-ct-save': (d) => saveContacts(d.slug),
+  'ap-log-add': (d) => addLog(d.slug),
+  'ap-log-del': (d) => act({ type: 'app-edit', slug: d.slug, removeLog: d.at }),
+  retry: () => { $('#view').innerHTML = '<p class="sub">Loading…</p>'; boot(); },
   'cv-copy': () => askCopy(),
   'cv-delete': () => cvDelete(),
   scope: (d) => { filters.scope = d.scope; render(); },
@@ -1564,6 +1892,7 @@ document.addEventListener('click', (e) => {
   if (t) { if (!t.disabled) ACTS[t.dataset.act]?.(t.dataset); return; }
   if (e.target === $('#modal')) { if (modalFree && downOnBackdrop) closeModal(); return; }   // a text selection dragged out of the sheet is not a dismissal
   if (e.target.closest('a, button, input, select, textarea, label')) return;
+  const card = e.target.closest('[data-open]'); if (card) return openApp(card.dataset.open);   // an application's card or row
   const row = e.target.closest('.job'); if (row) return select(sel === row.dataset.row ? null : row.dataset.row);
   const co = e.target.closest('.co-row'); if (co) location.hash = `#companies/${co.dataset.co}`;
   const src = e.target.closest('.src-row'); if (src) location.hash = srcUrl(src.dataset.src);
@@ -1589,12 +1918,17 @@ function commitCompany(t) {
   const { key, coField } = t.dataset;
   if (t.value.trim() !== (S.companies[key]?.[coField] || '').trim()) saveCompany(key, { [coField]: t.value });
 }
-document.addEventListener('focusout', (e) => { if (e.target.dataset?.interview) commitDate(e.target); else if (e.target.dataset?.coField) commitCompany(e.target); });
+document.addEventListener('focusout', (e) => { if (e.target.dataset?.interview) commitDate(e.target); else if (e.target.dataset?.coField) commitCompany(e.target); else if (e.target.dataset?.apNote !== undefined) saveNote(e.target.dataset.apNote, e.target.value); });
 document.addEventListener('change', (e) => {
   const t = e.target; const d = t.dataset;
   if (d.srcToggle !== undefined) act({ type: 'source-toggle', name: d.srcToggle, enabled: t.checked, base: S.sources.hash });
   else if (d.sf) srcInput(t);
-  else if (d.status) act({ type: 'track', slug: d.status, status: t.value });
+  else if (d.status) moveApp(d.status, t.value);
+  else if (d.apNote !== undefined) saveNote(d.apNote, t.value);
+  else if (d.ap !== undefined) {
+    if (/^(from|to)$/.test(d.ap) && t.value && !(t.value >= '2000-01-01' && t.value <= '2100-12-31')) return;   // a year on its way to 2026 is not a filter
+    apSet({ [d.ap]: t.value });
+  }
   else if (d.interview) { clearTimeout(dateTimer); dateTimer = setTimeout(() => commitDate(t), 900); }
   else if (d.followup !== undefined) commitFollowUp(t);
   else if (d.note) act({ type: 'shortlist', key: d.note, note: t.value });
@@ -1612,7 +1946,10 @@ document.addEventListener('search', (e) => {
 }, true);
 document.addEventListener('input', (e) => {
   const t = e.target;
-  if (t.id === 'f-q') { filters.q = t.value; render(); }
+  if (t.id === 'ap-q') apSet({ q: t.value });   // the search redraws in place; keepFocus keeps the caret
+  else if (t.closest?.('[data-ct-row]')) { const ctl = t.closest('[data-ct-row]').parentElement; const slug = ctl.id.slice('ct-list-'.length); apDraft.set(slug, readContacts(slug)); }   // a redraw keeps what was typed
+  else if (/^sal-/.test(t.id)) { const slug = t.id.replace(/^sal-(min|max|cur|text)-/, ''); apSalDraft.set(slug, readSalary(slug)); }
+  else if (t.id === 'f-q') { filters.q = t.value; render(); }
   else if (t.id === 'co-q') { coFilters.q = t.value; render(); }
   else if (t.id === 'skill-q') { skillQ = t.value; render(); }
   else if (t.id === 'src-q') { srcFilters.q = t.value; render(); }
@@ -1624,11 +1961,17 @@ document.addEventListener('keydown', (e) => {
   const tab = route()[0]; const mod = e.metaKey || e.ctrlKey; const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
   if (e.key === 'Escape') {
     if (!$('#modal').hidden) { if (modalFree) closeModal(); }
+    else if (e.target.id === 'ap-q' && e.target.value) { e.preventDefault(); e.target.value = ''; apSet({ q: '' }); }   // keepFocus would put the old text back
     else if (/^(f-q|co-q|skill-q|src-q)$/.test(e.target.id) && e.target.value) { e.preventDefault(); if (e.target.id === 'f-q') filters.q = ''; else if (e.target.id === 'co-q') coFilters.q = ''; else if (e.target.id === 'src-q') srcFilters.q = ''; else skillQ = ''; e.target.value = ''; render(); }   // first Esc clears, the next leaves the field
-    else if (typing) e.target.blur(); else if (inspJob()) select(null);
+    else if (typing) e.target.blur();
+    else if (drawerFor) closeApp();
+    else if (apPop) { apPop = false; render(); }
+    else if (inspJob()) select(null);
     return;
   }
   if (e.key === 'Enter' && e.target.dataset?.interview) { commitDate(e.target); return; }
+  if (e.key === 'Enter' && e.target.dataset?.apLog !== undefined) { e.preventDefault(); addLog(e.target.dataset.apLog); return; }
+  if (e.key === 'Enter' && e.target.dataset?.open !== undefined) { e.preventDefault(); openApp(e.target.dataset.open); return; }
   if (e.key === 'Enter' && e.target.dataset?.coField && e.target.tagName === 'INPUT') { e.target.blur(); return; }
   if (tab === 'cvs' && mod && e.key.toLowerCase() === 's') { e.preventDefault(); ACTS['cv-save'](); return; }
   if (tab === 'cvs' && mod && e.key === 'Enter') { e.preventDefault(); cvBuild(); return; }
@@ -1647,5 +1990,6 @@ document.addEventListener('keydown', (e) => {
 window.addEventListener('hashchange', render);
 window.addEventListener('beforeunload', (e) => { if ([...docs.keys()].some(cvDirty) || [...srcDrafts.keys()].some((k) => k !== 'add' && srcDirty(k, S.sources.entries.find((x) => `e:${x.name}` === k)))) e.preventDefault(); });
 $('#run-close').innerHTML = I('x');
-load().then(() => { if (S.running && !S.running.done) watchRun(); }).catch((e) => { $('#view').innerHTML = `<div class="card"><div class="empty">The desk could not load: ${esc(e.message)}</div></div>`; });
+const boot = () => load().then(() => { if (S.running && !S.running.done) watchRun(); }).catch((e) => { $('#view').removeAttribute('aria-busy'); $('#view').innerHTML = `<div class="card"><div class="empty">The desk could not load: ${esc(e.message)} <button class="btn small" data-act="retry">Try again</button></div></div>`; });
+boot();
 })();

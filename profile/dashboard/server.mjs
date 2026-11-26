@@ -24,7 +24,7 @@ import { randomBytes, timingSafeEqual, createHmac } from 'node:crypto';
 import * as yaml from 'js-yaml';
 import { ROOT, OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, urlKey, hasEvidence, evidenceShape, companyKey, inKosovo, slugify, todayStr } from '../lib/common.mjs';
 import { fetchHearings } from '../lib/brennt.mjs';
-import { loadApplications, saveApplications, upsertApplication, removeApplication, pushTargets, freezePdf, cvOf, effectiveCv, masterPath, attachCv, deleteCv, touchStatus, noteInterview, setInterview, setFollowUp, markFollowedUp, recordOutcome, historyOf, migrateApplicationsFile, normalizeStatus, appHealth, buildAgenda, isDay, postingKey, GHOST_DAYS, FOLLOW_UP_NONE, STATUSES, CHANNELS } from '../lib/applications.mjs';
+import { loadApplications, saveApplications, upsertApplication, removeApplication, pushTargets, freezePdf, cvOf, effectiveCv, masterPath, attachCv, deleteCv, touchStatus, noteInterview, setInterview, setFollowUp, markFollowedUp, recordOutcome, historyOf, migrateApplicationsFile, normalizeStatus, appHealth, buildAgenda, isDay, postingKey, GHOST_DAYS, FOLLOW_UP_NONE, STATUSES, CLOSED_STATUSES, CHANNELS, isArchived, lastActivity, cleanContacts, cleanSalary, addLog, removeLog } from '../lib/applications.mjs';
 import { computeStats } from '../lib/stats.mjs';
 import { buildIcs } from '../lib/ical.mjs';
 import { eligibilityOf, jobScore } from '../lib/eligibility.mjs';
@@ -201,6 +201,8 @@ function state() {
     file: fileBySlug.get(cvOf(a)) || null,
     ...cvView(a),
     health: appHealth(a, today),
+    lastActivity: lastActivity(a), archivedView: isArchived(a),
+    history: a.history ?? [], log: a.log ?? [], contacts: a.contacts ?? [],
     committedSkills: (a.committed || []).map((id) => { const s = byId.get(id); return { id, name: s?.name ?? id, state: s?.state ?? 'unknown', tier: s?.tier ?? null, hasPack: s ? hasPack(pipeline, s) : false, pending: pendingPacks.includes(id) }; }),
     unlistedSkills: (a.unlisted || []).map((id) => ({ id, name: byId.get(id)?.name ?? id })),
   }));
@@ -434,6 +436,8 @@ async function action(body) {
         if (body.status === 'applied' && a.status !== 'applied' && !(a.origin && cvOf(a) === null && effectiveCv(pipeline, a).source === 'none')) { try { freezePdf(pipeline, a); } catch (e) { throw Object.assign(e, { code: 409 }); } }
         // historyNote: the reason written into the history entry (a ghosting, say), not the application's note.
         touchStatus(a, body.status, { rejectionReason: body.rejectionReason ? String(body.rejectionReason) : undefined, note: body.historyNote === undefined || body.historyNote === null ? undefined : String(body.historyNote).slice(0, 200) });
+        // An open status brings an archived application back into the working list.
+        if (!CLOSED_STATUSES.includes(body.status) && a.archived) { delete a.archived; delete a.archivedAt; }
       } else if (body.rejectionReason !== undefined && a.status === 'rejected') {
         if (body.rejectionReason) a.rejectionReason = String(body.rejectionReason).slice(0, 300); else delete a.rejectionReason;
       }
@@ -538,7 +542,7 @@ async function action(body) {
         slug: freeSlug(f.company, apps), company: f.company, title: f.title,
         ...(url ? { url } : {}), ...(i >= 0 ? { source: rows[i].source ?? null, posting: i + 1 } : {}),
         origin: 'manual', created: today, status, updated: today, ...(status === 'applied' ? { sent: date } : {}),
-        ...(channel ? { channel } : {}), ...(f.salary ? { salary: f.salary } : {}), ...(f.terms ? { terms: f.terms } : {}),
+        ...(channel ? { channel } : {}), ...(f.salary ? { salary: { text: f.salary } } : {}), ...(f.terms ? { terms: f.terms } : {}),
         ...contactOf(f), ...(f.note ? { note: f.note } : {}), cv: null, have: [], committed: [],
       };
       if (body.attachMaster !== false) attachMasterTo(entry);   // the form's box is ticked by default; unticked records it with no CV
@@ -549,7 +553,7 @@ async function action(body) {
       // Any application, recorded or tailored. An empty optional field is cleared; company and title cannot be emptied.
       const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw fail(400, 'bad slug');
       const apps = loadApplications(); const a = apps.find((x) => x.slug === slug); if (!a) throw fail(404, 'no such application');
-      const f = fieldsOf(body, ['company', 'title', 'salary', 'terms', 'contactName', 'contactLink', 'note']);
+      const f = fieldsOf(body, ['company', 'title', 'terms', 'contactName', 'contactLink', 'note']);
       if (f.company !== undefined) { if (!f.company) throw fail(400, 'Company is required'); a.company = f.company; }
       if (f.title !== undefined) { if (!f.title) throw fail(400, 'Job title is required'); a.title = f.title; }
       if (body.url !== undefined) {
@@ -565,13 +569,18 @@ async function action(body) {
         if (channel) a.channel = channel; else delete a.channel;
       }
       if (body.sent !== undefined) { if (body.sent === null || body.sent === '') delete a.sent; else a.sent = dayOrToday(body.sent); }
-      for (const k of ['salary', 'terms', 'note']) if (f[k] !== undefined) { if (f[k]) a[k] = f[k]; else delete a[k]; }
+      for (const k of ['terms', 'note']) if (f[k] !== undefined) { if (f[k]) a[k] = f[k]; else delete a[k]; }
       if (f.contactName !== undefined || f.contactLink !== undefined) {
         const c = { ...(a.contact ?? {}) };
         if (f.contactName !== undefined) { if (f.contactName) c.name = f.contactName; else delete c.name; }
         if (f.contactLink !== undefined) { if (f.contactLink) c.link = f.contactLink; else delete c.link; }
         if (c.name || c.link) a.contact = c; else delete a.contact;
       }
+      // salary: an object {min, max, currency, text} from the drawer, or the plain text of the add/edit form.
+      if (body.salary !== undefined) { const s = typeof body.salary === 'string' ? (body.salary.trim() ? cleanSalary({ text: body.salary }) : null) : cleanSalary(body.salary); if (s) a.salary = s; else delete a.salary; }
+      if (body.contacts !== undefined) { const c = body.contacts === null ? [] : cleanContacts(body.contacts); if (c.length) a.contacts = c; else delete a.contacts; }
+      if (body.addLog !== undefined) addLog(a, body.addLog);
+      if (body.removeLog !== undefined) removeLog(a, body.removeLog);
       a.updated = todayStr();
       saveApplications(apps); await pushTargets(pipeline);
       return { sync: true, state: st() };
@@ -584,9 +593,21 @@ async function action(body) {
       removeApplication(slug); await pushTargets(pipeline);
       return { sync: true, state: st() };
     }
+    case 'app-archive': {
+      // Out of the working list (and the game's targets) or back in. Closed statuses are archived without this.
+      const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw fail(400, 'bad slug');
+      if (typeof body.archived !== 'boolean') throw fail(400, 'archived is true or false');
+      const apps = loadApplications(); const a = apps.find((x) => x.slug === slug); if (!a) throw fail(404, 'no such application');
+      if (body.archived) { if (!a.archived) { a.archived = true; a.archivedAt = todayStr(); } }
+      else { delete a.archived; delete a.archivedAt; }
+      saveApplications(apps); await pushTargets(pipeline);
+      return { sync: true, state: st() };
+    }
     case 'app-delete': {
       const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw fail(400, 'bad slug');
       idle();
+      const found = loadApplications().find((x) => x.slug === slug);
+      if (found && !isArchived(found)) throw fail(409, 'archive it first');
       let a; try { a = removeApplication(slug); } catch (e) { throw Object.assign(e, { code: 404 }); }
       // Its CV goes with it only when asked, and only when no other application goes out with that file.
       const cv = cvOf(a);
