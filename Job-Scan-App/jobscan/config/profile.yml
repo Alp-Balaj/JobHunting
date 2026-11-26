@@ -151,8 +151,6 @@ filters:
     - "must be authorized to work in the United States"
     - "US citizen"
     - "security clearance"
-    - "no visa sponsorship"
-    - "no sponsorship"
     - "unpaid"
     - "commission only"
 
