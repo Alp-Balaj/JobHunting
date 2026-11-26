@@ -22,7 +22,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import * as yaml from 'js-yaml';
 import { ROOT, OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, urlKey, hasEvidence, evidenceShape, companyKey, inKosovo, todayStr } from '../lib/common.mjs';
 import { fetchHearings } from '../lib/brennt.mjs';
-import { loadApplications, saveApplications, removeApplication, pushTargets, freezePdf, cvOf, attachCv, deleteCv, touchStatus, appHealth, STATUSES } from '../lib/applications.mjs';
+import { loadApplications, saveApplications, removeApplication, pushTargets, freezePdf, cvOf, attachCv, deleteCv, touchStatus, appHealth, isDay, postingKey, FOLLOW_UP_NONE, STATUSES } from '../lib/applications.mjs';
 import { eligibilityOf, jobScore } from '../lib/eligibility.mjs';
 import { hasPack, packPath, readManifest, teaches } from '../lib/packs.mjs';
 import { bundle, unbundle } from '../lib/state.mjs';
@@ -125,7 +125,7 @@ function state() {
   const jd = new Map();
   if (existsSync(jdDir)) for (const f of readdirSync(jdDir)) if (f.endsWith('.json')) { const d = readJson(path.join(jdDir, f), null); if (d?.url) jd.set(urlKey(d.url), d); }
   const apps = loadApplications();
-  const appByUrl = new Map(apps.map((a) => [a.url, a]));
+  const appByUrl = new Map(apps.map((a) => [postingKey(a.url), a]));
   const sl = shortlist();
   const cos = companies();
   const skills = loadSkills();
@@ -147,7 +147,7 @@ function state() {
   const today = todayStr();
 
   const jobs = scan.jobs.map((j, i) => {
-    const idx = i + 1; const key = urlKey(j.url); const g = gapByIdx.get(idx); const d = jd.get(key); const a = appByUrl.get(j.url); const s = sl[key] || {};
+    const idx = i + 1; const key = urlKey(j.url); const g = gapByIdx.get(idx); const d = jd.get(key); const a = appByUrl.get(postingKey(j.url)); const s = sl[key] || {};
     const co = companyKey(j.company); const muted = !!cos[co]?.muted;   // a muted company's postings are hidden like any other hidden row
     const elig = eligibilityOf(j);
     return {
@@ -360,6 +360,7 @@ async function action(body) {
     }
     case 'track': {
       const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw Object.assign(new Error('bad slug'), { code: 400 });
+      idle();
       const apps = loadApplications(); const a = apps.find((x) => x.slug === slug); if (!a) throw Object.assign(new Error('no such application'), { code: 404 });
       if (body.status !== undefined) {
         if (!STATUSES.includes(body.status)) throw Object.assign(new Error('bad status'), { code: 400 });
@@ -367,19 +368,21 @@ async function action(body) {
         if (body.status === 'sent' && a.status !== 'sent') { try { freezePdf(pipeline, a); } catch (e) { throw Object.assign(e, { code: 409 }); } }
         touchStatus(a, body.status);
       }
-      if (body.interview !== undefined) { if (body.interview !== null && !DATE.test(body.interview)) throw Object.assign(new Error('bad date'), { code: 400 }); a.interview = body.interview; if (body.interview && body.status === undefined) touchStatus(a, 'interview'); }
+      if (body.interview !== undefined) { if (body.interview !== null && !DATE.test(body.interview)) throw Object.assign(new Error('bad date'), { code: 400 }); a.interview = body.interview; if (body.interview && body.status === undefined && ['drafted', 'sent'].includes(a.status)) touchStatus(a, 'interview'); }
       if (body.note !== undefined) a.note = String(body.note).slice(0, 2000);
       saveApplications(apps); await pushTargets(pipeline);
       return { sync: true, state: st() };
     }
     case 'followUp': {
-      // The follow-up date of an application (YYYY-MM-DD, or empty for none) and, when given, its note.
+      // The follow-up date of an application (YYYY-MM-DD), or 'none' / null / '' to dismiss it, and when given, its note.
       const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw fail(400, 'bad slug');
+      idle();
       const apps = loadApplications(); const a = apps.find((x) => x.slug === slug); if (!a) throw fail(404, 'no such application');
       if (body.followUp !== undefined) {
-        const v = body.followUp === null || body.followUp === '' ? null : String(body.followUp);
-        if (v !== null && (!DATE.test(v) || Number.isNaN(Date.parse(v)))) throw fail(400, 'the follow-up date is a day, YYYY-MM-DD');
-        if (v === null) delete a.followUp; else a.followUp = v;
+        const v = body.followUp === null || body.followUp === '' ? FOLLOW_UP_NONE : String(body.followUp);
+        if (v !== FOLLOW_UP_NONE && !isDay(v)) throw fail(400, 'the follow-up date is a real day, YYYY-MM-DD, or none to dismiss it');
+        a.followUp = v;
+        if (v === FOLLOW_UP_NONE) a.updated = todayStr();
       }
       if (body.note !== undefined) a.note = String(body.note).slice(0, 2000);
       saveApplications(apps);
@@ -389,6 +392,7 @@ async function action(body) {
       // Which CV an application goes out with: another one's (shared), its own, or none.
       const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw fail(400, 'bad slug');
       const cv = body.cv === null ? null : String(body.cv || ''); if (cv !== null && !SLUG.test(cv)) throw fail(400, 'bad cv');
+      idle();
       const apps = loadApplications(); const a = apps.find((x) => x.slug === slug); if (!a) throw fail(404, 'no such application');
       try { attachCv(pipeline, a, cv); } catch (e) { throw Object.assign(e, { code: 404 }); }
       saveApplications(apps); await pushTargets(pipeline);

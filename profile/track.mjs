@@ -7,7 +7,7 @@
  *   node track.mjs rockstar --status sent           # also freezes cv/out/rockstar.pdf as cv/sent/rockstar-<date>.pdf
  *   node track.mjs rockstar --status interview --interview 2026-11-20
  *   node track.mjs rockstar --status rejected       # drops it from the game's targets
- *   node track.mjs rockstar --follow-up 2026-12-01  # chase it on this date (--follow-up none clears the date)
+ *   node track.mjs rockstar --follow-up 2026-12-01  # chase it on this date (--follow-up none dismisses the follow-up)
  *   node track.mjs rockstar --note "recruiter said Q1 budget"   # free text, <=300 chars
  *   node track.mjs acme-backend --cv acme           # send it with another application's CV (--cv none: with no CV)
  *   node track.mjs rockstar --delete                # forget the application; its CV file and any sent PDF stay
@@ -23,13 +23,12 @@
  * is still in it: a CV with one of those was not sent, or should not have been.
  */
 import { loadPipeline, todayStr } from './lib/common.mjs';
-import { loadApplications, saveApplications, pushTargets, freezePdf, attachCv, cvOf, removeApplication, touchStatus, appHealth, STATUSES } from './lib/applications.mjs';
+import { loadApplications, saveApplications, pushTargets, freezePdf, attachCv, cvOf, removeApplication, touchStatus, appHealth, isDay, FOLLOW_UP_NONE, STATUSES } from './lib/applications.mjs';
 
 const args = process.argv.slice(2);
 const VALUE_OPTS = ['--status', '--interview', '--cv', '--follow-up', '--note'];
 const slug = args.find((a, i) => !a.startsWith('--') && !VALUE_OPTS.includes(args[i - 1]));
 const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
-const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
 const apps = loadApplications();
 const pipeline = loadPipeline();
 
@@ -47,7 +46,7 @@ if (!slug) {
     if (onlyDue && !h.followUpDue && !h.stale) continue;
     shown++;
     const since = h.daysSince === null ? '   —' : `${String(h.daysSince).padStart(3)}d`;
-    const fu = h.followUp ? `follow-up ${h.followUp}` : 'follow-up —';
+    const fu = h.followUp ? `follow-up ${h.followUp}` : (h.dismissed ? 'follow-up dismissed' : 'follow-up —');
     console.log(`${a.slug.padEnd(28)} ${String(a.status).padEnd(10)} ${since}  ${fu.padEnd(22)} ${a.interview ? `interview ${a.interview}  ` : ''}${a.company} — ${a.title}${a.committed?.length ? `  [learning: ${a.committed.join(', ')}]` : ''}${cvOf(a) === a.slug ? '' : `  [cv: ${cvOf(a) ?? 'none'}]`}${a.pdf ? `  (${a.pdf})` : ''}${h.flags.length ? `  ! ${h.flags.join('; ')}` : ''}`);
   }
   if (onlyDue && !shown) console.log('nothing due.');
@@ -62,7 +61,7 @@ if (status && !STATUSES.includes(status)) { console.error(`status must be one of
 const interview = opt('--interview');
 if (interview && !/^\d{4}-\d{2}-\d{2}$/.test(interview)) { console.error('interview must be YYYY-MM-DD'); process.exit(1); }
 const followUp = opt('--follow-up');
-if (followUp !== undefined && followUp !== 'none' && !isDay(followUp)) { console.error('--follow-up must be YYYY-MM-DD, or none to clear it'); process.exit(1); }
+if (followUp !== undefined && followUp !== FOLLOW_UP_NONE && !isDay(followUp)) { console.error('--follow-up must be a real day, YYYY-MM-DD, or none to dismiss it'); process.exit(1); }
 const note = opt('--note');
 if (note !== undefined && note.length > 300) { console.error(`--note is ${note.length} characters; the limit is 300`); process.exit(1); }
 const cv = opt('--cv');
@@ -84,11 +83,11 @@ if (status === 'sent') {
   try { freezePdf(pipeline, app); } catch (e) { console.error(e.message); process.exit(1); }
 }
 if (status) touchStatus(app, status);
-if (interview) { app.interview = interview; if (!status) touchStatus(app, 'interview'); }
-if (followUp === 'none') delete app.followUp;
+if (interview) { app.interview = interview; if (!status && ['drafted', 'sent'].includes(app.status)) touchStatus(app, 'interview'); }
+if (followUp === FOLLOW_UP_NONE) { app.followUp = FOLLOW_UP_NONE; app.updated = todayStr(); }
 else if (followUp !== undefined) app.followUp = followUp;
 if (note !== undefined) { if (note === '') delete app.note; else app.note = note; }
 saveApplications(apps);
 const dst = (await pushTargets(pipeline)).join(', ');
-console.log(`${app.slug}: status ${app.status}${app.interview ? `, interview ${app.interview}` : ''}${cv !== undefined ? `, cv ${cvOf(app) ?? 'none'}` : ''}${followUp !== undefined ? `, follow-up ${app.followUp ?? 'cleared'}` : ''}${note !== undefined ? ', note saved' : ''}. targets pushed to ${dst}`);
+console.log(`${app.slug}: status ${app.status}${app.interview ? `, interview ${app.interview}` : ''}${cv !== undefined ? `, cv ${cvOf(app) ?? 'none'}` : ''}${followUp !== undefined ? `, follow-up ${app.followUp === FOLLOW_UP_NONE ? 'dismissed' : app.followUp}` : ''}${note !== undefined ? ', note saved' : ''}. targets pushed to ${dst}`);
 if (app.pdf && status === 'sent') console.log(`frozen: cv/${app.pdf} — commit it; that is the page they are holding. "node sync.mjs push" copies it to the desk.`);
