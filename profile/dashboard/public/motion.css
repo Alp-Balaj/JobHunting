@@ -1,0 +1,90 @@
+/* Motion system: shared tokens, keyframes and utility classes. Loaded after style.css, before pages/*.css.
+   150-300ms, ease-out, no bounce. Everything collapses under prefers-reduced-motion (see the end of this file).
+   Page files: use these tokens/classes; do not add new durations, curves or keyframes of your own.
+
+   Tokens:     --dur-fast (120ms)  --dur (200ms)  --dur-slow (300ms)  --ease-out  --ease-spring (a gentle overshoot, for pops only)
+   Utilities:  .anim-fade  .anim-slide-up  .anim-slide-in-right  .anim-scale-in  .anim-pop-down
+               .stagger  (children rise in one after another; set style="--i:n" or rely on the first 12 :nth-child defaults)
+               .skeleton (shimmering placeholder block)   .is-pressable (press feedback on custom controls)
+   Automatic:  tab switch (.view.enter), cards/columns/rows stagger on a tab switch, the More menu, sheets, drawers,
+               toasts, theme cross-fade (.theme-fade on <html> while the theme changes). */
+:root {
+  --dur-fast: 120ms;
+  --dur: 200ms;
+  --dur-slow: 300ms;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-spring: cubic-bezier(0.3, 1.25, 0.5, 1);
+  --ease: var(--ease-out);
+}
+
+/* ───────────── keyframes ───────────── */
+@keyframes m-fade { from { opacity: 0; } }
+@keyframes m-slide-up { from { opacity: 0; transform: translateY(8px); } }
+@keyframes m-slide-in-right { from { opacity: 0; transform: translateX(32px); } }
+@keyframes m-scale-in { from { opacity: 0; transform: scale(0.96); } }
+@keyframes m-pop-down { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
+@keyframes m-pop-up { from { opacity: 0; transform: translateY(4px) scale(0.98); } }
+@keyframes m-sheet-up { from { opacity: 0.6; transform: translateY(40px); } }
+@keyframes m-toast-in { from { opacity: 0; transform: translateY(10px) scale(0.98); } }
+@keyframes m-toast-out { to { opacity: 0; transform: translateY(6px) scale(0.98); } }
+@keyframes m-shimmer { from { background-position: 160% 0; } to { background-position: -60% 0; } }
+
+/* ───────────── utilities ───────────── */
+.anim-fade { animation: m-fade var(--dur) var(--ease-out) both; }
+.anim-slide-up { animation: m-slide-up var(--dur) var(--ease-out) both; }
+.anim-slide-in-right { animation: m-slide-in-right var(--dur-slow) var(--ease-out) both; }
+.anim-scale-in { animation: m-scale-in var(--dur) var(--ease-out) both; }
+.anim-pop-down { animation: m-pop-down var(--dur-fast) var(--ease-out) both; transform-origin: top; }
+.stagger > * { animation: m-slide-up var(--dur) var(--ease-out) both; animation-delay: calc(var(--i, 0) * 30ms); }
+.stagger > :nth-child(1) { --i: 0; } .stagger > :nth-child(2) { --i: 1; } .stagger > :nth-child(3) { --i: 2; }
+.stagger > :nth-child(4) { --i: 3; } .stagger > :nth-child(5) { --i: 4; } .stagger > :nth-child(6) { --i: 5; }
+.stagger > :nth-child(7) { --i: 6; } .stagger > :nth-child(8) { --i: 7; } .stagger > :nth-child(9) { --i: 8; }
+.stagger > :nth-child(10) { --i: 9; } .stagger > :nth-child(11) { --i: 10; } .stagger > :nth-child(n+12) { --i: 11; }
+.is-pressable { transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out); }
+.is-pressable:active { transform: scale(0.97); }
+.skeleton, .sk { background: linear-gradient(100deg, var(--fill) 30%, var(--fill-2) 50%, var(--fill) 70%) 0 0 / 220% 100%; animation: m-shimmer 1.4s linear infinite; }
+
+/* ───────────── shell: tab switch ───────────── */
+/* app.js adds .enter to #view only when the tab changes, so these never replay on a re-render. */
+.view.enter { animation: m-slide-up var(--dur) var(--ease-out); }
+.view.enter .ap-col, .view.enter .st-tile, .view.enter .pipe, .view.enter .scan-card { animation: m-slide-up var(--dur-slow) var(--ease-out) both; }
+.view.enter .ap-col:nth-child(2), .view.enter .st-tile:nth-child(2) { animation-delay: 30ms; }
+.view.enter .ap-col:nth-child(3), .view.enter .st-tile:nth-child(3) { animation-delay: 60ms; }
+.view.enter .ap-col:nth-child(4), .view.enter .st-tile:nth-child(4) { animation-delay: 90ms; }
+.view.enter .ap-col:nth-child(n+5), .view.enter .st-tile:nth-child(n+5) { animation-delay: 120ms; }
+.view.enter .rows > li:nth-child(-n+10), .view.enter .list > .job:nth-child(-n+10), .view.enter .list > .co-row:nth-child(-n+10), .view.enter .list > .src-row:nth-child(-n+10) { animation: m-slide-up var(--dur) var(--ease-out) both; }
+.view.enter .rows > li:nth-child(n+2), .view.enter .list > :nth-child(n+3) { animation-delay: 30ms; }
+.view.enter .rows > li:nth-child(n+4), .view.enter .list > :nth-child(n+5) { animation-delay: 60ms; }
+.view.enter .rows > li:nth-child(n+6), .view.enter .list > :nth-child(n+7) { animation-delay: 90ms; }
+
+/* ───────────── floating things ───────────── */
+.more-menu { animation: m-pop-down var(--dur-fast) var(--ease-out); transform-origin: top; }
+.ap-pop { animation: m-pop-down var(--dur-fast) var(--ease-out); transform-origin: top left; }
+.inspector { animation: m-slide-in-right var(--dur-slow) var(--ease-out); }
+.scrim { animation: m-fade var(--dur) var(--ease-out); }
+.modal { animation: m-fade var(--dur-fast) var(--ease-out); }
+.sheet { animation: m-scale-in var(--dur) var(--ease-spring); }
+.activity { animation: m-slide-up var(--dur) var(--ease-out); }
+.toast { animation: m-toast-in var(--dur) var(--ease-out); }
+.toast.out { animation: m-toast-out var(--dur-fast) var(--ease-out) forwards; }
+@media (max-width: 860px) {
+  .more-menu { animation-name: m-pop-up; transform-origin: bottom right; }
+  .inspector, .sheet { animation-name: m-sheet-up; animation-timing-function: var(--ease-out); }
+}
+
+/* ───────────── controls ───────────── */
+.btn, .seg button, .nav a, .more-btn, .star, .job-open, .cmd, .doc-tab, .stage { transition-duration: var(--dur-fast); transition-timing-function: var(--ease-out); }
+.ap-card, .ap-col, .card { transition: box-shadow var(--dur) var(--ease-out), transform var(--dur) var(--ease-out), background-color var(--dur) var(--ease-out); }
+.switch span, .switch span::after { transition-duration: var(--dur); transition-timing-function: var(--ease-out); }
+.st-fill, .cov .bar i, .track i { transition: width var(--dur-slow) var(--ease-out); }
+
+/* ───────────── theme cross-fade ───────────── */
+/* setTheme() puts .theme-fade on <html> for ~300ms so colours ease instead of snapping. */
+.theme-fade, .theme-fade *, .theme-fade *::before, .theme-fade *::after { transition: background-color var(--dur-slow) var(--ease-out), color var(--dur-slow) var(--ease-out), border-color var(--dur-slow) var(--ease-out), box-shadow var(--dur-slow) var(--ease-out), fill var(--dur-slow) var(--ease-out), stroke var(--dur-slow) var(--ease-out) !important; }
+
+/* ───────────── reduced motion ───────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  .skeleton, .sk { animation: none; background: var(--fill); }
+  .ap-card:hover, .btn:active { transform: none; }
+}

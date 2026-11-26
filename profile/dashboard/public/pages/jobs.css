@@ -1,0 +1,75 @@
+/* Jobs tab (pages/jobs.css): list rows, triage, inspector content, keyboard help. Tokens only: no new hex colors. */
+
+.insp-apply { flex: 0 0 100%; display: flex; flex-direction: column; gap: 8px; }
+
+/* ───────────── jobs ───────────── */
+
+.job { position: relative; padding-block: 10px; cursor: pointer; }
+.job + .job::before { content: ""; position: absolute; left: 52px; right: 0; top: 0; border-top: 1px solid var(--line); }
+.job:hover { background: var(--well); }
+.job.sel { background: var(--tint-soft); }
+.job.sel::before, .job.sel + .job::before { border-color: transparent; }
+.job:focus-visible { outline-offset: -2px; border-radius: 10px; }
+.job.dim { opacity: 0.55; }
+.job-title { font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.job.gone .job-title { color: var(--ink-2); font-weight: 500; }
+.job-title .chip, .job-title .status { margin-right: 4px; vertical-align: 1px; font-size: 0.75rem; padding-block: 1px; }
+.job-sub { display: flex; flex-wrap: wrap; gap: 0 10px; margin-top: 1px; font-size: 0.8125rem; color: var(--ink-2); }
+.job-sub .loc, .job-sub .idx, .job-sub .when { color: var(--ink-3); }
+
+.job-sub .when { display: none; }
+.job-posted { color: var(--ink-3); font-size: 0.8125rem; white-space: nowrap; }
+.job-match .sub { display: block; font-size: 0.75rem; }
+
+.job-tools { display: flex; align-items: center; justify-content: flex-end; gap: 2px; min-width: 0; }
+.job-apply-slot { display: flex; gap: 2px; }
+.job-apply { opacity: 0; transition: opacity 0.12s; }
+.job:hover .job-apply, .job:focus-within .job-apply, .job.sel .job-apply, .job-apply:focus-visible { opacity: 1; }
+.job-apply[disabled] { opacity: 0; }
+@media (hover: none) { .job-apply { opacity: 1; } }
+
+@container view (max-width: 640px) {
+  .job-sub .when { display: inline; }
+}
+
+@container view (max-width: 540px) {
+  .job { grid-template-columns: 30px minmax(0, 1fr) 30px; align-items: start; }
+  .job-match { grid-column: 2; grid-row: 2; margin-top: 6px; }
+  .job-apply-slot { display: none; }   /* a phone: the inspector holds the actions */
+  .job-match .sub { display: inline; margin-left: 8px; }
+}
+
+.insp-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 10px; }
+
+.match { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+.match b { font-family: var(--display); font-size: 1.9rem; font-weight: 650; letter-spacing: -0.03em; line-height: 1; }
+.match.ok b { color: var(--have); } .match.mid b { color: var(--learn); } .match.low b { color: var(--gap); }
+.groups { display: grid; grid-template-columns: 5.2em minmax(0, 1fr); gap: 8px 10px; align-items: start; }
+.groups dt { color: var(--ink-3); font-size: 0.8125rem; padding-top: 3px; }
+.groups dd { margin: 0; }
+
+.jd { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.875rem; line-height: 1.6; color: var(--ink); padding: 12px 14px; border-radius: 10px; background: var(--well); }
+.jd.none { color: var(--ink-2); }
+.meta { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; font-size: 0.8125rem; }
+.meta dt { color: var(--ink-3); }
+.meta dd { margin: 0; color: var(--ink-2); }
+.keys { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 9px 20px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 0.75rem; }
+
+@media (max-width: 860px) {
+  .keys { display: none; }
+}
+
+/* ── Jobs triage queue ── */
+.job.fresh::after { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--tint); }
+.job-facts { display: flex; flex-wrap: wrap; gap: 0 12px; margin-top: 2px; font-size: 0.8125rem; color: var(--ink); font-weight: 500; }
+.job-facts span + span::before { content: "·"; margin-right: 12px; color: var(--ink-3); font-weight: 400; }
+.job-why { display: flex; flex-wrap: wrap; gap: 0 10px; margin-top: 2px; font-size: 0.8125rem; color: var(--ink-3); }
+.job-why .why-have { color: var(--have); }
+.job-why .why-miss { color: var(--gap); }
+.job-why .why-none { color: var(--ink-3); }
+.insp-body .job-facts, .insp-body .job-why { margin-top: 8px; }
+.insp-triage kbd { margin-left: 4px; font-size: 0.75rem; }
+.kh { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; margin-top: 8px; }
+.kh h3 { margin: 12px 0 6px; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-3); }
+.kh-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 0.875rem; }
+@media (max-width: 640px) { .kh { grid-template-columns: 1fr; } }

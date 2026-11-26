@@ -1,0 +1,3 @@
+/* CVs tab (pages/cvs.css): tokens only: no new hex colors. */
+
+.cv-used { flex-basis: 100%; color: var(--ink-3); font-size: 0.8125rem; }

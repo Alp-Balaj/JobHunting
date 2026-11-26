@@ -1,0 +1,26 @@
+/* Companies tab (pages/companies.css): tokens only: no new hex colors. */
+
+/* ───────────── companies ───────────── */
+.list-head.co-head, .co-row { display: grid; grid-template-columns: 30px minmax(0, 1.5fr) 132px 116px minmax(0, 1fr); gap: 0 14px; align-items: center; padding: 0 16px 0 8px; }
+.co-row { position: relative; padding-block: 10px; cursor: pointer; }
+.co-row + .co-row::before { content: ""; position: absolute; left: 52px; right: 0; top: 0; border-top: 1px solid var(--line); }
+.co-row:hover { background: var(--well); }
+.co-row:focus-visible { outline-offset: -2px; border-radius: 10px; }
+.co-row.dim { opacity: 0.55; }
+
+.co-count { font-size: 0.875rem; color: var(--ink-2); white-space: nowrap; }
+.co-count b { color: var(--ink); font-weight: 600; }
+.co-count .chip { margin-left: 4px; font-size: 0.75rem; padding-block: 1px; }
+
+@container view (max-width: 900px) {
+  .list-head.co-head, .co-row { grid-template-columns: 30px minmax(0, 1fr) 132px 116px; }
+  .co-apps, .co-head .h-apps { display: none; }
+}
+@container view (max-width: 640px) {
+  .list-head.co-head, .co-row { grid-template-columns: 30px minmax(0, 1fr) auto; }
+  .co-match, .co-head .h-match { display: none; }
+}
+
+@media (max-width: 860px) {
+  .co-row .star { margin: -4px -5px; }
+}
