@@ -13,7 +13,7 @@
  */
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { dedupKey, titleKey } from './filter.mjs';
+import { dedupKey, titleKey, titleBase, locationsCompatible } from './filter.mjs';
 
 export const MANUAL_SOURCE = 'manual';
 export const MANUAL_NAME = 'Added by hand';
@@ -51,6 +51,15 @@ export function upsertManual(jobs, entry) {
 
 export const removeManual = (jobs, url) => jobs.filter((j) => manualKey(j) !== manualKey({ url, title: '-' }));
 
+/** The dedupKey of the row standing for this titleKey: exact, else same company+title with a compatible location (as scan.mjs). */
+function titleTwin(byTitle, tkey) {
+  if (!tkey) return null;
+  if (byTitle.has(tkey)) return byTitle.get(tkey);
+  const base = titleBase(tkey);
+  for (const [k, v] of byTitle) if (titleBase(k) === base && locationsCompatible(k, tkey)) return v;
+  return null;
+}
+
 /**
  * Fold the hand-added postings into a scan's rows. Each keeps its own row and its own link. When
  * a board lists the same opening (same URL, or same company and title), the board's row is
@@ -68,7 +77,7 @@ export function mergeManual(seen, byTitle, manual) {
     const row = manualRow(entry);
     const key = manualKey(entry);
     const tkey = titleKey(row, null);
-    const twinKey = seen.has(key) ? key : (tkey && byTitle.has(tkey) ? byTitle.get(tkey) : null);
+    const twinKey = seen.has(key) ? key : titleTwin(byTitle, tkey);
     const twin = twinKey ? seen.get(twinKey) : null;
     if (twin && twin.source !== MANUAL_SOURCE) {
       row.alsoAt = [...(twin.url !== row.url ? [{ url: twin.url, source: twin.source }] : []), ...(twin.alsoAt ?? [])];
