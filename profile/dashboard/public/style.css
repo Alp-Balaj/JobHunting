@@ -485,6 +485,21 @@ select.st-rejected, select.st-declined, select.st-ghosted, select.st-withdrawn {
   .app-match { grid-column: auto; }
 }
 
+/* due and upcoming (Overview), the outcome and follow-up actions, the history, the calendar feed */
+.agenda { margin-top: 16px; }
+.ag-group { margin: 14px 0 2px; }
+.ag-group.warn { font-weight: 600; }
+.ag-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.ag-acts input[type=date] { width: auto; height: 28px; min-height: 28px; padding-block: 0; }
+.app-flags .ag-acts { justify-content: flex-start; margin-top: 6px; }
+.app-hist { margin-top: 8px; }
+.app-hist summary { cursor: pointer; color: var(--tint-text); font-size: 0.8125rem; font-weight: 550; }
+.app-hist .rows > li { flex-wrap: wrap; padding-block: 6px; }
+.feed { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 0.875rem; }
+.feed .sub { color: var(--ink-2); }
+.feed input { font-family: var(--mono); font-size: 0.8125rem; }
+.feed.feed-top { margin: 0 0 16px; padding-top: 0; border-top: 0; }
+
 /* ───────────── CVs ───────────── */
 .doc-tabs { display: flex; gap: 4px; padding: 3px; margin-bottom: 12px; overflow-x: auto; border-radius: 10px; background: var(--fill); scrollbar-width: none; }
 .doc-tabs::-webkit-scrollbar { display: none; }
