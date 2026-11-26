@@ -162,6 +162,10 @@ kbd { display: inline-block; min-width: 1.5em; padding: 0 5px; text-align: cente
 .btn.primary:hover { background: color-mix(in srgb, var(--tint) 88%, #000); }
 .btn.quiet { background: transparent; color: var(--tint-text); }
 .btn.quiet:hover { background: var(--tint-soft); }
+.btn.outline { background: transparent; box-shadow: inset 0 0 0 1px var(--line-2); }
+.btn.outline:hover { background: var(--fill); }
+.btn.outline[disabled] { box-shadow: inset 0 0 0 1px var(--line); }
+.insp-apply { flex: 0 0 100%; display: flex; flex-direction: column; gap: 8px; }
 .btn.danger { color: var(--gap); }
 .back { display: inline-flex; align-items: center; gap: 4px; margin: -6px 0 10px -4px; padding: 4px 8px 4px 2px; border-radius: var(--r-ctl); color: var(--ink-2); font-size: 0.875rem; font-weight: 550; }
 .back:hover { background: var(--fill); color: var(--ink); text-decoration: none; }
@@ -216,7 +220,8 @@ input[type=search]::-webkit-search-cancel-button { -webkit-appearance: none; wid
 .chip.elig-likely { background: var(--tint-soft); color: var(--tint-text); }
 .chip.elig-unclear { background: var(--learn-soft); color: var(--learn); }
 .chip.elig-blocked { background: var(--gap-soft); color: var(--gap); }
-.chip.cv-ok { background: var(--have-soft); color: var(--have); }
+.chip.cv-ok, .chip.applied { background: var(--have-soft); color: var(--have); }
+.chip.saved { color: var(--ink-2); }
 .chip.cv-warn, .chip.flag { background: var(--learn-soft); color: var(--learn); }
 a.chip { text-decoration: none; }
 .elig-why { min-width: 0; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); }
@@ -232,6 +237,7 @@ a.chip { text-decoration: none; }
 .status.offer, .status.accepted, .status.have { background: var(--have-soft); color: var(--have); } .status.offer::before, .status.accepted::before, .status.have::before { background: var(--have-fill); }
 .status.not-yet { background: var(--gap-soft); color: var(--gap); } .status.not-yet::before { background: var(--gap-fill); }
 .status.rejected, .status.declined, .status.ghosted, .status.withdrawn { color: var(--ink-3); }
+.status.saved { color: var(--ink-2); }
 .cov { display: inline-grid; grid-template-columns: 2.9em 52px; align-items: center; gap: 8px; font-weight: 600; font-size: 0.875rem; }
 .cov .bar { height: 5px; border-radius: 3px; background: var(--fill-2); overflow: hidden; }
 .cov .bar i { display: block; height: 100%; border-radius: 3px; background: var(--have-fill); }
@@ -285,7 +291,7 @@ a.chip { text-decoration: none; }
 
 /* ───────────── jobs ───────────── */
 .list { background: var(--surface); border-radius: var(--r-card); overflow: hidden; }
-.list-head, .job { display: grid; grid-template-columns: 30px minmax(0, 1.5fr) 78px 116px minmax(0, 1fr) 30px; gap: 0 14px; align-items: center; padding: 0 12px 0 8px; }
+.list-head, .job { display: grid; grid-template-columns: 30px minmax(0, 1.5fr) 78px 116px minmax(0, 1fr) 96px; gap: 0 14px; align-items: center; padding: 0 12px 0 8px; }
 .list-head { height: 36px; color: var(--ink-3); font-size: 0.75rem; font-weight: 600; border-bottom: 1px solid var(--line); }
 .job { position: relative; padding-block: 10px; cursor: pointer; }
 .job + .job::before { content: ""; position: absolute; left: 52px; right: 0; top: 0; border-top: 1px solid var(--line); }
@@ -309,15 +315,21 @@ a.chip { text-decoration: none; }
 .star:hover { background: var(--fill); }
 .star.on { color: var(--learn-fill); }
 .star.on .ic { fill: currentColor; }
+.job-tools { display: flex; align-items: center; justify-content: flex-end; gap: 2px; min-width: 0; }
+.job-apply-slot { display: flex; gap: 2px; }
+.job-apply { opacity: 0; transition: opacity 0.12s; }
+.job:hover .job-apply, .job:focus-within .job-apply, .job.sel .job-apply, .job-apply:focus-visible { opacity: 1; }
+.job-apply[disabled] { opacity: 0; }
+@media (hover: none) { .job-apply { opacity: 1; } }
 .job-open { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: var(--ink-3); }
 .job-open:hover { background: var(--fill); color: var(--tint-text); }
 @media (hover: none) { .star { opacity: 1; } }
 @container view (max-width: 900px) {
-  .list-head, .job { grid-template-columns: 30px minmax(0, 1fr) 78px 116px 30px; }
+  .list-head, .job { grid-template-columns: 30px minmax(0, 1fr) 78px 116px 96px; }
   .job-gaps, .list-head .h-gaps { display: none; }
 }
 @container view (max-width: 640px) {
-  .list-head, .job { grid-template-columns: 30px minmax(0, 1fr) 116px 30px; }
+  .list-head, .job { grid-template-columns: 30px minmax(0, 1fr) 116px 96px; }
   .job-posted, .list-head .h-posted { display: none; }
   .job-sub .when { display: inline; }
 }
@@ -325,6 +337,7 @@ a.chip { text-decoration: none; }
   .list-head { display: none; }
   .job { grid-template-columns: 30px minmax(0, 1fr) 30px; align-items: start; }
   .job-match { grid-column: 2; grid-row: 2; margin-top: 6px; }
+  .job-apply-slot { display: none; }   /* a phone: the inspector holds the actions */
   .job-match .sub { display: inline; margin-left: 8px; }
 }
 
@@ -459,6 +472,8 @@ a.src:hover { text-decoration: none; color: var(--tint-text); }
 .app-skills .chip { display: inline-block; white-space: normal; border-radius: 12px; }
 .app-skills .chip i { margin-left: 5px; }
 .app-int .sub { display: block; margin-top: 3px; }
+.app-facts { margin-top: 2px; overflow-wrap: anywhere; }
+.app-facts a { color: var(--tint-text); }
 .app-match { padding-top: 7px; }
 .app-skills { padding-top: 4px; }
 .app-actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; max-width: 240px; }
@@ -468,6 +483,7 @@ select.st-applied { background-color: var(--tint-soft); color: var(--tint-text);
 select.st-screening, select.st-technical, select.st-final { background-color: var(--learn-soft); color: var(--learn); }
 select.st-offer, select.st-accepted { background-color: var(--have-soft); color: var(--have); }
 select.st-rejected, select.st-declined, select.st-ghosted, select.st-withdrawn { color: var(--ink-3); }
+select.st-saved { color: var(--ink-2); }
 .cell-label { display: none; color: var(--ink-3); font-size: 0.75rem; font-weight: 600; margin-bottom: 4px; }
 @container view (max-width: 940px) {
   .apps { display: block; }
@@ -614,6 +630,13 @@ select.st-rejected, select.st-declined, select.st-ghosted, select.st-withdrawn {
 .sheet-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .sheet-seg { display: flex; margin-bottom: 14px; }
 .sheet-seg + .sheet-note { margin-top: 0; }
+.field select { width: 100%; }
+.form-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 12px; }
+@media (min-width: 600px) { .form-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.req { color: var(--gap); }
+.form-more { margin: 4px 0 12px; }
+.form-more summary { cursor: pointer; color: var(--tint-text); font-size: 0.875rem; font-weight: 550; margin-bottom: 10px; }
+.empty-act { padding: 4px 0 6px; }
 .check { display: flex; align-items: center; gap: 9px; color: var(--ink); font-size: 0.875rem; cursor: pointer; }
 .check input { width: 16px; height: 16px; margin: 0; accent-color: var(--tint); }
 
@@ -703,3 +726,6 @@ select.st-rejected, select.st-declined, select.st-ghosted, select.st-withdrawn {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
   .spin, .run-ic { animation: none !important; }
 }
+
+.check { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; font-size: 13px; color: var(--text); cursor: pointer; }
+.check input { margin: 0; }

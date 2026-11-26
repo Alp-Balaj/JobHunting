@@ -23,6 +23,7 @@ export const GHOST_DAYS = Number(process.env.GHOST_DAYS) || 21;
 const LIVE_STATES = ['applied', 'saved'];
 const LEGACY_STATUS = { drafted: 'saved', sent: 'applied', interview: 'screening' };
 const BUCKET_RANK = { overdue: 0, today: 1, week: 2 };
+export const CHANNELS = ['linkedin', 'email', 'referral', 'company-site', 'other'];
 
 /** A status as it is today: old values (drafted, sent, interview) map to the new ones; anything else passes through. */
 export const normalizeStatus = (s) => LEGACY_STATUS[s] ?? s;
@@ -162,7 +163,8 @@ export function appHealth(a, today = todayStr()) {
   const status = a.status;
   const dismissed = a.followUp === FOLLOW_UP_NONE;
   const explicit = dayOf(a.followUp);
-  const followUp = dismissed ? null : (explicit ?? (status === 'applied' && dayOf(a.sent) ? addDays(dayOf(a.sent), FOLLOW_UP_DAYS) : null));
+  // A saved application is a posting Alp means to apply to: nothing to chase.
+  const followUp = dismissed || status === 'saved' ? null : (explicit ?? (status === 'applied' && dayOf(a.sent) ? addDays(dayOf(a.sent), FOLLOW_UP_DAYS) : null));
   const followUpDue = Boolean(followUp && status === 'applied' && followUp <= today);
   const ref = dayOf(a.updated) ?? dayOf(a.sent) ?? dayOf(a.created);
   const daysSince = ref ? daysBetween(ref, today) : null;
@@ -179,6 +181,7 @@ export function appHealth(a, today = todayStr()) {
   if (stale) flags.push(`stale: no change in ${daysSince} days`);
   if (ghostSuggested) flags.push('ghosted?');
   if (outcomeDue) flags.push('interview outcome needed');
+  if (cvOf(a) === null && !a.origin) flags.push('no CV');
   return { followUp, dismissed, followUpDue, stale, daysSince, daysSinceSent, ghostSuggested, outcomeDue, outcomeDays, flags };
 }
 
@@ -228,6 +231,14 @@ export function buildAgenda(apps, today = todayStr()) {
   return items.sort((x, y) => BUCKET_RANK[x.bucket] - BUCKET_RANK[y.bucket] || (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
 }
 
+const EXTRA_KEYS = ['origin', 'channel', 'salary', 'terms', 'contact', 'followUp', 'updated'];
+/** The user-entered fields present on an application (none of the tailoring ones), for a record that is rewritten. */
+export function extrasOf(a) {
+  const out = {};
+  for (const k of EXTRA_KEYS) if (a?.[k] !== undefined) out[k] = a[k];
+  return out;
+}
+
 export function loadApplications() {
   if (!existsSync(FILE)) return [];
   const doc = yaml.load(readFileSync(FILE, 'utf8'));
@@ -247,8 +258,9 @@ export function migrateApplicationsFile() {
 }
 
 export function saveApplications(apps) {
-  const header = `# applications.yml — every application CV tailor.mjs produced, newest first.\n# status: ${STATUSES.join(' | ')}.  history: [{status | event, at, note?}], oldest first: every status change, interview, follow-up, follow-up done, next round and outcome.  rejectionReason: why, when rejected.  interview: YYYY-MM-DD once you have one; brian-brennt sprints toward the nearest.\n# committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.\n# cv: the tailored file in cv/applications this one goes out with, when it is not its own <slug>.tex (two applications can share one). null: the master CV (cv/master), the default.\n# unlisted: skills the posting names that Alp lacks and a shared CV does not list, so nothing is claimed and nothing is owed.\n# updated: YYYY-MM-DD of the last status or interview change (staleness counts from it). followUp: YYYY-MM-DD to chase it (default: sent + 7 days); none: dismissed, no follow-up.\n# ghosted: no reply GHOST_DAYS (env, default 21) after applying; the desk suggests it, a status change makes it so.\n# note: free text, up to 300 characters, for yourself.\n# Edit by hand or with: node track.mjs <slug> --status applied --interview 2026-11-20\n`;
-(FILE, header + yaml.dump({ applications: apps }, { lineWidth: 120, noRefs: true }));
+  const header = `# applications.yml — every application CV tailor.mjs produced, newest first.\n# status: ${STATUSES.join(' | ')}.  history: [{status | event, at, note?}], oldest first: every status change, interview, follow-up, follow-up done, next round and outcome.  rejectionReason: why, when rejected.  interview: YYYY-MM-DD once you have one; brian-brennt sprints toward the nearest.\n# committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.\n# cv: the tailored file in cv/applications this one goes out with, when it is not its own <slug>.tex (two applications can share one). null: the master CV (cv/master), the default.\n# unlisted: skills the posting names that Alp lacks and a shared CV does not list, so nothing is claimed and nothing is owed.\n# updated: YYYY-MM-DD of the last status or interview change (staleness counts from it). followUp: YYYY-MM-DD to chase it (default: sent + 7 days); none: dismissed, no follow-up.
+# ghosted: no reply GHOST_DAYS (env, default 21) after applying; the desk suggests it, a status change makes it so.\n# note: free text, up to 2000 characters, for yourself.\n# origin: 'job' or 'manual' when recorded without tailoring (no CV unless one is attached later); absent = tailored with tailor.mjs.\n# sent: YYYY-MM-DD the application went out (date applied). url: the posting or application link. channel: linkedin | email | referral | company-site | other.\n# salary, terms (location / remote terms), contact: { name, link } (link = email or LinkedIn URL). All optional.\n# Edit by hand or with: node track.mjs <slug> --status applied --interview 2026-11-20\n`;
+  writeFileSync(FILE, header + yaml.dump({ applications: apps }, { lineWidth: 120, noRefs: true }));
 }
 
 export function upsertApplication(entry) {
