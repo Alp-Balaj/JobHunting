@@ -41,6 +41,7 @@ const HOST = process.env.HOST || '127.0.0.1';
 const PASSPHRASE = process.env.PASSPHRASE || '';
 // The bearer token /mcp wants. Without MCP_TOKEN it is the desk passphrase; with neither (a desk on localhost) /mcp is open.
 const MCP_TOKEN = process.env.MCP_TOKEN || PASSPHRASE;
+if (PASSPHRASE && !process.env.MCP_TOKEN) console.warn('WARNING: MCP_TOKEN is not set, so /mcp accepts the UI passphrase as its bearer token. Set a separate MCP_TOKEN (then update the Claude Code `desk` header) so a leaked UI passphrase does not also give Claude-level file access.');
 // The calendar feed's token: ICS_TOKEN, or an HMAC of the passphrase, so the passphrase itself never goes in a URL.
 const FEED_TOKEN = process.env.ICS_TOKEN || (PASSPHRASE ? createHmac('sha256', PASSPHRASE).update('desk-ics-feed').digest('hex').slice(0, 32) : '');
 // 'local': everything runs here. 'cloud' (the container): pack authoring is refused, since packs are
@@ -707,21 +708,64 @@ async function action(body) {
   }
 }
 
-// ───────────────────────────── auth (only when PASSPHRASE is set) ─────────────────────────────
-const sessions = new Set();
+// ───────────────────────────── request guard + auth ─────────────────────────────
+// Behind a TLS proxy (Railway) the socket is plain http: X-Forwarded-Proto/-For are believed only when TRUST_PROXY=1
+// (default: on when Railway's variables are present, off otherwise, so a local desk cannot be spoofed with a header).
+const TRUST_PROXY = process.env.TRUST_PROXY != null ? /^(1|true|yes)$/i.test(process.env.TRUST_PROXY) : !!(process.env.RAILWAY_PUBLIC_DOMAIN || process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_ENVIRONMENT_NAME);
+const isTls = (req) => !!req.socket.encrypted || (TRUST_PROXY && String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase() === 'https');
+const clientIp = (req) => { if (TRUST_PROXY) { const f = String(req.headers['x-forwarded-for'] || '').split(',').map((x) => x.trim()).filter(Boolean); if (f.length) return f[f.length - 1]; } return req.socket.remoteAddress || '?'; };
+
+// Host allowlist (DNS rebinding): localhost names on our port, RAILWAY_PUBLIC_DOMAIN and DESK_ALLOWED_HOSTS (comma list; "host" any port, "host:port" exact; "*" turns the check off).
+const ALLOWED_HOSTS = [...String(process.env.DESK_ALLOWED_HOSTS || '').split(','), process.env.RAILWAY_PUBLIC_DOMAIN || '', 'healthcheck.railway.app'].map((h) => h.trim().toLowerCase()).filter(Boolean);
+const hostAllowed = (host) => {
+  host = String(host || '').toLowerCase(); if (!host) return false;
+  if (ALLOWED_HOSTS.includes('*')) return true;
+  const m = /^(\[[^\]]+\]|[^:]+)(?::(\d+))?$/.exec(host); if (!m) return false;
+  if (['localhost', '127.0.0.1', '[::1]'].includes(m[1])) return Number(m[2] || 80) === PORT || ALLOWED_HOSTS.includes(host);
+  return ALLOWED_HOSTS.includes(host) || ALLOWED_HOSTS.includes(m[1]);
+};
+const originHost = (v) => { try { return new URL(v).host; } catch { return null; } };
+const isJsonReq = (req) => /^application\/json\s*(;|$)/i.test(req.headers['content-type'] || '');
+const JSON_ROUTES = new Set(['/api/login', '/api/logout', '/api/action', '/api/sync']);
+// Mutating routes: Origin (or Referer) must be an allowed host when the client sent one (a browser always does cross-site; curl and
+// node clients such as sync.mjs send none). JSON routes must say application/json; the rest (text and PDF uploads) must carry
+// x-desk, a header a foreign page cannot send without a CORS preflight, which the desk never grants.
+function mutationBlocked(req, url) {
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return null;
+  const o = req.headers.origin, r = req.headers.referer;
+  if (o !== undefined) { if (o === 'null' || !hostAllowed(originHost(o))) return 'origin not allowed'; }
+  else if (r && !hostAllowed(originHost(r))) return 'referer not allowed';
+  if (url.pathname === '/mcp') return null;
+  if (JSON_ROUTES.has(url.pathname)) return isJsonReq(req) ? null : 'Content-Type: application/json required';
+  return req.headers['x-desk'] ? null : 'x-desk header required';
+}
+
+// Sessions: server-side expiry, idle and absolute. Lost on restart (log in again).
+const SESSION_IDLE_MS = Number(process.env.DESK_SESSION_IDLE_HOURS || 24 * 7) * 3600e3;
+const SESSION_MAX_MS = Number(process.env.DESK_SESSION_MAX_DAYS || 30) * 86400e3;
+const sessions = new Map();   // token → { born, last }
+const cookieTok = (req) => (/(?:^|;\s*)dash=([0-9a-f]{64})/.exec(req.headers.cookie || '') || [])[1];
 function authed(req) {
   if (!PASSPHRASE) return true;
-  const m = /(?:^|;\s*)dash=([0-9a-f]{32})/.exec(req.headers.cookie || '');
-  return !!(m && sessions.has(m[1]));
+  const tok = cookieTok(req), ss = tok && sessions.get(tok); if (!ss) return false;
+  const now = Date.now();
+  if (now - ss.born > SESSION_MAX_MS || now - ss.last > SESSION_IDLE_MS) { sessions.delete(tok); return false; }
+  ss.last = now; return true;
 }
+setInterval(() => { const now = Date.now(); for (const [t, ss] of sessions) if (now - ss.born > SESSION_MAX_MS || now - ss.last > SESSION_IDLE_MS) sessions.delete(t); }, 600e3).unref();
+const cookie = (req, val, maxAge) => `dash=${val}; Path=/; HttpOnly; SameSite=Strict${isTls(req) ? '; Secure' : ''}; Max-Age=${maxAge}`;
+
+// Login throttle, in memory per client IP: 10 failures in 15 minutes lock that IP out for the rest of the window.
+const FAILS = new Map(), FAIL_MAX = 10, FAIL_WINDOW = 15 * 60e3;
+const lockedFor = (ip) => { const f = FAILS.get(ip); if (!f) return 0; if (Date.now() - f.first > FAIL_WINDOW) { FAILS.delete(ip); return 0; } return f.n >= FAIL_MAX ? Math.ceil((f.first + FAIL_WINDOW - Date.now()) / 1000) : 0; };
+const noteFail = (ip) => { const f = FAILS.get(ip); if (!f || Date.now() - f.first > FAIL_WINDOW) FAILS.set(ip, { n: 1, first: Date.now() }); else f.n++; if (FAILS.size > 5000) for (const [k, v] of FAILS) if (Date.now() - v.first > FAIL_WINDOW) FAILS.delete(k); };
 function safeEq(a, b) { const x = Buffer.from(String(a)); const y = Buffer.from(String(b)); return x.length === y.length && timingSafeEqual(x, y); }
 
 // ───────────────────────────── MCP (dashboard/mcp.mjs) ─────────────────────────────
 const mcp = createMcp({ state, action, P, wait, version: VERSION.short });
 async function mcpRoute(req, res, url) {
-  // A browser page on another site must not drive a desk that has no token (localhost): refuse foreign origins.
-  const origin = req.headers.origin;
-  if (origin && origin !== `${url.protocol}//${req.headers.host}` && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return json(res, 403, { error: 'origin not allowed' });
+  // Origin/Referer were checked with the other mutating routes (mutationBlocked); a bearer client sends none.
+  if (req.method === 'POST' && !isJsonReq(req)) return json(res, 415, { error: 'Content-Type: application/json required' });
   if (MCP_TOKEN) {
     const m = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '');
     if (!m || !safeEq(m[1].trim(), MCP_TOKEN)) { res.setHeader('www-authenticate', 'Bearer realm="desk"'); return json(res, 401, { error: 'Authorization: Bearer <desk passphrase> required' }); }
@@ -737,13 +781,25 @@ async function mcpRoute(req, res, url) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   try {
+    if (!hostAllowed(req.headers.host)) return json(res, 421, { error: `host not allowed; set DESK_ALLOWED_HOSTS to include ${req.headers.host || '(none)'}` });
+    const blocked = mutationBlocked(req, url); if (blocked) return json(res, 403, { error: blocked });
     if (url.pathname === '/api/login' && req.method === 'POST') {
-      const body = JSON.parse(await readBody(req) || '{}');
-      if (!PASSPHRASE || !safeEq(body.passphrase || '', PASSPHRASE)) return json(res, 401, { error: 'wrong passphrase' });
-      const tok = randomBytes(16).toString('hex'); sessions.add(tok);
-      res.setHeader('set-cookie', `dash=${tok}; Path=/; HttpOnly; SameSite=Strict${url.protocol === 'https:' ? '; Secure' : ''}; Max-Age=2592000`);
+      const ip = clientIp(req), wait = lockedFor(ip);
+      if (wait) { res.setHeader('retry-after', String(wait)); return json(res, 429, { error: `too many failed logins; try again in ${Math.ceil(wait / 60)} min` }); }
+      let body; try { body = JSON.parse(await readBody(req, 1e4) || '{}'); } catch { return json(res, 400, { error: 'bad JSON' }); }
+      if (!PASSPHRASE || typeof body.passphrase !== 'string' || !safeEq(body.passphrase, PASSPHRASE)) { noteFail(ip); return json(res, 401, { error: 'wrong passphrase' }); }
+      FAILS.delete(ip);
+      const tok = randomBytes(32).toString('hex'); sessions.set(tok, { born: Date.now(), last: Date.now() });
+      res.setHeader('set-cookie', cookie(req, tok, Math.floor(SESSION_MAX_MS / 1000)));
       return json(res, 200, { ok: true });
     }
+    if (url.pathname === '/api/logout' && req.method === 'POST') {
+      const tok = cookieTok(req); if (tok) sessions.delete(tok);
+      res.setHeader('set-cookie', cookie(req, '', 0));
+      return json(res, 200, { ok: true });
+    }
+    // Whether this desk has a login at all, so the page knows to show Log out.
+    if (url.pathname === '/api/session') return json(res, 200, { passphrase: !!PASSPHRASE, authed: authed(req) });
     // No login: a commit hash is all it says, and `sync.mjs status` and a plain curl can ask after a deploy.
     if (url.pathname === '/api/version') return json(res, 200, VERSION);
     if (url.pathname === '/mcp') return mcpRoute(req, res, url);
