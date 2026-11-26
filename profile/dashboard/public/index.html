@@ -39,13 +39,14 @@
       </a>
       <button class="btn primary small" data-act="scan" data-scan>Scan now</button>
     </header>
-    <main id="view" class="view"></main>
+    <main id="view" class="view" aria-busy="true"><div class="sk sk-h" aria-hidden="true"></div><div class="sk" aria-hidden="true"></div><div class="sk" aria-hidden="true"></div></main>
     <footer class="foot about" data-about></footer>
   </div>
 </div>
 
 <div class="scrim" id="scrim" data-act="close-insp" hidden></div>
 <aside class="inspector" id="inspector" aria-label="Posting" tabindex="-1" hidden></aside>
+<aside class="inspector ap-drawer" id="appdrawer" role="dialog" aria-label="Application" tabindex="-1" hidden></aside>
 
 <div class="activity" id="runbar" hidden>
   <div class="activity-head">

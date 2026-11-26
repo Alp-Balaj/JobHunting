@@ -9,21 +9,92 @@ import { hasPack, tierIdFor } from './packs.mjs';
 import { publishFeed } from './brennt.mjs';
 
 const FILE = path.join(ROOT, 'applications.yml');
-export const STATUSES = ['drafted', 'sent', 'interview', 'offer', 'rejected', 'withdrawn'];
+export const STATUSES = ['drafted', 'sent', 'interview', 'offer', 'rejected', 'withdrawn', 'ghosted'];
+export const CLOSED_STATES = ['rejected', 'withdrawn', 'ghosted'];
 export const STALE_DAYS = 21;       // a sent application with no change for this long is stale
 export const DRAFT_STALE_DAYS = 14; // a drafted one that was never sent
 export const FOLLOW_UP_DAYS = 7;    // default follow-up: this many days after sending
+export const HISTORY_MAX = 100;     // status changes kept per application (newest)
+export const LOG_MAX = 200;         // activity log entries kept per application (newest)
+export const CONTACTS_MAX = 20;
 const LIVE_STATES = ['sent', 'drafted'];
 
-/** Set a status and stamp `updated`; `sent` also stamps `sent` the first time. Keeps every other field. */
+/** Archived by hand, or closed (rejected, withdrawn, ghosted): out of the working list, deletable. */
+export const isArchived = (a) => a.archived === true || CLOSED_STATES.includes(a.status);
+
+/** Set a status and stamp `updated`; `sent` also stamps `sent` the first time. Appends to `history` on a change. Keeps every other field. */
 export function touchStatus(a, status) {
+  const changed = a.status !== status;
   a.status = status;
   a.updated = todayStr();
   if (status === 'sent' && !a.sent) a.sent = todayStr();
+  if (changed || !Array.isArray(a.history) || !a.history.length) {
+    a.history = [...(Array.isArray(a.history) ? a.history : []), { status, at: new Date().toISOString() }].slice(-HISTORY_MAX);
+  }
   return a;
 }
 
 const dayOf = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : (v ? String(v).slice(0, 10) : null));
+const list = (x) => (Array.isArray(x) ? x : []);
+const bad = (msg) => Object.assign(new Error(msg), { code: 400 });
+const trimCap = (v, max) => (v === undefined || v === null ? '' : String(v).trim().slice(0, max));
+
+/** The latest day anything happened to an application (YYYY-MM-DD), or '' when nothing is recorded. */
+export function lastActivity(a) {
+  const days = [a.updated, a.sent, a.created, ...list(a.log).map((x) => x?.at), ...list(a.history).map((x) => x?.at)].map(dayOf).filter(Boolean);
+  return days.sort().at(-1) ?? '';
+}
+
+/** Validate and tidy a contacts list from the page. Throws 400 on bad input; contacts with every field empty are dropped. */
+export function cleanContacts(input) {
+  if (!Array.isArray(input)) throw bad('contacts is a list');
+  const out = [];
+  for (const c of input) {
+    if (!c || typeof c !== 'object' || Array.isArray(c)) throw bad('each contact is an object with name, role, email and link');
+    const r = { name: trimCap(c.name, 120), role: trimCap(c.role, 120), email: trimCap(c.email, 200), link: trimCap(c.link, 500) };
+    if (!r.name && !r.role && !r.email && !r.link) continue;
+    if (r.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.email)) throw bad(`not an email: ${r.email}`);
+    if (r.link && !/^https?:\/\/\S+$/i.test(r.link)) throw bad('a contact link must start with http:// or https://');
+    out.push(r);
+  }
+  if (out.length > CONTACTS_MAX) throw bad(`at most ${CONTACTS_MAX} contacts`);
+  return out;
+}
+
+/** Validate and tidy a salary from the page. Returns null when nothing is set (the caller deletes the key). Throws 400 on bad input. */
+export function cleanSalary(input) {
+  if (input === null) return null;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw bad('salary is an object');
+  const num = (v, label) => {
+    if (v === undefined || v === null || (typeof v === 'string' && !v.trim())) return null;
+    const n = typeof v === 'number' ? v : Number(String(v).trim());
+    if (!Number.isFinite(n) || n < 0) throw bad(`salary ${label} is a number, zero or more`);
+    return n;
+  };
+  const min = num(input.min, 'min'); const max = num(input.max, 'max');
+  if (min !== null && max !== null && min > max) throw bad('salary min is above max');
+  const r = { min, max, currency: trimCap(input.currency, 8), text: trimCap(input.text, 200) };
+  const out = Object.fromEntries(Object.entries(r).filter(([, v]) => v !== null && v !== ''));
+  return Object.keys(out).length ? out : null;
+}
+
+/** Append an activity log entry (text 1..1000 characters, trimmed); the oldest go past LOG_MAX. */
+export function addLog(a, text) {
+  const t = String(text ?? '').trim();
+  if (t.length < 1 || t.length > 1000) throw bad('a log entry is 1 to 1000 characters');
+  a.log = [...list(a.log), { at: new Date().toISOString(), text: t }].slice(-LOG_MAX);
+  return a;
+}
+
+/** Remove a log entry by its index, or by its `at` timestamp. Throws 404 when nothing matches. */
+export function removeLog(a, key) {
+  if (typeof key !== 'number' && typeof key !== 'string') throw bad('removeLog is an index or a timestamp');
+  const before = list(a.log);
+  const after = typeof key === 'number' ? before.filter((_, i) => i !== key) : before.filter((x) => x?.at !== key);
+  if (after.length === before.length) throw Object.assign(new Error('no such log entry'), { code: 404 });
+  a.log = after;
+  return a;
+}
 const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
 const addDays = (day, n) => new Date(Date.parse(day) + n * 86400000).toISOString().slice(0, 10);
 
@@ -55,7 +126,7 @@ export function loadApplications() {
 }
 
 export function saveApplications(apps) {
-  const header = `# applications.yml — every application CV tailor.mjs produced, newest first.\n# status: ${STATUSES.join(' | ')}.  interview: YYYY-MM-DD once you have one; brian-brennt sprints toward the nearest.\n# committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.\n# cv: the file in cv/applications this one goes out with, when it is not its own <slug>.tex (two applications can share one); null once that file was deleted.\n# unlisted: skills the posting names that Alp lacks and a shared CV does not list, so nothing is claimed and nothing is owed.\n# updated: YYYY-MM-DD of the last status or interview change (staleness counts from it). followUp: YYYY-MM-DD to chase it (default: sent + 7 days).\n# note: free text, up to 300 characters, for yourself.\n# Edit by hand or with: node track.mjs <slug> --status sent --interview 2026-11-20\n`;
+  const header = `# applications.yml — every application CV tailor.mjs produced, newest first.\n# status: ${STATUSES.join(' | ')}.  interview: YYYY-MM-DD once you have one; brian-brennt sprints toward the nearest.\n# committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.\n# cv: the file in cv/applications this one goes out with, when it is not its own <slug>.tex (two applications can share one); null once that file was deleted.\n# unlisted: skills the posting names that Alp lacks and a shared CV does not list, so nothing is claimed and nothing is owed.\n# updated: YYYY-MM-DD of the last status or interview change (staleness counts from it). followUp: YYYY-MM-DD to chase it (default: sent + 7 days).\n# note: free text, up to 300 characters, for yourself.\n# archived: true + archivedAt: YYYY-MM-DD once it is out of the working list (closed statuses count as archived too).\n# history: [{status, at}] every status change, at = ISO time. log: [{at, text}] activity and notes, newest last.\n# contacts: [{name, role, email, link}] up to 20.  salary: {min, max, currency, text}.\n# Edit by hand or with: node track.mjs <slug> --status sent --interview 2026-11-20\n`;
   writeFileSync(FILE, header + yaml.dump({ applications: apps }, { lineWidth: 120, noRefs: true }));
 }
 
@@ -149,7 +220,7 @@ export function freezePdf(pipeline, a) {
 export function buildTargets(pipeline) {
   const skills = loadSkills();
   const byId = new Map(skills.map((s) => [s.id, s]));
-  const open = loadApplications().filter((a) => !['rejected', 'withdrawn', 'offer'].includes(a.status));
+  const open = loadApplications().filter((a) => a.status !== 'offer' && !isArchived(a));
   return {
     generatedAt: new Date().toISOString(),
     applications: open.map((a) => ({
