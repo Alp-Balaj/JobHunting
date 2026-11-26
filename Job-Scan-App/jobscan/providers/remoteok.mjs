@@ -4,7 +4,7 @@
 // RemoteOK provider — board-wide aggregator feed (https://remoteok.com/api).
 // Returns the latest ~100 remote postings as a JSON array; index 0 is a
 // {last_updated, legal} metadata object and is skipped. scan.mjs applies the
-// configured title_filter / location_filter to the returned rows.
+// configured filters (title_include / location_include) to the returned rows.
 //
 // Wire in via a `job_boards:` entry with `provider: remoteok`.
 // RemoteOK API ToS asks for a follow link-back when republishing — N/A for

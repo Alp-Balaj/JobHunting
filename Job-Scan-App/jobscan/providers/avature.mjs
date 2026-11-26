@@ -1,7 +1,7 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 import { decodeEntities } from './_html-entities.mjs';
-import { fetchTextWithRetry, sleep } from './_http.mjs';
+import { sleep } from './_http.mjs';
 
 // Avature provider — one employer's Avature career site (→ tracked_companies).
 //
@@ -116,7 +116,7 @@ export default {
       const opts = { redirect: 'error', timeoutMs: 20_000, headers: { accept: 'text/html,application/xhtml+xml' } };
       let html;
       try {
-        html = ctx.maxPages ? await ctx.fetchText(url, opts) : await fetchTextWithRetry(ctx, url, opts);
+        html = await ctx.fetchText(url, opts);
       } catch (err) {
         // The first page failing is a broken board; a later one keeps what was read.
         if (page === 0 || ctx.maxPages) throw err;
