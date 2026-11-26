@@ -71,7 +71,7 @@ CV leaves the applications that used it on record with no CV (`cv: null`).
 | `profile.yml` | the person: contact, history (with cv block + skill ids), projects, languages, the rule. Lives on the desk with the cv/content blocks; edited in its Profile tab or through `/mcp` |
 | `skills.yml` | every skill: id, name, category, aliases/patterns the matcher uses, state, evidence, tier |
 | `pipeline.yml` | relative paths to the other repos, gap-analysis knobs |
-| `applications.yml` | every application made with tailor.mjs: status, interview date, the CV it goes out with (`cv:`, when that is another application's file), skills committed for it |
+| `applications.yml` | every application made with tailor.mjs: status (saved → applied → screening → technical → final → offer → accepted, or declined/rejected/ghosted/withdrawn) and its history, interview date, the CV it goes out with (`cv:`, when that is another application's file), skills committed for it |
 | `shortlist.json` | stars, hidden rows and notes from the Jobs tab, keyed by posting URL |
 | `companies.json` | what you wrote down about employers on the Companies tab: tracked, muted, website, careers page, notes. Keyed by the company's name without its legal form (`lib/common.mjs companyKey`); written the first time you save one |
 | `dashboard/` | the web view: `server.mjs` plus a static page, and `mcp.mjs`, the same desk as an MCP server for Claude Code. The repo root's `DEPLOY.md` covers the container, Railway, tunnels and connecting Claude Code. |
@@ -128,7 +128,7 @@ node render-skills.mjs [--dry]                      # skills.yml → cv/content/
 node tailor.mjs <n|text> [--slug name] [--force] [--no-commit] [--fit]   # one posting → application CV + learning commitments; --fit builds and shrinks to one page
 node tailor.mjs <n|text> --slug name --cv other                  # the same posting, sent with a CV that exists: no file written
 node cvdiff.mjs [<a> <b>] [--json] [--strict]              # what differs between application CVs; flags near-identical pairs
-node track.mjs [<slug> --status sent|interview|rejected... --interview YYYY-MM-DD]   # list / update applications; sent freezes the PDF into cv/sent/
+node track.mjs [<slug> --status applied|screening|technical|final|offer|accepted|declined|rejected [--reason "..."]|ghosted|withdrawn --interview YYYY-MM-DD]   # list / update applications (each change is kept in its history); applied freezes the PDF into cv/sent/
 node track.mjs <slug> --cv other|none                            # change the CV an application goes out with
 node track.mjs <slug> --delete                                   # forget an application; its CV and any sent PDF stay
 node learn.mjs <id> [--register]                    # one gap → brian-brennt tier (tailor writes the skeleton; you write the pack; --register adds it)
@@ -151,7 +151,7 @@ Row numbers (`#`) are the same as in `jobscan/data/jobs.md`.
 3. Read the headline and Summary against the posting once; reword them if you like. With `--fit`
    the PDF is already built and one page; otherwise `./build.sh acme` in `cv/` builds it and reports
    lines over a page (cut a bullet from a `\keepbullets` list, then a project slot, then a block) and
-   exits 1 while a placeholder (`TODO`, `YOURHANDLE`, `YOURREPO`, `YOURAPP`) is in the PDF. Send it. `node track.mjs acme --status sent`
+   exits 1 while a placeholder (`TODO`, `YOURHANDLE`, `YOURREPO`, `YOURAPP`) is in the PDF. Send it. `node track.mjs acme --status applied`
    freezes the PDF as `cv/sent/acme-<date>.pdf`; commit that file.
 
 4. They call: `node track.mjs acme --interview 2026-11-20`. brian-brennt now
