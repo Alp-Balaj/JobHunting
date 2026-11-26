@@ -1,17 +1,9 @@
 # applications.yml — every application CV tailor.mjs produced, newest first.
-# status: saved | applied | screening | technical | final | offer | accepted | declined | rejected | ghosted | withdrawn.  history: [{status | event, at, note?}], oldest first: every status change, interview, follow-up, follow-up done, next round and outcome. log: [{at, text}] activity and notes, newest last.  rejectionReason: why, when rejected.  interview: YYYY-MM-DD once you have one; brian-brennt sprints toward the nearest.
+# status: drafted | sent | interview | offer | rejected | withdrawn.  interview: YYYY-MM-DD once you have one; brian-brennt sprints toward the nearest.
 # committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.
-# cv: the tailored file in cv/applications this one goes out with, when it is not its own <slug>.tex (two applications can share one). null: the master CV (cv/master), the default.
+# cv: the file in cv/applications this one goes out with, when it is not its own <slug>.tex (two applications can share one); null once that file was deleted.
 # unlisted: skills the posting names that Alp lacks and a shared CV does not list, so nothing is claimed and nothing is owed.
-# updated: YYYY-MM-DD of the last status or interview change (staleness counts from it). followUp: YYYY-MM-DD to chase it (default: sent + 7 days); none: dismissed, no follow-up.
-# note: free text, up to 2000 characters, for yourself.
-# ghosted: no reply GHOST_DAYS (env, default 21) after applying; the desk suggests it, a status change makes it so.
-# origin: 'job' or 'manual' when recorded without tailoring (no CV unless one is attached later); absent = tailored with tailor.mjs.
-# sent: YYYY-MM-DD the application went out (date applied). url: the posting or application link. channel: linkedin | email | referral | company-site | other.
-# contact: { name, link } (link = email or LinkedIn URL), terms: location / remote terms. All optional.
-# archived: true + archivedAt: YYYY-MM-DD once it is out of the working list (closed statuses count as archived too).
-# contacts: [{name, role, email, link}] up to 20.  salary: {min, max, currency, text}, or a plain string.
-# Edit by hand or with: node track.mjs <slug> --status applied --interview 2026-11-20
+# Edit by hand or with: node track.mjs <slug> --status sent --interview 2026-11-20
 applications:
   - slug: claims
     company: Claims
@@ -20,7 +12,7 @@ applications:
     source: remoteok
     posting: 98
     created: '2026-11-13'
-    status: applied
+    status: sent
     interview: null
     coverage: 80
     have:
@@ -47,11 +39,6 @@ applications:
       - ml
     sent: '2026-11-13'
     pdf: sent/claims-2026-11-13.pdf
-    history:
-      - status: saved
-        at: '2026-11-13'
-      - status: applied
-        at: '2026-11-13'
   - slug: jobgether
     company: Jobgether
     title: Applied AI Engineer
@@ -59,7 +46,7 @@ applications:
     source: arbeitnow
     posting: 7
     created: '2026-11-07'
-    status: applied
+    status: sent
     interview: null
     coverage: 79
     have:
@@ -74,11 +61,6 @@ applications:
       - observability
     sent: '2026-11-07'
     pdf: sent/jobgether-2026-11-07.pdf
-    history:
-      - status: saved
-        at: '2026-11-07'
-      - status: applied
-        at: '2026-11-07'
   - slug: vexcash
     company: Vexcash AG
     title: Developer C# / .NET as Freelancer (all genders)
@@ -86,7 +68,7 @@ applications:
     source: arbeitnow
     posting: 1
     created: '2026-11-05'
-    status: applied
+    status: sent
     interview: null
     coverage: 100
     have:
@@ -105,8 +87,3 @@ applications:
     committed: []
     sent: '2026-11-05'
     pdf: sent/vexcash-2026-11-05.pdf
-    history:
-      - status: saved
-        at: '2026-11-05'
-      - status: applied
-        at: '2026-11-05'
