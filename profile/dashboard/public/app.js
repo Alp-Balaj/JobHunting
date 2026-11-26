@@ -74,7 +74,7 @@ const workable = (j) => j.elig?.level === 'eligible' || j.elig?.level === 'likel
 const NEEDS_CV = ['missing', 'untailored', 'shared'];
 const SCOPES = { all: () => true, new: (j) => j.isNew, wanted: (j) => j.wanted, kosovo: (j) => j.kosovo, apply: workable, needcv: (j) => NEEDS_CV.includes(j.cvState?.state), tracked: (j) => !!S.companies[j.companyKey]?.tracked, nojd: (j) => j.jd?.status !== 'ok' };
 const ELIG_LABEL = { eligible: 'Eligible', likely: 'Likely', unclear: 'Unclear', blocked: 'Blocked' };
-const isOpen = (a) => !['rejected', 'withdrawn', 'offer'].includes(a.status);
+const isOpen = (a) => !['rejected', 'withdrawn', 'offer', 'ghosted'].includes(a.status);
 const skillName = (id) => nm(S.skills.find((s) => s.id === id)?.name ?? id);
 // Skills with nothing to drill yet: committed on an open application without a pack, or a skeleton waiting for one.
 const lessonsToWrite = () => [...new Set([...S.applications.filter(isOpen).flatMap((a) => a.committedSkills.filter((s) => !s.hasPack).map((s) => s.id)), ...S.pendingPacks])];
@@ -348,16 +348,10 @@ function paintAbout() {
 // What is waiting on Alp, most pressing first. One row per kind of thing, each with the place to deal with it.
 function nextUp() {
   const out = []; const jobs = S.jobs.filter((j) => !j.hidden); const apps = S.applications;
-  const due = apps.filter((x) => isOpen(x) && x.health?.followUpDue);
-  if (due.length) out.push({ icon: 'send', tone: 'learn', title: plural(due.length, 'follow-up due', 'follow-ups due'), sub: due.map((a) => `${a.company}${isDay(a.followUp) ? `, ${shortDate(a.followUp)}` : ''}`).join(', '), go: '#applications', cta: 'Open' });
   const stale = apps.filter((x) => isOpen(x) && x.health?.stale);
   if (stale.length) out.push({ icon: 'alert', tone: 'learn', title: plural(stale.length, 'stale application', 'stale applications'), sub: stale.map((a) => a.company).join(', '), go: '#applications', cta: 'Open' });
   const workNew = jobs.filter((j) => j.isNew && !j.application && workable(j));
   if (workNew.length) out.push({ icon: 'inbox', tone: 'have', title: plural(workNew.length, 'workable new posting', 'workable new postings'), sub: 'Eligible or likely from Kosovo, first seen in the last scan', go: '#jobs', scope: 'new', elig: 'workable', cta: 'Review' });
-  for (const a of apps.filter((x) => x.status === 'interview' && x.interview && daysTo(x.interview) >= 0).sort((x, y) => (x.interview < y.interview ? -1 : 1)).slice(0, 2)) {
-    const open = a.committedSkills.filter((s) => !s.hasPack).length;
-    out.push({ icon: 'calendar', tone: 'have', title: `Interview with ${a.company} ${until(a.interview)}`, sub: open ? `${plural(open, 'committed skill')} still without a lesson` : shortDate(a.interview), go: '#learning', cta: 'Prepare' });
-  }
   if (!S.scan.scannedAt) out.push({ icon: 'refresh', tone: 'tint', title: 'No scan yet', sub: 'Scan the boards to fill the desk', act: 'scan', cta: 'Scan now' });
   else if (Date.now() - new Date(S.scan.scannedAt).getTime() > 20 * 3.6e6) out.push({ icon: 'refresh', title: `The last scan was ${ago(S.scan.scannedAt)}`, sub: 'Boards change daily', act: 'scan', cta: 'Scan now' });
   const watched = jobs.filter((j) => j.isNew && !j.application && SCOPES.tracked(j)); const at = [...new Set(watched.map((j) => j.companyKey))];
@@ -401,6 +395,7 @@ function viewOverview() {
     ${stage(n('sent'), 'Sent', 'waiting to hear back', '#applications')}
     ${stage(interviews.length, 'Interviews', next ? `next: ${esc(next.company)} ${until(next.interview)}` : n('offer') ? plural(n('offer'), 'offer') : 'none scheduled', '#applications')}
   </div>
+  ${agendaCard()}
   <div class="cols">
     <section class="card">
       <div class="card-head"><h2>Next up</h2>${todo.length ? `<span class="aside num">${todo.length}</span>` : ''}</div>
@@ -915,12 +910,65 @@ function askSource() {
 
 // ───────────────────────────── applications ─────────────────────────────
 // Follow-up dates, the CV state and the stale flag: the chips a row shows under its interview date.
+const EVENT_LABEL = { 'followed-up': 'Followed up', 'interview-set': 'Interview set', 'interview-cleared': 'Interview cleared', 'follow-up-set': 'Follow-up set', 'follow-up-cleared': 'Follow-up cleared', 'next-round': 'Next round' };
+const outcomeBtns = (slug, pre) => {
+  const id = `${pre}-${esc(slug)}`;
+  return `<button class="btn small" data-act="outcome" data-slug="${esc(slug)}" data-outcome="offer">Offer</button><button class="btn small" data-act="outcome" data-slug="${esc(slug)}" data-outcome="rejected">Rejected</button><button class="btn small" data-act="outcome" data-slug="${esc(slug)}" data-outcome="ghosted">Ghosted</button><input type="date" id="${id}" aria-label="Date of the next round"><button class="btn small" data-act="outcome" data-slug="${esc(slug)}" data-outcome="next-round" data-for="${id}">Next round</button>`;
+};
 const healthChips = (a) => {
   const h = a.health; if (!h) return '';
-  const out = [];
+  const out = []; const acts = [];
   if (h.followUpDue) out.push(`<span class="chip flag" title="${esc(`Follow-up due${isDay(a.followUp) ? ` ${shortDate(a.followUp)}` : ''}. Chase the company or the recruiter`)}">Follow up ${isDay(a.followUp) ? shortDate(a.followUp) : 'due'}</span>`);
   if (h.stale) out.push(`<span class="chip flag" title="Nothing has changed on this application for a while">Stale${h.daysSince != null ? `, ${esc(h.daysSince)} d` : ''}</span>`);
-  return out.length ? `<div class="chips app-flags">${out.join('')}</div>` : '';
+  if (h.ghostSuggested) {
+    out.push(`<span class="chip flag" title="No reply for a while. Mark it ghosted if you have heard nothing">No reply${h.daysSinceSent != null ? `, ${esc(h.daysSinceSent)} d` : ''}</span>`);
+    acts.push(`<div class="ag-acts"><button class="btn small" data-act="ghost" data-slug="${esc(a.slug)}" data-days="${esc(h.daysSinceSent ?? '')}">Mark ghosted</button></div>`);
+  }
+  if (h.outcomeDue) {
+    out.push(`<span class="chip flag" title="The interview date has passed">Outcome needed${h.outcomeDays != null ? `, ${esc(h.outcomeDays)} d` : ''}</span>`);
+    acts.push(`<div class="ag-acts">${outcomeBtns(a.slug, 'oc-round')}</div>`);
+  }
+  return out.length ? `<div class="app-flags"><div class="chips">${out.join('')}</div>${acts.join('')}</div>` : '';
+};
+// The desk's agenda (overdue, today, this week) on the Overview, and the calendar feed address.
+const AG_ICON = { 'follow-up': 'send', interview: 'calendar', outcome: 'alert', ghost: 'alert' };
+const AG_GROUPS = [['overdue', 'Overdue'], ['today', 'Today'], ['week', 'This week']];
+const agendaItem = (it) => {
+  const a = S.applications.find((x) => x.slug === it.slug);
+  const n = daysTo(it.date); const late = Math.abs(n); const days = a?.health?.daysSinceSent;
+  const what = it.kind === 'follow-up' ? (n < 0 ? `Follow-up was due ${late} ${late === 1 ? 'day' : 'days'} ago` : n === 0 ? 'Follow-up due today' : `Follow-up due ${until(it.date)}`)
+    : it.kind === 'interview' ? `Interview ${until(it.date)}`
+      : it.kind === 'outcome' ? `Interview ${shortDate(it.date)} passed: what happened?`
+        : `${days != null ? `No reply after ${days} days` : 'No reply yet'}, ghosted?`;
+  const id = `ag-${it.kind}-${it.slug}`;
+  const actions = it.kind === 'follow-up'
+    ? `<input type="date" id="${esc(id)}" aria-label="Next follow-up date, optional" title="Next follow-up date. Left empty, it is a week from now"><button class="btn small" data-act="followed-up" data-slug="${esc(it.slug)}" data-for="${esc(id)}">Followed up</button>`
+    : it.kind === 'interview' ? '<button class="btn small" data-act="go" data-go="#learning">Prepare</button>'
+      : it.kind === 'outcome' ? outcomeBtns(it.slug, 'ag-round')
+        : `<button class="btn small" data-act="ghost" data-slug="${esc(it.slug)}" data-days="${esc(days ?? '')}">Mark ghosted</button>`;
+  const tone = it.bucket === 'overdue' ? 'gap' : it.kind === 'interview' ? 'have' : 'learn';
+  return `<li class="todo ag-item"><span class="todo-ic ${tone}">${I(AG_ICON[it.kind] || 'alert')}</span><div class="grow"><div class="todo-title">${esc(it.company)} <span class="faint">${esc(it.title)}</span></div><div class="sub">${esc(what)}</div></div><div class="ag-acts">${actions}</div></li>`;
+};
+const agendaCard = () => {
+  const items = S.agenda || [];
+  const body = AG_GROUPS.map(([b, label]) => [b, label, items.filter((x) => x.bucket === b)]).filter(([, , xs]) => xs.length)
+    .map(([b, label, xs]) => `<h3 class="ag-group${b === 'overdue' ? ' warn' : ''}">${label}</h3><ul class="rows">${xs.map(agendaItem).join('')}</ul>`).join('');
+  return `<section class="card agenda">
+    <div class="card-head"><h2>Due and upcoming</h2>${items.length ? `<span class="aside num">${items.length}</span>` : ''}</div>
+    ${body || `<div class="clear">${I('check')}Nothing due this week.</div>`}
+    ${calendarFeed()}
+  </section>`;
+};
+const calendarFeed = (cls = '') => {
+  if (!S.icsPath) return '';
+  const url = location.origin + S.icsPath;
+  return `<div class="feed ${cls}"><div><b>Calendar feed</b> <span class="sub">Google Calendar or Apple Calendar can subscribe to this address.</span></div><div class="with-link"><input type="text" readonly value="${esc(url)}" aria-label="Calendar feed address"><button class="btn small" data-act="copy" data-copy="${esc(url)}">${I('copy')}Copy</button></div></div>`;
+};
+// The status history of one application, newest first.
+const histItem = (e) => `<li><span class="sub num">${shortDate(e.date)}</span>${e.status ? statusPill(e.status) : `<span class="chip">${esc(EVENT_LABEL[e.event] ?? e.event ?? '')}</span>`}${e.note ? `<span class="grow sub">${esc(e.note)}</span>` : ''}</li>`;
+const hist = (a) => {
+  const h = [...(a.history || [])].reverse().sort((x, y) => (y.date > x.date ? 1 : y.date < x.date ? -1 : 0));
+  return h.length ? `<details class="app-hist"><summary>History, ${plural(h.length, 'entry', 'entries')}</summary><ul class="rows">${h.map(histItem).join('')}</ul></details>` : '';
 };
 function viewApplications() {
   // Open applications that want a follow-up or have gone quiet come first; then the rest; closed ones last.
@@ -928,16 +976,17 @@ function viewApplications() {
   const apps = [...S.applications].sort((x, y) => rank(x) - rank(y));
   return `
   <header class="head"><div><h1>Applications</h1><p class="lede">Every application, the CV it goes out with, and where it stands. Set an interview date and brian-brennt starts counting down to it.</p></div></header>
+  ${calendarFeed('feed-top')}
   ${apps.length ? `<div class="list apps">
     <div class="list-head apps-head"><span>Company</span><span>Status</span><span>Interview</span><span>Match</span><span>Committed to learn</span><span></span></div>
     ${apps.map((a) => { const shared = a.file ? usedBy(a.file, a.slug) : []; return `<div class="app-row">
       <div class="app-who">${a.companyKey ? `<a class="title" href="#companies/${esc(a.companyKey)}">${esc(a.company)}</a>` : `<div class="title">${esc(a.company)}</div>`}<a href="${href(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a><div class="sub">Created ${shortDate(a.created)}${a.sent ? `, sent ${shortDate(a.sent)}` : ''}</div>
-        <div class="sub">${a.file ? `CV <a href="#cvs/${esc(a.cv)}">${esc(a.cv)}.tex</a>` : '<span class="warn">No CV attached</span>'}${a.cvState?.state === 'shared' ? ' <span class="warn" title="That file was written for another posting">Shared, not written for this one</span>' : ''}${a.cvState?.state === 'untailored' ? ' <span class="warn">Not tailored to this posting yet</span>' : ''}${shared.length && a.cvState?.state !== 'shared' ? `, shared with ${esc(shared.join(', '))}` : ''}</div></div>
+        <div class="sub">${a.file ? `CV <a href="#cvs/${esc(a.cv)}">${esc(a.cv)}.tex</a>` : '<span class="warn">No CV attached</span>'}${a.cvState?.state === 'shared' ? ' <span class="warn" title="That file was written for another posting">Shared, not written for this one</span>' : ''}${a.cvState?.state === 'untailored' ? ' <span class="warn">Not tailored to this posting yet</span>' : ''}${shared.length && a.cvState?.state !== 'shared' ? `, shared with ${esc(shared.join(', '))}` : ''}</div>${hist(a)}</div>
       <div><div class="cell-label">Status</div><select class="st st-${esc(a.status)}" id="st-${esc(a.slug)}" data-status="${esc(a.slug)}" aria-label="Status of the ${esc(a.company)} application">${S.statuses.map((s) => `<option value="${esc(s)}"${a.status === s ? ' selected' : ''}>${esc(cap(s))}</option>`).join('')}</select></div>
       <div class="app-int"><div class="cell-label">Interview</div><input type="date" id="iv-${esc(a.slug)}" data-interview="${esc(a.slug)}" value="${esc(a.interview || '')}" aria-label="Interview date with ${esc(a.company)}">${isDay(a.interview) ? `<span class="sub">${cap(until(a.interview))}</span>` : ''}<div class="app-fu"><div class="cell-label">Follow up</div><input type="date" id="fu-${esc(a.slug)}" data-followup="${esc(a.slug)}" value="${esc(a.followUp || '')}" aria-label="Follow-up date for ${esc(a.company)}">${healthChips(a)}</div></div>
       <div class="app-match"><div class="cell-label">Match</div>${cov(a.coverage)}</div>
       <div class="app-skills"><div class="cell-label">Committed to learn</div><div class="chips">${a.committedSkills.map(packChip).join('') || '<span class="faint small">Nothing: you have it all</span>'}</div>${hearingCount(a)}${a.unlistedSkills.length ? `<div class="sub" title="The posting names these and you lack them, but the CV this application goes out with does not list them, so they are not commitments">Also asked for, not on this CV: ${esc(a.unlistedSkills.map((s) => nm(s.name)).join(', '))}</div>` : ''}</div>
-      <div class="app-actions">${a.file?.hasPdf ? `<a class="btn small" href="/pdf/${esc(a.cv)}.pdf" target="_blank">PDF</a>` : ''}${a.pdf ? `<a class="btn small" href="/pdf/${esc(a.pdf)}" target="_blank" title="The PDF as it was sent${a.sent ? ` on ${esc(a.sent)}` : ''}">Sent PDF</a>` : ''}${a.file ? `<a class="btn small" href="#cvs/${esc(a.cv)}">${I('pencil')}Edit CV</a>` : ''}<span class="brk"></span><button class="btn small" data-act="app-cv" data-slug="${esc(a.slug)}" title="Pick the CV this application goes out with">${a.file ? 'Change CV' : 'Choose a CV'}</button><button class="btn small icon danger" data-act="app-delete" data-slug="${esc(a.slug)}" aria-label="Delete the ${esc(a.company)} application" title="Delete this application">${I('trash')}</button></div>
+      <div class="app-actions">${a.file?.hasPdf ? `<a class="btn small" href="/pdf/${esc(a.cv)}.pdf" target="_blank">PDF</a>` : ''}${a.pdf ? `<a class="btn small" href="/pdf/${esc(a.pdf)}" target="_blank" title="The PDF as it was sent${a.sent ? ` on ${esc(a.sent)}` : ''}">Sent PDF</a>` : ''}${a.file ? `<a class="btn small" href="#cvs/${esc(a.cv)}">${I('pencil')}Edit CV</a>` : ''}${isOpen(a) && ['sent', 'interview'].includes(a.status) ? `<button class="btn small" data-act="followed-up" data-slug="${esc(a.slug)}" title="Logs a follow-up and sets the next one a week out">Followed up</button>` : ''}<span class="brk"></span><button class="btn small" data-act="app-cv" data-slug="${esc(a.slug)}" title="Pick the CV this application goes out with">${a.file ? 'Change CV' : 'Choose a CV'}</button><button class="btn small icon danger" data-act="app-delete" data-slug="${esc(a.slug)}" aria-label="Delete the ${esc(a.company)} application" title="Delete this application">${I('trash')}</button></div>
     </div>`; }).join('')}
   </div>${hearingNote()}` : '<div class="card"><div class="empty">No applications yet. Open a posting in Jobs and start one.</div></div>'}`;
 }
@@ -1305,6 +1354,13 @@ const ACTS = {
   'cv-pane': (d) => { cvPane = d.pane; $('.cv-split').dataset.pane = cvPane; $$('.cv-panes button').forEach((b) => b.classList.toggle('active', b.dataset.pane === cvPane)); },
   'run-toggle': () => { const l = $('#runlog'); l.hidden = !l.hidden; $('#run-toggle').textContent = l.hidden ? 'Show log' : 'Hide log'; if (!l.hidden) l.scrollTop = 1e9; },
   'run-close': () => { $('#runbar').hidden = true; },
+  'followed-up': (d) => { const v = d.for ? document.getElementById(d.for)?.value : ''; act({ type: 'followedUp', slug: d.slug, ...(isDay(v) ? { next: v } : {}) }); },
+  outcome: (d) => {
+    const body = { type: 'outcome', slug: d.slug, outcome: d.outcome };
+    if (d.outcome === 'next-round') { body.date = document.getElementById(d.for)?.value || ''; if (!isDay(body.date)) return toast('Pick the date of the next round first', { error: true }); }
+    act(body);
+  },
+  ghost: (d) => act({ type: 'track', slug: d.slug, status: 'ghosted', historyNote: d.days ? `no reply after ${d.days} days` : 'no reply' }),
 };
 document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-act]');
