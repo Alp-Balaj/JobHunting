@@ -1,8 +1,0 @@
-% Source: github.com/Alp-Balaj/brian-tasks, read 2026-11-08 (README, ADR 0001/0002, server/mcp.ts, server/tools.ts).
-% In production on Railway and in daily use; its MCP server is the one Claude sessions in this repo talk to.
-% Leads for AI / agent and TypeScript / Node roles: the TypeScript-end-to-end production app with an MCP server.
-\project{Brian Tasks -- task manager with an MCP server}{github.com/Alp-Balaj/brian-tasks}{TypeScript end to end: React 19 PWA that works offline, Hono on Node 24 sync server over PostgreSQL; in production on Railway and in daily use.}
-\begin{bullets}
-  \tb{ai-agents,typescript,nodejs}{MCP server at /api/mcp (Streamable HTTP, stateless, token-guarded and throttled): 25 tools and 2 prompts through which Claude Code, claude.ai and a CLI read the day's plan and create or change tasks, routines and time blocks; every write goes through the same domain functions as the app, so a task made from a chat is indistinguishable from one made in the UI.}
-  \tb{typescript,nodejs,system-design,postgres,unit-testing}{Multi-device sync with per-entity last-writer-wins and tombstones, recorded in ADRs; the \texttt{brian} CLI is an MCP client of the same endpoint; Web Push reminders; 190+ vitest tests over the domain, the sync merge and every tool.}
-\end{bullets}

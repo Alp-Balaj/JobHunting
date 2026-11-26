@@ -1,8 +1,5 @@
-% Source: github.com/Alp-Balaj/ExpenseTracker, read 2026-11-08 (README "MCP server", API/Mcp/ExpenseTrackerTools.cs,
-% Infrastructure/Security/McpTokenAuthenticationHandler.cs, Tests/IntegrationTests/McpServerTests.cs).
-\project{EasyTrack -- EZT}{easytrack.up.railway.app}{Deployed personal finance app, publicly available and in daily personal use.}
+% Source: Alp's CV (Alp Balaj-CV.pdf), 2026-11-26. ASP.NET Core, EF Core, PostgreSQL, React, TypeScript, Tailwind CSS, MCP. Live.
+\project{EasyTrack}{easytrack.up.railway.app}{ASP.NET Core, EF Core, PostgreSQL, React, TypeScript, Tailwind CSS, MCP.}
 \begin{bullets}
-  \tb{csharp,dotnet,rest,auth,postgres,system-design}{ASP.NET Core (.NET 8) Web API with EF Core on PostgreSQL in a layered architecture; ASP.NET Core Identity with JWT access and refresh tokens.}
-  \tb{ai-agents,csharp,dotnet,auth,unit-testing}{MCP server at /api/mcp (ModelContextProtocol for ASP.NET Core, Streamable HTTP, stateless): 7 read and 2 write tools with honest annotations, per-user hashed tokens valid on the MCP path only with a separate write claim, and idempotency keys on writes so a retry cannot debit twice; 20+ integration tests against a real PostgreSQL.}
-  \tb{typescript,javascript,react,css,unit-testing,cicd}{React and TypeScript front end with Tailwind CSS; 360+ xUnit unit and integration tests against a real PostgreSQL through Testcontainers, run in GitHub Actions CI.}
+  \tb{aspnet-core,ef-core,postgres,react,typescript,tailwind,mcp,ai-agents,auth}{A personal finance app I use for tracking my own money, with an MCP server behind OAuth so Claude can query budgets, cashflow projections and spending insights, whilst logging transactions.}
 \end{bullets}

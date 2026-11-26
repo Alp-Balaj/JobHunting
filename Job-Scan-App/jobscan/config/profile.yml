@@ -17,10 +17,10 @@
 
 candidate:
   name: "Alp Balaj"
-  location: "Prishtinë, Kosovo"
+  location: "Pristina, Kosovo"
+  title: "Full-Stack Engineer"
   timezone: "Europe/Belgrade"      # CET/CEST — matters for "EU hours" postings
-  github: "github.com/..."
-  linkedin: "linkedin.com/in/..."
+  github: "github.com/Alp-Balaj"
 
 filters:
   # Wide net. Substring match, case-insensitive — so "engineer" would match
@@ -291,21 +291,28 @@ eligibility:
 
 # ── Read by your agent when scoring. Not used by the scanner. ────────────────
 context: |
-  Software developer with 4+ years of paid work, backend-leaning full-stack:
-  C#/.NET (ASP.NET Core, clean architecture, microservices), SQL Server and
-  PostgreSQL, Kafka, Redis, MongoDB, Elasticsearch, Docker, AWS and Azure
-  DevOps, with Angular (RxJS, NgRx) on the front end. Mentors juniors and runs
-  code reviews. BSc Computer Science, UBT Prishtinë (2022-2025). Also ships AI
-  agent tooling: MCP servers and agentic workflows at work, and in production
-  on his own products (ASP.NET Core and TypeScript), with tests.
+  Full-Stack Engineer with about 3.5 years of paid work (Software Engineer at
+  InterAdria since June 2023, his only employer). Core: Angular on .NET/C#
+  (ASP.NET Core, EF Core, SignalR, Quartz.NET) with SQL Server, plus SSRS
+  reporting and data migration. Also React/TypeScript with PostgreSQL, Docker
+  and GitHub Actions CI/CD. Owned a government Case Management System end to
+  end (Angular, .NET 9, SQL Server, also shipped as an Android app with
+  Capacitor), co-built an Angular ERP used by 100+ staff, and led a team of 4
+  juniors through onboarding. BSc Computer Science and Engineering, UBT
+  (Oct 2026). Languages: Albanian (native), English (fluent), German (B1).
+  Side projects are AI-agent and MCP work: The ORC (multi-agent Claude Code
+  desktop app), Cooked! (.NET 10 + React, Gemini API), EasyTrack (an MCP
+  server behind OAuth), SiteFactory, and RAG / CrewAI / LangGraph studies.
+  These are his own products, not a team's production system.
 
-  The pitch: a senior .NET backend engineer who puts AI agents and MCP servers
-  into production. Postings that want both halves are the best matches there
-  are; say so when one turns up.
+  The pitch: a full-stack engineer (Angular + .NET) who also builds AI agents
+  and MCP servers. Postings that want both halves are the best matches there
+  are; say so when one turns up. He is mid-level, not senior: do not claim 7+
+  years or lead/staff scope.
 
   Based in Kosovo (non-EU). NOT eligible for US-only roles, and not for EU
   roles that require existing EU work authorization with no sponsorship. Remote
-  contractor arrangements paying in EUR are ideal: B2B, freelance or employer
+  only, from Kosovo. Contractor arrangements paying in EUR are ideal: B2B, freelance or employer
   of record. Target: about EUR 4,000 a month by April 2027. The scan's Apply
   column already sorts by this (home, open, unclear, relocate); trust it for
   order, and still read the body for the hard filters.
@@ -315,10 +322,10 @@ context: |
   equally good fit. Rank against these tiers and say which tier you used.
 
   TIER 1 — core, paid evidence. Score on merit, up to 5.
-    .NET / C# backend. Full-stack with Angular or React. API, microservice and
-    event-driven work (Kafka, queues). Mid-level and senior alike: four years
-    with mentoring and delivery ownership is a credible senior at most
-    companies; a posting that wants 7+ years or staff scope is a gap, say so.
+    .NET / C# backend. Full-stack with Angular or React. API work and SQL Server / PostgreSQL backends. Microservices, Kafka and
+    queues are not on his CV; treat them as gaps. Mid-level fits best: about 3.5 years with
+    delivery ownership and mentoring a small team; a posting that wants 5+ years
+    or staff scope is a gap, say so.
 
   TIER 2 — strong adjacent, real evidence. Cap at 4 unless the posting
   explicitly welcomes the profile.
@@ -327,12 +334,12 @@ context: |
     under them. The evidence is real and shipped, but most of it is his own
     products, not a large team's production system. Backend in TypeScript /
     Node.js or Python: used in shipped projects, not the day job.
-    QA / test automation / SDET: xUnit, Jest and Playwright are part of the
-    daily work. Frontend-only roles: real but shallower than the backend.
+    QA / test automation / SDET: Playwright appears in SiteFactory; no test-automation
+    role on his CV. Frontend-only roles: real but shallower than the backend.
 
   TIER 3 — plausible with a story, thin evidence. Cap at 3.
     Backend in Java or Go: no paid or shipped evidence; transferable only.
-    Platform / DevOps / SRE: adjacent through Docker, CI/CD and AWS use, but no
+    Platform / DevOps / SRE: adjacent through Docker and GitHub Actions CI/CD (no AWS), but no
     evidence of running production infrastructure. Treat "systems engineer"
     carefully: in EU postings it often means sysadmin, in US postings low-level
     C. Read the body before scoring.
@@ -346,7 +353,7 @@ context: |
     for discovery only. Flag these honestly as a gap.
 
   ── Always ──────────────────────────────────────────────────────────────────
-  Prefer mid-to-senior roles that are remote and open from Kosovo, contractor
+  Prefer mid-level roles that are remote and open from Kosovo, contractor
   first. A junior role, or one that plainly pays under the target, is worth a
   line saying so, not an application. When a posting is Tier 3 or 4, say what
   the gap is in one line rather than padding the fit. A shorter honest

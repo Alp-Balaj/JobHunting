@@ -28,27 +28,27 @@ skills:
     category: languages
     aliases: ["c#", "csharp", "c sharp"]
     state: have
-    evidence: [content/experience/interadria.tex, content/projects/orchestrator.tex, content/experience/moveo.tex]
+    evidence: [content/experience/interadria.tex, content/projects/recipe-app.tex]
     tier: cv
   - id: typescript
     name: TypeScript
     category: languages
     aliases: [typescript]
     state: have
-    evidence: [content/projects/expense-tracker.tex, content/projects/brian-tasks.tex]
+    evidence: [content/projects/orchestrator.tex, content/projects/recipe-app.tex, content/projects/expense-tracker.tex]
     since: 2026-11
   - id: javascript
     name: JavaScript
     category: languages
     aliases: [javascript, "es6", "es2015+"]
     state: have
-    evidence: [content/projects/expense-tracker.tex]
+    evidence: [content/projects/sitefactory.tex]
   - id: python
     name: Python
     category: languages
     aliases: [python]
     state: have
-    evidence: [content/projects/recipe-app.tex]
+    evidence: [content/experience/interadria.tex]
     tier: react-python
   - id: sql
     name: SQL
@@ -116,9 +116,9 @@ skills:
     name: Bash
     category: tooling
     aliases: [bash, "shell scripting", "shell script"]
-    state: have
+    state: not-yet
     cv: false
-    evidence: [content/projects/dotfiles.tex]
+    evidence: []
 
   # ── backend ──────────────────────────────────────────────────────────────
   - id: dotnet
@@ -126,7 +126,7 @@ skills:
     category: backend
     aliases: [".net", "dotnet", "asp.net", "net core", ".net core", "entity framework", "ef core", "razor pages", razor]
     state: have
-    evidence: [content/experience/interadria.tex, content/experience/moveo.tex]
+    evidence: [content/experience/interadria.tex, content/projects/recipe-app.tex]
     tier: cv
   - id: rest
     name: REST APIs
@@ -134,19 +134,19 @@ skills:
     aliases: ["rest api", "rest apis", "restful", "web api", "http api", "api design"]
     patterns: ['\bREST\b']
     state: have
-    evidence: [content/experience/interadria.tex, content/projects/recipe-app.tex, content/experience/moveo.tex]
+    evidence: [content/experience/interadria.tex]
   - id: postgres
     name: PostgreSQL
     category: backend
     aliases: [postgres, postgresql]
     state: have
-    evidence: [content/projects/recipe-app.tex, content/experience/moveo.tex]
+    evidence: [content/projects/recipe-app.tex, content/projects/expense-tracker.tex]
   - id: mssql
     name: MSSQL
     category: backend
     aliases: ["sql server", mssql, "ms sql", "t-sql", ssrs]
     state: have
-    evidence: [content/experience/interadria.tex, content/experience/moveo.tex]
+    evidence: [content/experience/interadria.tex]
     tier: cv
   - id: nodejs
     name: Node.js
@@ -154,7 +154,7 @@ skills:
     aliases: ["node.js", nodejs, "node js"]
     patterns: ["\\bNode\\b"]
     state: have
-    evidence: ["https://github.com/Alp-Balaj/JobHunting", content/projects/brian-tasks.tex]
+    evidence: [content/projects/sitefactory.tex]
     since: 2026-11
   - id: nestjs
     name: NestJS
@@ -205,36 +205,36 @@ skills:
     name: Microservices
     category: practices
     aliases: [microservices, microservice, "micro-services", "service-oriented", "event-driven architecture"]
-    state: have
-    evidence: [content/experience/moveo.tex]
+    state: not-yet
+    evidence: []
     tier: cv
   - id: kafka
     name: Kafka
     category: backend
     aliases: [kafka]
-    state: have
-    evidence: [content/experience/moveo.tex]
+    state: not-yet
+    evidence: []
     tier: cv
   - id: message-queues
     name: Message queues
     category: backend
     aliases: [rabbitmq, "rabbit mq", amqp, "message queue", "message queues", "message broker", "pub/sub", "service bus", "sqs", "event bus"]
-    state: have
+    state: not-yet
     cv: wanted     # Kafka sits in the same row and says it
-    evidence: [content/experience/moveo.tex]
+    evidence: []
   - id: redis
     name: Redis
     category: backend
     aliases: [redis, memcached, "caching layer"]
-    state: have
-    evidence: [content/experience/moveo.tex]
+    state: not-yet
+    evidence: []
   - id: elasticsearch
     name: Elasticsearch / OpenSearch
     label: Elasticsearch     # what the Moveo bullet says; the row stays on one line
     category: data
     aliases: [elasticsearch, opensearch, "elastic search", "full-text search"]
-    state: have
-    evidence: [content/experience/moveo.tex]
+    state: not-yet
+    evidence: []
     tier: cv
   - id: websockets
     name: WebSockets / SignalR
@@ -249,7 +249,7 @@ skills:
     aliases: [oauth, oauth2, "openid connect", oidc, jwt, "identity server", keycloak, auth0, "single sign-on", sso]
     state: have
     cv: wanted     # the Moveo bullet names JWT/OAuth
-    evidence: [content/experience/moveo.tex]
+    evidence: [content/experience/interadria.tex, content/projects/expense-tracker.tex]
 
   # ── frontend ─────────────────────────────────────────────────────────────
   - id: angular
@@ -257,14 +257,14 @@ skills:
     category: frontend
     aliases: [angular, rxjs, ngrx]
     state: have
-    evidence: [content/experience/interadria.tex, content/experience/moveo.tex]
+    evidence: [content/experience/interadria.tex]
     tier: cv
   - id: react
     name: React
     category: frontend
     aliases: [react, "react.js", reactjs]
     state: have
-    evidence: [content/projects/expense-tracker.tex]
+    evidence: [content/projects/orchestrator.tex, content/projects/recipe-app.tex, content/projects/expense-tracker.tex]
     tier: react-python
   - id: nextjs
     name: Next.js
@@ -285,13 +285,15 @@ skills:
     category: frontend
     aliases: [css, html5, "html/css", tailwind, sass, scss, bootstrap, "angular material"]
     state: have
-    evidence: [content/projects/expense-tracker.tex, content/experience/moveo.tex]
+    evidence: [content/experience/interadria.tex]
   - id: state-mgmt
     name: Frontend state / data fetching
     category: frontend
     aliases: ["react query", "tanstack", redux, zustand, mobx]
-    state: not-yet
-    evidence: []
+    state: have
+    evidence: [content/projects/recipe-app.tex]
+    since: 2026-11
+    label: TanStack Query
 
   # ── data ─────────────────────────────────────────────────────────────────
   - id: mongodb
@@ -299,8 +301,8 @@ skills:
     label: MongoDB           # what the Moveo bullet says
     category: data
     aliases: [mongodb, mongo, nosql, dynamodb, cassandra]
-    state: have
-    evidence: [content/experience/moveo.tex]
+    state: not-yet
+    evidence: []
   - id: data-pipelines
     name: Data pipelines
     category: data
@@ -320,15 +322,15 @@ skills:
     name: AWS
     category: cloud
     aliases: [aws, "amazon web services", lambda, ec2, s3, ecs, eks, "api gateway", cloudwatch, bedrock]
-    state: have
-    evidence: [content/experience/moveo.tex]
+    state: not-yet
+    evidence: []
     tier: aws
   - id: azure
     name: Azure
     category: cloud
     aliases: [azure, "azure devops", "azure functions", "app service", "azure ad", entra]
-    state: have
-    evidence: [content/experience/interadria.tex, content/experience/moveo.tex]
+    state: not-yet
+    evidence: []
     tier: cv
   - id: gcp
     name: Google Cloud
@@ -350,7 +352,7 @@ skills:
     category: devops
     aliases: [docker, containers, containerization, containerisation, "docker compose"]
     state: have
-    evidence: [content/experience/moveo.tex]
+    evidence: [content/experience/interadria.tex]
     tier: aws
   - id: kubernetes
     name: Kubernetes
@@ -371,20 +373,20 @@ skills:
     category: devops
     aliases: ["ci/cd", "ci cd", "continuous integration", "continuous delivery", "continuous deployment", "github actions", "gitlab ci", jenkins, "azure pipelines", circleci]
     state: have
-    evidence: [content/experience/moveo.tex]
+    evidence: [content/experience/interadria.tex]
   - id: linux
     name: Linux
     category: tooling
     aliases: [linux, unix, ubuntu, debian, "arch linux"]
     state: have
-    evidence: [content/projects/dotfiles.tex]
+    evidence: [content/projects/orchestrator.tex]
   - id: git
     name: Git
     category: tooling
     aliases: [github, gitlab, bitbucket]
     patterns: ["\\bGit\\b"]
     state: have
-    evidence: [content/experience/interadria.tex, content/experience/moveo.tex]
+    evidence: [content/experience/interadria.tex]
   - id: observability
     name: Observability
     category: devops
@@ -412,14 +414,14 @@ skills:
     category: ai
     aliases: [llm, llms, "large language model", "large language models", "openai api", "anthropic", "claude", "gpt-4", "gpt", "prompt engineering", genai, "generative ai"]
     state: have
-    evidence: [content/projects/recipe-app.tex]
+    evidence: [content/projects/recipe-app.tex, content/projects/sitefactory.tex]
     tier: agentic
   - id: ai-agents
     name: AI agents
     category: ai
     aliases: ["ai agent", "ai agents", "agentic", "multi-agent", "autonomous agents", "tool calling", "function calling", "mcp", "model context protocol"]
     state: have
-    evidence: [content/projects/orchestrator.tex, content/experience/moveo.tex, content/projects/brian-tasks.tex, content/projects/expense-tracker.tex]
+    evidence: [content/projects/orchestrator.tex, content/projects/expense-tracker.tex, content/projects/ai-agent-studies.tex]
     tier: agentic
     hearing: "skipped 2026-11-08"
     since: 2026-11
@@ -428,14 +430,14 @@ skills:
     category: ai
     aliases: [rag, "retrieval-augmented", "retrieval augmented", "vector database", "vector db", "embeddings", pinecone, weaviate, qdrant, pgvector, chromadb, "semantic search"]
     state: learning
-    evidence: []
+    evidence: [content/projects/ai-agent-studies.tex]
     tier: agentic
   - id: langchain
     name: LangChain / LangGraph
     category: ai
     aliases: [langchain, langgraph, llamaindex, "llama index", crewai, "semantic kernel", autogen]
     state: learning
-    evidence: []
+    evidence: [content/projects/ai-agent-studies.tex]
     tier: agentic
   - id: evals
     name: LLM evaluation
@@ -464,15 +466,14 @@ skills:
     category: testing
     aliases: [playwright, cypress, selenium, "e2e", "end-to-end testing", "end to end testing", "browser automation", "test automation", "ui automation", puppeteer]
     state: have
-    evidence: [content/experience/moveo.tex]
+    evidence: [content/projects/sitefactory.tex]
     since: 2026-11
   - id: unit-testing
     name: Unit testing
     category: testing
     aliases: ["unit testing", "unit tests", xunit, nunit, jest, vitest, pytest, mocha, "tdd", "test-driven"]
-    state: have
-    evidence: [content/experience/moveo.tex]
-    since: 2026-11
+    state: not-yet
+    evidence: []
   - id: api-testing
     name: API / load testing
     category: testing
@@ -485,17 +486,17 @@ skills:
     name: System design
     category: practices
     aliases: ["system design", "software architecture", "distributed systems", "scalability", "high availability", "clean architecture", "domain-driven", ddd, cqrs, "event sourcing"]
-    state: have
+    state: not-yet
     cv: false
-    evidence: [content/experience/moveo.tex, content/experience/interadria.tex]
+    evidence: []
     tier: cv
   - id: agile
     name: Agile / Scrum
     category: practices
     aliases: [agile, scrum, kanban, "sprint planning", jira]
-    state: have
+    state: not-yet
     cv: false
-    evidence: [content/experience/interadria.tex, content/experience/moveo.tex]
+    evidence: []
   - id: security
     name: Application security
     category: practices
@@ -509,14 +510,14 @@ skills:
     aliases: [mentoring, mentorship, "code review", "code reviews", "technical leadership"]
     state: have
     cv: false
-    evidence: [content/experience/interadria.tex, content/experience/moveo.tex]
+    evidence: [content/experience/interadria.tex]
   - id: cli-tooling
     name: CLI tooling
     category: tooling
     aliases: ["command-line", "command line tools", "cli tools", "developer tooling", "developer experience"]
-    state: have
+    state: not-yet
     cv: false
-    evidence: [content/projects/orchestrator.tex]
+    evidence: []
   - id: blockchain
     name: Blockchain
     category: practices
@@ -535,3 +536,208 @@ skills:
     aliases: ["react native", flutter, swift, "ios development", "android development", "kotlin multiplatform"]
     state: not-yet
     evidence: []
+
+  # ── from the CV (2026-11-26) ─────────────────────────────────────────────
+  - id: rxjs
+    name: "RxJS"
+    category: frontend
+    aliases: ["rxjs"]
+    state: have
+    evidence: [content/experience/interadria.tex]
+    since: 2026-11
+  - id: scss
+    name: "SCSS"
+    category: frontend
+    aliases: ["scss", "sass"]
+    state: have
+    evidence: [content/experience/interadria.tex]
+    since: 2026-11
+  - id: tailwind
+    name: "Tailwind CSS"
+    category: frontend
+    aliases: ["tailwind", "tailwind css"]
+    state: have
+    evidence: [content/projects/expense-tracker.tex]
+    since: 2026-11
+  - id: astro
+    name: "Astro"
+    category: frontend
+    aliases: ["astro"]
+    state: have
+    evidence: [content/projects/sitefactory.tex]
+    since: 2026-11
+  - id: electron
+    name: "Electron"
+    category: frontend
+    aliases: ["electron"]
+    state: have
+    evidence: [content/projects/orchestrator.tex]
+    since: 2026-11
+  - id: capacitor
+    name: "Capacitor"
+    category: frontend
+    aliases: ["capacitor", "ionic"]
+    state: have
+    evidence: [content/experience/interadria.tex]
+    since: 2026-11
+    cv: wanted
+  - id: aspnet-core
+    name: "ASP.NET Core"
+    category: backend
+    aliases: ["asp.net core", "aspnet core", "asp.net"]
+    state: have
+    evidence: [content/experience/interadria.tex, content/projects/expense-tracker.tex]
+    since: 2026-11
+  - id: dotnet-framework
+    name: ".NET Framework"
+    category: backend
+    aliases: [".net framework"]
+    state: have
+    evidence: [content/experience/interadria.tex]
+    since: 2026-11
+  - id: ef-core
+    name: "Entity Framework Core"
+    category: backend
+    aliases: ["entity framework", "ef core", "entity framework core"]
+    state: have
+    evidence: [content/experience/interadria.tex, content/projects/expense-tracker.tex]
+    since: 2026-11
+  - id: quartz
+    name: "Quartz.NET"
+    category: backend
+    aliases: ["quartz", "quartz.net"]
+    state: have
+    evidence: [content/experience/interadria.tex]
+    since: 2026-11
+    cv: wanted
+  - id: serilog
+    name: "Serilog"
+    category: backend
+    aliases: ["serilog"]
+    state: have
+    evidence: [content/experience/interadria.tex]
+    since: 2026-11
+    cv: wanted
+  - id: active-directory
+    name: "Active Directory"
+    category: backend
+    aliases: ["active directory", "ldap"]
+    state: have
+    evidence: [content/experience/interadria.tex]
+    since: 2026-11
+    cv: wanted
+  - id: ssrs
+    name: "SSRS"
+    category: data
+    aliases: ["ssrs", "sql server reporting services"]
+    state: have
+    evidence: [content/experience/interadria.tex]
+    since: 2026-11
+    cv: wanted
+  - id: query-optimization
+    name: "Query optimization"
+    category: data
+    aliases: ["query optimization", "query optimisation", "query tuning", "database indexing", "performance tuning"]
+    state: have
+    evidence: [content/experience/interadria.tex]
+    since: 2026-11
+    cv: wanted
+  - id: data-migration
+    name: "Data migration"
+    category: data
+    aliases: ["data migration", "etl"]
+    state: have
+    evidence: [content/experience/interadria.tex]
+    since: 2026-11
+    cv: wanted
+  - id: claude-api
+    name: "Claude API"
+    category: ai
+    aliases: ["claude api", "anthropic api"]
+    state: have
+    evidence: [content/projects/sitefactory.tex]
+    since: 2026-11
+  - id: claude-code
+    name: "Claude Code"
+    category: ai
+    aliases: ["claude code"]
+    state: have
+    evidence: [content/projects/orchestrator.tex]
+    since: 2026-11
+  - id: gemini-api
+    name: "Gemini API"
+    category: ai
+    aliases: ["gemini api", "gemini"]
+    state: have
+    evidence: [content/projects/recipe-app.tex]
+    since: 2026-11
+  - id: mcp
+    name: "MCP servers"
+    category: ai
+    aliases: ["mcp", "mcp server", "mcp servers", "model context protocol"]
+    state: have
+    evidence: [content/projects/expense-tracker.tex]
+    since: 2026-11
+  - id: vision-models
+    name: "Vision models"
+    category: ai
+    aliases: ["vision model", "vision models", "computer vision", "multimodal"]
+    state: have
+    evidence: [content/projects/recipe-app.tex, content/projects/sitefactory.tex]
+    since: 2026-11
+  - id: crewai
+    name: "CrewAI"
+    category: ai
+    aliases: ["crewai"]
+    state: have
+    evidence: [content/projects/ai-agent-studies.tex]
+    since: 2026-11
+  - id: github-actions
+    name: "GitHub Actions"
+    category: devops
+    aliases: ["github actions"]
+    state: have
+    evidence: [content/experience/interadria.tex]
+    since: 2026-11
+  - id: azure-devops
+    name: "Azure DevOps"
+    category: devops
+    aliases: ["azure devops"]
+    state: have
+    evidence: [content/experience/interadria.tex]
+    since: 2026-11
+  - id: tfs
+    name: "TFS"
+    category: tooling
+    aliases: ["tfs", "team foundation server"]
+    state: have
+    evidence: [content/experience/interadria.tex]
+    since: 2026-11
+  - id: jira
+    name: "Jira"
+    category: tooling
+    aliases: ["jira"]
+    state: have
+    evidence: [content/experience/interadria.tex]
+    since: 2026-11
+  - id: railway
+    name: "Railway"
+    category: cloud
+    aliases: ["railway"]
+    state: have
+    evidence: [content/projects/recipe-app.tex, content/projects/expense-tracker.tex]
+    since: 2026-11
+  - id: cloudflare
+    name: "Cloudflare"
+    category: cloud
+    aliases: ["cloudflare"]
+    state: have
+    evidence: [content/projects/sitefactory.tex]
+    since: 2026-11
+  - id: vercel
+    name: "Vercel"
+    category: cloud
+    aliases: ["vercel"]
+    state: have
+    evidence: [content/projects/recipe-app.tex]
+    since: 2026-11
