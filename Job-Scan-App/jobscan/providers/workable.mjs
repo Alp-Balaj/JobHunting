@@ -8,7 +8,7 @@
 //
 // The widget API returns the account's FULL posting list in one request (verified
 // live against a 259-posting account) and ships `description` + `published_on`
-// for free, so scan.mjs's content_filter and the recency logic in
+// for free, so scan.mjs's filters.exclude and the recency logic in
 // scan-ats-full.mjs both work for Workable companies.
 //
 // The older markdown feed at /<slug>/jobs.md is kept as a fallback only. It
@@ -35,7 +35,7 @@
 // stalling on it.
 
 import { decodeEntities } from './_html-entities.mjs';
-import { BROWSER_LIKE_USER_AGENT, isRetryableError, parseRetryAfterMs } from './_http.mjs';
+import { BROWSER_LIKE_USER_AGENT } from './_http.mjs';
 
 const ALLOWED_WORKABLE_HOSTS = new Set(['apply.workable.com']);
 
@@ -50,51 +50,7 @@ const WORKABLE_HEADERS = {
   origin: 'https://apply.workable.com',
 };
 
-// Retry policy for a single request (429 with a short Retry-After, 5xx,
-// timeouts/aborts — classified by _http.mjs's isRetryableError/parseRetryAfterMs,
-// shared with workday.mjs / oraclecloud.mjs). The loop itself stays local
-// rather than routing through _http.mjs's fetchJsonWithRetry: this provider
-// needs to give up before exhausting its retries when the server declares a
-// long Retry-After (see GIVE_UP_RETRY_AFTER_MS below), which the shared
-// helper's clamp-and-keep-retrying policy doesn't support, and it retries
-// both a JSON call (widget API) and a text call (markdown feed), where the
-// shared helper only wraps fetchJson.
-const MAX_RETRIES = 3;
-const RETRY_BASE_DELAY_MS = 500;
-const RETRY_MAX_DELAY_MS = 8_000;
-
-// A server-declared Retry-After beyond this isn't worth waiting out — give up
-// on the widget API immediately and fall through to the markdown feed instead
-// of stalling the scan for it.
-const GIVE_UP_RETRY_AFTER_MS = 30_000;
-
-function sleep(ms, ctx) {
-  if (typeof ctx?.sleep === 'function') return ctx.sleep(ms);
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-/**
- * Runs `fn`, retrying transient failures with backoff + jitter. Gives up
- * immediately (no more retries) on a Retry-After longer than
- * GIVE_UP_RETRY_AFTER_MS, or on a non-retryable error.
- */
-async function fetchWithRetry(ctx, fn) {
-  let lastErr;
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-    try {
-      return await fn();
-    } catch (err) {
-      lastErr = err;
-      if (attempt === MAX_RETRIES || !isRetryableError(err)) throw err;
-      const retryAfterMs = parseRetryAfterMs(err?.retryAfter);
-      if (retryAfterMs !== null && retryAfterMs > GIVE_UP_RETRY_AFTER_MS) throw err;
-      const backoff = Math.min(RETRY_BASE_DELAY_MS * 2 ** attempt, RETRY_MAX_DELAY_MS);
-      const delayMs = retryAfterMs !== null ? retryAfterMs : (backoff + Math.random() * 250);
-      await sleep(delayMs, ctx);
-    }
-  }
-  throw lastErr;
-}
+// Retry on 429 / 5xx / timeouts comes from the shared ctx (_http.mjs makeHttpCtx).
 
 // Process-wide serialization: apply.workable.com fronts every tenant on the
 // same host, so this process never needs more than one in-flight request to
@@ -167,10 +123,10 @@ export default {
       const apiUrl = assertWorkableUrl(widgetUrlFor(slug));
       let payload = null;
       try {
-        payload = await fetchWithRetry(ctx, () => ctx.fetchJson(apiUrl, {
+        payload = await ctx.fetchJson(apiUrl, {
           redirect: 'error',
           headers: { ...WORKABLE_HEADERS, referer },
-        }));
+        });
       } catch {
         payload = null; // fall through to the markdown feed
       }
@@ -180,10 +136,10 @@ export default {
 
       // Fallback: legacy markdown feed (small accounts only — see header note).
       const feedUrl = assertWorkableUrl(feedUrlFor(slug));
-      const text = await fetchWithRetry(ctx, () => ctx.fetchText(feedUrl, {
+      const text = await ctx.fetchText(feedUrl, {
         redirect: 'error',
         headers: { ...WORKABLE_HEADERS, referer },
-      }));
+      });
       return parseWorkableMarkdown(text, entry.name);
     });
   },
@@ -207,7 +163,7 @@ function safeJobUrl(raw) {
 
 /**
  * Build the location string. The markdown feed rendered "<city>, <country>"; we
- * match that shape so location_filter behaves identically across both paths.
+ * match that shape so filters.location_include behaves identically across both paths.
  */
 function formatLocation(job) {
   const parts = [job?.city, job?.country].filter(v => typeof v === 'string' && v.trim());

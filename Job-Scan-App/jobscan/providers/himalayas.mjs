@@ -3,7 +3,7 @@
 
 // Himalayas provider - board-wide remote jobs API
 // (https://himalayas.app/jobs/api?limit=50). Returns { jobs: [...] }. The
-// full feed is fetched so scan.mjs's title_filter / location_filter can do
+// full feed is fetched so scan.mjs's filters (title_include / location_include) can do
 // the local gating consistently with other zero-token board providers.
 //
 // Wire in via a `job_boards:` entry with `provider: himalayas`.
@@ -69,6 +69,17 @@ function toEpochMs(value) {
   return undefined;
 }
 
+/** minSalary / maxSalary / currency / salaryPeriod; only a yearly figure is comparable. */
+function himalayasSalary(item) {
+  const min = Number(item.minSalary) || 0;
+  const max = Number(item.maxSalary) || 0;
+  if (!min && !max) return undefined;
+  const period = cleanText(item.salaryPeriod).toLowerCase();
+  if (period && !/^(year|annual)/.test(period)) return undefined;
+  if (!period && Math.max(min, max) < 1000) return undefined; // a bare small number is an hourly rate
+  return { min: min || max, max: max || min, currency: cleanText(item.currency).toUpperCase() || undefined };
+}
+
 /** @type {Provider} */
 export default {
   id: 'himalayas',
@@ -125,6 +136,7 @@ export function parseHimalayasResponse(json) {
       company: cleanText(item.companyName),
       location: locationText(item.locationRestrictions),
       postedAt: toEpochMs(item.pubDate),
+      salary: himalayasSalary(item),
       description: htmlToText(item.description, BODY_CAP) || htmlToText(item.excerpt, BODY_CAP),
     });
   }

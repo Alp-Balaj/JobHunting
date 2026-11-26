@@ -77,12 +77,21 @@ export function parseJobicyResponse(json, defaultCompany = 'Jobicy') {
       // jobDescription is the full body as HTML; jobExcerpt is a teaser.
       const description = htmlToText(j.jobDescription, BODY_CAP) || htmlToText(j.jobExcerpt, BODY_CAP);
 
+      // salaryMin / salaryMax / salaryCurrency / salaryPeriod; only a yearly figure is comparable.
+      const smin = Number(j.salaryMin) || 0;
+      const smax = Number(j.salaryMax) || 0;
+      const period = typeof j.salaryPeriod === 'string' ? j.salaryPeriod.toLowerCase() : '';
+      const salary = (smin || smax) && (!period || /^(year|annual)/.test(period))
+        ? { min: smin || smax, max: smax || smin, currency: typeof j.salaryCurrency === 'string' ? j.salaryCurrency.toUpperCase() : undefined }
+        : undefined;
+
       return {
         title,
         url,
         company,
         location,
         postedAt,
+        salary,
         description,
       };
     })

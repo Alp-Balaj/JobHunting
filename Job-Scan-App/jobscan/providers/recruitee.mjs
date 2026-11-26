@@ -75,8 +75,8 @@ export default {
  *   city/country, appending "Remote" when `remote` is true.
  * - description: Recruitee's list payload embeds each offer's full HTML body
  *   for free (same request — verified against a live board), so it is
- *   stripped to plain text here and feeds scan.mjs's content_filter /
- *   visa_filter. Omitted when the offer carries no usable body.
+ *   stripped to plain text here and feeds scan.mjs's filters.exclude /
+ *   eligibility. Omitted when the offer carries no usable body.
  *
  * @param {any} json
  * @param {string} companyName
