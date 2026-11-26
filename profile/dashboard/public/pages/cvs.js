@@ -10,29 +10,34 @@ function viewCvs(arg) {
   const f = files.find((x) => x.slug === cvSel);
   return `
   <header class="head"><div><h1>CVs</h1><p class="lede">The master CV every application goes out with, and the LaTeX files of tailored ones. Edit the summary, cut blocks, build, read the PDF.</p></div></header>
-  <section class="card master-cv">
-    <div class="card-head"><h2>Master CV</h2><span class="aside">${S.master?.exists ? 'Used by every application' : ''}</span></div>
-    <p class="sub">${S.master?.exists ? `master-cv.pdf, updated ${shortDate(S.master.updated)}, ${Math.max(1, Math.round(S.master.size / 1024))} KB` : 'No master CV uploaded yet'}</p>
+  <section class="card master-cv${S.master?.exists ? '' : ' missing'}">
+    <div class="mc-main">
+      <span class="mc-icon" aria-hidden="true">${I('external')}</span>
+      <div class="mc-text">
+        <div class="card-head"><h2>Master CV</h2>${S.master?.exists ? '<span class="chip cv-ok">Used by every application</span>' : '<span class="chip cv-warn">Missing</span>'}</div>
+        <p class="sub">${S.master?.exists ? `master-cv.pdf, updated ${shortDate(S.master.updated)}, ${Math.max(1, Math.round(S.master.size / 1024))} KB` : 'No master CV uploaded yet. Upload a PDF: applications without a tailored CV go out with it.'}</p>
+      </div>
+    </div>
     <div class="insp-actions">
       ${S.master?.exists ? `<a class="btn" href="/pdf/master.pdf" target="_blank" rel="noopener">${I('external')}View / download</a>` : ''}
       <button class="btn primary" data-act="master-upload">Upload / replace PDF</button>
       <input type="file" id="master-file" accept="application/pdf" hidden>
     </div>
   </section>
-  ${files.length ? `<nav class="doc-tabs" aria-label="Application files">${files.map((x) => `<a href="#cvs/${esc(x.slug)}" class="doc-tab${x.slug === cvSel ? ' active' : ''}" data-doc="${esc(x.slug)}" title="${x.hasPdf ? `PDF built ${ago(x.pdfUpdated)}` : 'No PDF yet'}"><span class="dot${cvDirty(x.slug) ? ' dirty' : x.hasPdf ? ' pdf' : ''}"></span>${esc(x.slug)}</a>`).join('')}</nav>` : '<div class="card"><div class="empty">No tailored CVs yet. Tailor one for a posting in Jobs, or apply with the master CV.</div></div>'}
-  ${f ? `<section class="cv">
+  ${files.length ? `<nav class="doc-tabs" aria-label="Application files">${files.map((x) => `<a href="#cvs/${esc(x.slug)}" class="doc-tab${x.slug === cvSel ? ' active' : ''}" data-doc="${esc(x.slug)}" title="${x.hasPdf ? `PDF built ${ago(x.pdfUpdated)}` : 'No PDF yet'}"><span class="dot${cvDirty(x.slug) ? ' dirty' : x.hasPdf ? ' pdf' : ''}"></span>${esc(x.slug)}</a>`).join('')}</nav>` : '<div class="card cv-empty anim-fade"><div class="empty"><strong>No tailored CVs yet</strong><span>Tailor one for a posting in Jobs, or apply with the master CV. Each one shows up here as a LaTeX file you can edit, build and preview.</span></div></div>'}
+  ${f ? `<section class="cv anim-slide-up">
     <div class="cv-bar">
       <div class="cv-id"><span class="cv-name">${esc(f.slug)}.tex</span><span class="cv-state" id="cv-state"></span><span class="cv-used">${f.usedBy.length ? `Goes out to ${esc(usedBy(f).join(', '))}` : 'No application uses it'}</span></div>
       <div class="seg cv-panes" role="group" aria-label="Pane">${[['editor', 'Editor'], ['pdf', 'PDF']].map(([p, l]) => `<button class="${cvPane === p ? 'active' : ''}" data-act="cv-pane" data-pane="${p}">${l}</button>`).join('')}</div>
       <button class="btn" id="cv-save" data-act="cv-save" title="Ctrl or ⌘ S">Save</button>
-      <button class="btn primary" data-act="cv-build" title="Ctrl or ⌘ Enter">Save and build</button>
+      <button class="btn primary" id="cv-build" data-act="cv-build" title="Ctrl or ⌘ Enter">Save and build</button>
       ${f.hasPdf ? `<a class="btn icon" href="/pdf/${esc(f.slug)}.pdf" target="_blank" aria-label="Open the PDF in a new tab" title="Open the PDF in a new tab">${I('external')}</a>` : ''}
       <button class="btn icon" data-act="cv-copy" aria-label="Duplicate this CV" title="Duplicate this CV">${I('copy')}</button>
       <button class="btn icon danger" data-act="cv-delete" aria-label="Delete this CV" title="Delete this CV">${I('trash')}</button>
     </div>
     <div class="cv-split" data-pane="${cvPane}">
       <textarea id="cv-tex" data-doc="${esc(f.slug)}" spellcheck="false" autocapitalize="off" aria-label="LaTeX source of ${esc(f.slug)}" disabled></textarea>
-      <div class="cv-out">${f.hasPdf ? `<iframe src="/pdf/${esc(f.slug)}.pdf?v=${encodeURIComponent(f.pdfUpdated || '')}#toolbar=0&view=FitH" title="PDF of ${esc(f.slug)}"></iframe>` : '<div class="empty">No PDF yet. Save and build to make one.</div>'}</div>
+      <div class="cv-out">${f.hasPdf ? `<div class="cv-sk skeleton" aria-hidden="true"></div><iframe class="cv-frame" onload="this.classList.add('ready');this.previousElementSibling?.remove()" src="/pdf/${esc(f.slug)}.pdf?v=${encodeURIComponent(f.pdfUpdated || '')}#toolbar=0&view=FitH" title="PDF of ${esc(f.slug)}"></iframe>` : '<div class="empty anim-fade"><strong>No PDF yet</strong><span>Save and build to make one.</span></div>'}</div>
     </div>
   </section>` : ''}`;
 }
@@ -109,7 +114,7 @@ function askCopy() {
     $('#cc-name', box).select();
   });
 }
-async function cvBuild() { try { if (!docs.get(cvSel)) return toast('This file has not loaded yet'); if (!cvDirty(cvSel) || await cvSave()) await act({ type: 'build', slug: cvSel }); } catch (e) { toast(e.message, { error: true }); } }
+async function cvBuild() { const b = $('#cv-build'); try { if (!docs.get(cvSel)) return toast('This file has not loaded yet'); b?.classList.add('loading'); if (!cvDirty(cvSel) || await cvSave()) await act({ type: 'build', slug: cvSel }); } catch (e) { toast(e.message, { error: true }); } finally { b?.classList.remove('loading'); } }
 // The master CV is a PDF the desk keeps as is: upload replaces it, and every application without a tailored CV goes out with it.
 async function uploadMaster(input) {
   const file = input.files?.[0]; input.value = '';
