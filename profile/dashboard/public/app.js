@@ -72,6 +72,10 @@ const stampVisit = () => { try { localStorage.setItem(VISIT_KEY, new Date().toIS
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') stampVisit(); });
 addEventListener('pagehide', stampVisit);
 
+// Pages may paint their own states: window.DeskStates = { tab: { loading: (arg) => html, error: (message) => html } }.
+// loading shows while the server state is still on its way; error replaces the generic card when the first load fails.
+// The message is raw: the renderer escapes it. A tab without a hook keeps the global skeleton and the generic card.
+window.DeskStates = {};
 let S = null;                 // server state
 let sel = null;               // the posting open in the inspector (job key)
 let visible = [];             // job keys in the order the list shows them
@@ -363,25 +367,44 @@ function askSlug(job, onOk) {
 
 // ───────────────────────────── frame ─────────────────────────────
 function route() { return (location.hash || '#overview').slice(1).split('?')[0].split('/'); }   // #applications?view=board is the tab plus a query
+const tabOf = () => { const t = route()[0]; return TABS.some(([id]) => id === t) ? t : 'overview'; };
+const tabName = (name) => TABS.find(([id]) => id === name)[1];
 
 function render() {
-  if (!S) return;
-  const [tab, arg] = route();
-  const name = TABS.some(([id]) => id === tab) ? tab : 'overview';
-  const view = $('#view'); view.removeAttribute('aria-busy');
+  const [, arg] = route(); const name = tabOf();
+  const view = $('#view');
   if (name !== lastTab) moreOpen = false;
+  if (!S) {   // the state is still on its way: a page's own loading state, or the global skeleton when it has none
+    const loading = window.DeskStates[name]?.loading; if (!loading) return;
+    paintNav(name);
+    view.setAttribute('aria-busy', 'true'); view.setAttribute('role', 'status'); view.setAttribute('aria-label', `Loading ${tabName(name).toLowerCase()}`);
+    view.innerHTML = loading(arg); enterTab(name, view);
+    return;
+  }
+  view.removeAttribute('aria-busy'); view.removeAttribute('role'); view.removeAttribute('aria-label');
   paintNav(name); paintScan(); paintAbout();
   const fn = { overview: viewOverview, jobs: viewJobs, companies: viewCompanies, sources: viewSources, applications: viewApplications, stats: () => window.DeskStats.view(), cvs: viewCvs, profile: viewProfile, learning: viewLearning, skills: viewSkills }[name];
   keepFocus(view, () => { view.innerHTML = fn(arg); if (name === 'cvs') fillCv(); if (name === 'profile') fillPf(); });
   if (name === 'cvs') loadCv();
   if (name === 'profile') loadPf();
   if ((name === 'applications' || name === 'learning') && !H) loadHearings();
-  if (name !== lastTab) { lastTab = name; window.scrollTo(0, 0); view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter'); }
+  enterTab(name, view);
   renderInspector();
   paintAppDrawer(name === 'applications' ? arg : null);
 }
+function enterTab(name, view) {
+  if (name === lastTab) return;
+  lastTab = name; window.scrollTo(0, 0); view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter');
+}
+// The first load failed: the page's own error state, else the generic card with a retry.
+function loadFailed(e) {
+  const view = $('#view'); const name = tabOf(); const error = window.DeskStates[name]?.error;
+  paintNav(name);
+  view.removeAttribute('aria-busy'); view.removeAttribute('role'); view.removeAttribute('aria-label');
+  view.innerHTML = error ? error(e.message) : `<div class="card"><div class="empty">The desk could not load: ${esc(e.message)} <button class="btn small" data-act="retry">Try again</button></div></div>`;
+}
 function paintNav(tab) {
-  const counts = {
+  const counts = !S ? {} : {
     jobs: [S.jobs.filter((j) => isFresh(j) && VIEWS.queue(j)).length, LAST_VISIT ? 'new since your last visit' : 'new in the last scan'],
     applications: [S.applications.filter(isOpen).length, 'open applications'],
     learning: [lessonsToWrite().length, 'lessons still to write'],
@@ -491,7 +514,7 @@ const ACTS = {
   register: (d) => act({ type: 'register', id: d.id }),
   promote: (d) => askPromote(d.id),
   'add-posting': (d) => askPosting({ company: d.company }),
-  retry: () => { $('#view').innerHTML = '<p class="sub">Loading…</p>'; boot(); },
+  retry: () => { S = null; if (!window.DeskStates[tabOf()]?.loading) $('#view').innerHTML = '<p class="sub">Loading…</p>'; boot(); },   // boot() paints the page's loading state first
   theme: (d) => setTheme(d.theme),
   "theme-cycle": () => { const t = document.documentElement.dataset.theme || "auto"; setTheme(t === "auto" ? "light" : t === "light" ? "dark" : "auto"); },
   copy: (d) => copy(d.copy),
@@ -610,5 +633,5 @@ document.addEventListener('keydown', (e) => {
 window.addEventListener('hashchange', render);
 window.addEventListener('beforeunload', (e) => { if ([...docs.keys()].some(cvDirty) || [...srcDrafts.keys()].some((k) => k !== 'add' && srcDirty(k, S.sources.entries.find((x) => `e:${x.name}` === k)))) e.preventDefault(); });
 $('#run-close').innerHTML = I('x');
-const boot = () => load().then(() => { if (S.running && !S.running.done) watchRun(); }).catch((e) => { $('#view').removeAttribute('aria-busy'); $('#view').innerHTML = `<div class="card"><div class="empty">The desk could not load: ${esc(e.message)} <button class="btn small" data-act="retry">Try again</button></div></div>`; });
+const boot = () => { render(); return load().then(() => { if (S.running && !S.running.done) watchRun(); }).catch(loadFailed); };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();

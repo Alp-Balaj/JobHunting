@@ -201,3 +201,21 @@ select.st-saved { color: var(--st-saved); }
 .ap-card .chips { min-width: 0; }
 .ap-card-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (prefers-reduced-motion: reduce) { .ap-card:hover, .ap-card.dragging { transform: none; } }
+
+/* loading: the board's shape in .skeleton blocks (motion.css shimmers them, and stops under reduced motion) */
+.ap-sk { pointer-events: none; }
+.ap-sk .ap-col-head { min-height: 0; padding-block: 6px; }
+.ap-sk-h { display: block; width: 58%; height: 14px; border-radius: 6px; }
+.ap-sk-card { display: flex; flex-direction: column; gap: 8px; }
+.ap-sk-co { display: block; width: 55%; height: 14px; border-radius: 6px; }
+.ap-sk-line { display: block; width: 88%; height: 10px; border-radius: 5px; }
+.ap-sk-line.short { width: 46%; }
+.ap-sk .ap-col-arch .ap-col-head { min-height: 30px; }
+
+/* error: one state with its icon, the message small, and Retry */
+.ap-state { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; padding: 18px 20px; border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-card); }
+.ap-state > div { flex: 1 1 220px; min-width: 0; }
+.ap-state h2 { margin-bottom: 2px; }
+.ap-state .sub { overflow-wrap: anywhere; }
+.ap-state .todo-ic { width: 36px; height: 36px; }
+@media (max-width: 860px) { .ap-state .btn { min-height: 40px; } }
