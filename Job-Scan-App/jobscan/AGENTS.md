@@ -142,8 +142,9 @@ lib/ledger.mjs     data/seen.json — first/last seen per posting; a row that le
 lib/manual.mjs     data/manual.json — hand-added postings, folded into every scan unfiltered; never marked gone
 lib/render.mjs     jobs.md from the jobs.json document (scan.mjs and add-job.mjs both write it)
 recon.mjs          board URL → what shape it is (API / feed / HTML / SPA) + robots.txt
+lib/robots.mjs     which robots.txt rules bind this scanner: its own group, else `*` (pure; recon.mjs reads it)
 providers/_TEMPLATE.mjs  fill-in-the-blanks provider, three shapes
-providers/         25 source adapters (20 vendored, plus rippling, telegrafi, talenta, zohorecruit and avature) + the HTTP/registry kernel
+providers/         27 source adapters (20 vendored, plus rippling, telegrafi, talenta, zohorecruit, avature, a16z and consider) + the HTTP/registry kernel
 config/portals.yml what to scan
 config/profile.yml who he is, and the pre-filters
 data/jobs.md       scan output — untrusted, see above. "Seen" column: **new** = first seen

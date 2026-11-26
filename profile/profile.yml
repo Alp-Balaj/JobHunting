@@ -28,13 +28,12 @@ languages:
 # evidence for.
 history:
   - employer: Darn
-    role: Software Developer (.NET)
+    role: Software Developer (Python)    # fully Python, corrected by Alp 2026-11-14
     from: 2026-04-26
     to: present
     block: content/experience/darn.tex
-    skills: [csharp, dotnet, mssql, postgres, mongodb, redis, elasticsearch, docker, kafka, aws,
-             microservices, rest, auth, git, azure, cicd, message-queues, agile, system-design,
-             sql, unit-testing]
+    skills: [python, fastapi, postgres, redis, docker, kafka, microservices, rest, auth, git,
+             message-queues, agile, system-design, sql, unit-testing, llm-integration]
     confirmed: true
 
   - employer: Moveo

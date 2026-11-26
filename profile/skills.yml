@@ -77,8 +77,9 @@ skills:
     category: languages
     aliases: []
     patterns: ["\\bRust\\b"]
-    state: not-yet
+    state: learning
     evidence: []
+    tier: rust
   - id: kotlin
     name: Kotlin
     category: languages
@@ -102,8 +103,9 @@ skills:
     name: C/C++
     category: languages
     aliases: ["c++", "c/c++"]
-    state: not-yet
+    state: learning
     evidence: []
+    tier: cpp
   - id: scala
     name: Scala
     category: languages
@@ -268,8 +270,9 @@ skills:
     name: Next.js
     category: frontend
     aliases: ["next.js", nextjs, "next js"]
-    state: not-yet
+    state: learning
     evidence: []
+    tier: nextjs
   - id: vue
     name: Vue
     category: frontend
@@ -302,8 +305,9 @@ skills:
     name: Data pipelines
     category: data
     aliases: [etl, "data pipeline", "data pipelines", airflow, dbt, spark, "data engineering", databricks, snowflake]
-    state: not-yet
+    state: learning
     evidence: []
+    tier: data-pipelines
   - id: pandas
     name: pandas / NumPy
     category: data
@@ -385,8 +389,9 @@ skills:
     name: Observability
     category: devops
     aliases: [observability, prometheus, grafana, datadog, "open telemetry", opentelemetry, "distributed tracing", "elk stack", splunk, sentry]
-    state: not-yet
+    state: learning
     evidence: []
+    tier: observability
   - id: nginx
     name: Nginx / reverse proxies
     category: devops
@@ -443,8 +448,9 @@ skills:
     name: Machine learning
     category: ai
     aliases: ["machine learning", "deep learning", pytorch, tensorflow, "scikit-learn", sklearn, "model training", "fine-tuning", "fine tuning", "neural network", "neural networks", "computer vision", nlp]
-    state: not-yet
+    state: learning
     evidence: []
+    tier: ml
   - id: mlops
     name: MLOps
     category: ai

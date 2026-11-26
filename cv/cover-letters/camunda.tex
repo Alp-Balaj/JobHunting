@@ -1,0 +1,27 @@
+% Cover letter: Software Engineer, Backend - Engineering Operations -- Camunda (remote). Same preamble and header as the CV.
+% Build from cv/: latexmk -xelatex -interaction=nonstopmode -jobname=camunda -outdir=cover-letters cover-letters/camunda.tex
+\documentclass[11pt,a4paper]{article}
+\input{preamble}
+
+\begin{document}
+
+\input{content/header}
+
+\setlength{\parskip}{10pt}
+\vspace{14pt}
+
+Dear Camunda team,
+
+The part of engineering I keep returning to is the work around the code: the pipeline, the tests that guard it, and lately the agents that do some of the work. That is why this role stands out to me.
+
+At Moveo I build MCP servers and agentic workflows that automate the team's development tasks, and coding agents are part of how we work every day. On my own projects I run everything I ship: GitHub Actions pipelines that run hundreds of integration tests against a real PostgreSQL through Testcontainers, Docker images deployed from CI, and, in Orca, my agent orchestrator, a contract test that fails as soon as the Claude Code CLI changes, so upstream drift never reaches a user.
+
+My production work has been C\# and .NET for 4+ years. I am learning Java now, and the JVM build tooling with it, so I can work in the Camunda 8 codebase.
+
+An AI-first engineering lifecycle, built on your own orchestration platform, is the problem I would most like to work on. I would welcome the chance to talk.
+
+Best regards,
+
+Alp Balaj
+
+\end{document}

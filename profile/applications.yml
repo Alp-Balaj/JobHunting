@@ -3,10 +3,42 @@
 # committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.
 # cv: the file in cv/applications this one goes out with, when it is not its own <slug>.tex (two applications can share one); null once that file was deleted.
 # unlisted: skills the posting names that Alp lacks and a shared CV does not list, so nothing is claimed and nothing is owed.
-# updated: YYYY-MM-DD of the last status or interview change (staleness counts from it). followUp: YYYY-MM-DD to chase it (default: sent + 7 days).
-# note: free text, up to 300 characters, for yourself.
 # Edit by hand or with: node track.mjs <slug> --status sent --interview 2026-11-20
 applications:
+  - slug: claims
+    company: Claims
+    title: Software Engineer
+    url: https://remoteOK.com/remote-jobs/remote-software-engineer-claims-1137685
+    source: remoteok
+    posting: 98
+    created: '2026-11-13'
+    status: sent
+    interview: null
+    coverage: 80
+    have:
+      - typescript
+      - javascript
+      - python
+      - sql
+      - postgres
+      - react
+      - docker
+      - cicd
+      - linux
+      - git
+      - llm-integration
+      - ai-agents
+      - mentoring
+      - cli-tooling
+    committed:
+      - rust
+      - fastapi
+      - nextjs
+      - terraform
+      - data-pipelines
+      - ml
+    sent: '2026-11-13'
+    pdf: sent/claims-2026-11-13.pdf
   - slug: jobgether
     company: Jobgether
     title: Applied AI Engineer
@@ -14,7 +46,7 @@ applications:
     source: arbeitnow
     posting: 7
     created: '2026-11-07'
-    status: drafted
+    status: sent
     interview: null
     coverage: 79
     have:
@@ -27,114 +59,8 @@ applications:
     unlisted:
       - security
       - observability
-  - slug: test-gent
-    company: K-tronik GmbH
-    title: Full Stack Developer (m/w/x)
-    url: https://www.arbeitnow.com/jobs/companies/k-tronik-gmbh/full-stack-developer-nuremberg-35031
-    source: arbeitnow
-    posting: 163
-    created: '2026-11-07'
-    status: drafted
-    interview: null
-    coverage: 92
-    have:
-      - typescript
-      - python
-      - microservices
-      - react
-      - docker
-      - cicd
-      - linux
-      - git
-      - ai-agents
-      - agile
-      - mentoring
-    committed:
-      - java
-  - slug: tive-2
-    company: Tive
-    title: Senior AI Software Engineer
-    url: https://ats.rippling.com/tive-careers/jobs/4f7004f4-e1cf-41ed-aafa-f5cce52b7e77
-    source: rippling
-    posting: 49
-    created: '2026-11-06'
-    status: sent
-    interview: null
-    coverage: 61
-    cv: tive
-    have:
-      - csharp
-      - python
-      - nodejs
-      - auth
-      - aws
-      - llm-integration
-      - ai-agents
-      - system-design
-      - mentoring
-      - cli-tooling
-    committed: []
-    unlisted:
-      - go
-      - rag
-      - evals
-      - java
-      - ruby
-      - cpp
-      - data-pipelines
-      - observability
-      - embedded
-    sent: '2026-11-06'
-    pdf: sent/tive-2-2026-11-06.pdf
-  - slug: tive
-    company: Tive
-    title: Software Engineer
-    url: https://ats.rippling.com/tive-careers/jobs/ebfac9e5-04ba-4188-9bbd-0d796a3ae5e1
-    source: rippling
-    posting: 44
-    created: '2026-11-06'
-    status: sent
-    interview: null
-    coverage: 90
-    have:
-      - csharp
-      - sql
-      - postgres
-      - mssql
-      - kafka
-      - angular
-      - aws
-      - docker
-      - mentoring
-    committed:
-      - kubernetes
-    sent: '2026-11-06'
-    pdf: sent/tive-2026-11-06.pdf
-  - slug: lateral-group
-    company: Lateral Group
-    title: Senior .NET Engineer (Benelux)
-    url: https://himalayas.app/companies/lateral-group/jobs/senior-net-engineer-benelux?utm_source=api
-    source: himalayas
-    posting: 2
-    created: '2026-11-05'
-    status: drafted
-    interview: null
-    coverage: 100
-    have:
-      - csharp
-      - sql
-      - dotnet
-      - mssql
-      - microservices
-      - message-queues
-      - redis
-      - azure
-      - cicd
-      - unit-testing
-      - system-design
-      - agile
-      - mentoring
-    committed: []
+    sent: '2026-11-07'
+    pdf: sent/jobgether-2026-11-07.pdf
   - slug: vexcash
     company: Vexcash AG
     title: Developer C# / .NET as Freelancer (all genders)

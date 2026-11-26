@@ -144,6 +144,12 @@ himalayas, jobicy, nodesk, jobspresso, 4dayweek
 **EU-specific** — arbeitnow (German market, English postings, visa signal),
 landingjobs (EU tech, relocation-friendly)
 
+**Investor portfolio boards** — a16z (jobs.a16z.com: no paging a program can
+use, so the entry lists narrow `queries:` and each is one request for its 25
+newest), consider (boards Consider hosts on a firm's own address, Sequoia's
+among them; `provider: consider` plus `careers_url`, the same `queries:`,
+`max_pages` pages of 100 per query). Rows link to the employer's posting.
+
 **Kosovo** — telegrafi (Telegrafi Jobs, the national board's feed; the
 provider adds "Kosovo" to each town), talenta (Kosovo and Albania; sitemap
 only, because its pages are behind a bot checkpoint, so rows are a title and
