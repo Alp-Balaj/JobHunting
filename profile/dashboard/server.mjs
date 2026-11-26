@@ -23,6 +23,7 @@ import * as yaml from 'js-yaml';
 import { ROOT, OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, urlKey, hasEvidence, evidenceShape, companyKey, inKosovo, todayStr } from '../lib/common.mjs';
 import { fetchHearings } from '../lib/brennt.mjs';
 import { loadApplications, saveApplications, removeApplication, pushTargets, freezePdf, cvOf, attachCv, deleteCv, touchStatus, appHealth, isDay, postingKey, FOLLOW_UP_NONE, STATUSES } from '../lib/applications.mjs';
+import { computeStats } from '../lib/stats.mjs';
 import { eligibilityOf, jobScore } from '../lib/eligibility.mjs';
 import { hasPack, packPath, readManifest, teaches } from '../lib/packs.mjs';
 import { bundle, unbundle } from '../lib/state.mjs';
@@ -566,6 +567,7 @@ const server = http.createServer(async (req, res) => {
       if (!authed(req)) return json(res, 401, { error: 'login required', needsPassphrase: true });
     }
     if (url.pathname === '/api/state') return json(res, 200, state());
+    if (url.pathname === '/api/stats') return json(res, 200, computeStats(loadApplications(), { jobs: state().jobs, today: todayStr(), postingKey }));
     // The game's beaten hearings (lib/brennt.mjs fetchHearings), for the Applications and Learning tabs. Only a
     // display: the promote action asks the game again through promote.mjs and trusts nothing the page sends.
     if (url.pathname === '/api/hearings') {
