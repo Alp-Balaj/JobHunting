@@ -139,11 +139,13 @@ test('tailoring: a bullet that repeats a line already on the page loses to the o
 
 test('bulletTexts: one text per \\tb bullet, in bulletTags order, braces inside a bullet balanced', () => {
   const cv = repoPath(loadPipeline(), 'cv');
-  for (const f of ['content/experience/moveo.tex', 'content/projects/brian-tasks.tex']) {
+  for (const f of ['content/experience/interadria.tex', 'content/projects/orchestrator.tex']) {
     const file = path.join(cv, f);
     assert.equal(bulletTexts(file).length, bulletTags(file).length, f);
   }
-  assert.ok(bulletTexts(path.join(cv, 'content/projects/brian-tasks.tex')).some((t) => t.includes('\\texttt{brian} CLI') && t.endsWith('every tool.')), 'a nested brace does not end the bullet');
+  const nested = path.join(mkdtempSync(path.join(os.tmpdir(), 'bt-')), 'x.tex');
+  writeFileSync(nested, '\\begin{bullets}\n  \\tb{a}{A \\texttt{brian} CLI for every tool.}\n\\end{bullets}\n');
+  assert.ok(bulletTexts(nested).some((t) => t.includes('\\texttt{brian} CLI') && t.endsWith('every tool.')), 'a nested brace does not end the bullet');
 });
 
 test('tailoring: the summary is built from facts and the posting vocabulary', () => {
@@ -199,7 +201,7 @@ test('skillRows: a row holds CV_ROW_MAX; wanted always print; what is left out i
 test('cv: wanted skills stay off the shared CV; no shared row is over the cap', () => {
   const have = skills.filter((s) => s.state === 'have' && hasEvidence(s));
   const onDemand = have.filter(inRowWhenWanted).map((s) => s.id);
-  assert.ok(onDemand.includes('message-queues') && onDemand.includes('auth'));
+  assert.ok(onDemand.includes('websockets') && onDemand.includes('auth'));
   const shared = have.filter(inSharedRow);
   for (const id of onDemand) assert.ok(!shared.some((s) => s.id === id), `${id} is cv: wanted but is in the shared row`);
   for (const row of skillRows(shared)) assert.ok(!row.includes('left out'), `shared CV drops a skill, reorder or flag it in skills.yml: ${row}`);

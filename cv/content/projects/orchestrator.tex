@@ -1,6 +1,5 @@
-% Leads for AI / systems roles. Repo: Orca (public).
-\project{Orca -- AI Agent Orchestrator}{github.com/Alp-Balaj/Orca}{C\# tool that runs Claude Code through human-approved, checkpointed plans, from a CLI and a terminal UI.}
+% Source: Alp's CV (Alp Balaj-CV.pdf), 2026-11-26. Grew out of Orca, an earlier CLI version. TypeScript, Electron, React, node-pty, Claude Code.
+\project{The ORC}{github.com/Alp-Balaj}{TypeScript, Electron, React, node-pty, Claude Code.}
 \begin{bullets}
-  \tb{ai-agents,system-design}{Each agent run is a single scoped process whose prompt is rebuilt from plan files, so an interrupted attempt resumes without repeating paid work.}
-  \tb{cli-tooling,csharp,dotnet,unit-testing}{.NET 10 global tool with 600+ xUnit tests, plus a contract test that fails loudly when the Claude Code CLI changes.}
+  \tb{ai-agents,claude-code,electron,typescript,react}{A desktop app for running multi-agent Claude Code missions: a coordinator session spawns workers, each in its own git worktree, and every agent's terminal is live and typeable. Survives crashes and restarts, resuming sessions where they left off. Grew out of Orca, an earlier CLI version.}
 \end{bullets}
