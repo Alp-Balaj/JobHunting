@@ -30,7 +30,7 @@ npm install
 cp config/portals.example.yml config/portals.yml
 cp config/profile.example.yml config/profile.yml
 $EDITOR config/profile.yml     # your filters live here
-node smoke-test.mjs            # 26 checks, no network needed
+node smoke-test.mjs            # 66 checks, no network needed
 node scan.mjs
 ```
 
@@ -193,7 +193,7 @@ private IPs. That is deliberate — it is a tool for public boards.
 npm test          # smoke-test.mjs + recon-test.mjs + tests-filter.mjs (run under `node --test`)
 ```
 
-46 checks covering provider loading, routing, fixture-based fetch and
+66 checks covering provider loading, routing, fixture-based fetch and
 normalization, the greenhouse SSRF allowlist, filters, dedup, and recon's link
 classification (including the kosovajob.com regression, where a hostname
 containing "job" made every asset on the site look like a listing). Runs offline,

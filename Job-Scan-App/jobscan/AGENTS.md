@@ -135,7 +135,7 @@ scan.mjs           the scanner — config in, data/jobs.md out
 fetch-jd.mjs       shortlisted rows → full posting text in data/jd/ (untrusted, see above)
 add-job.mjs        one posting added by hand → data/manual.json, its text in data/jd/, a row in jobs.json / jobs.md
 detect-ats.mjs     careers URL → which provider handles it → portals.yml stanza
-smoke-test.mjs     offline pipeline verification (48 checks, no network)
+smoke-test.mjs     offline pipeline verification (66 checks, no network)
 recon-test.mjs     recon's detection logic against fixture HTML (offline)
 tests-filter.mjs   title filters and stack scoring against config/profile.yml (`node --test`); `npm test` runs all three
 lib/filter.mjs     the profile filters and dedup keys scan.mjs applies (pure; the tests import it)
