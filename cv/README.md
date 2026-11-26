@@ -54,9 +54,10 @@ rows) and flags near-identical pairs; `node cvdiff.mjs a b` shows the difference
 After every build the PDF is read the way a recipient's software reads it:
 
 - the text layer extracts, with the sections in page order (what an ATS parses);
-- no placeholder survived: `TODO`, `YOURHANDLE`, `YOURREPO`, `YOURAPP`. One of these makes
-  the script exit 1 after building everything, so a CV with a TODO on it cannot
-  pass as finished;
+- no placeholder survived: the tokens listed in `placeholders.txt` (`TODO`, `YOURHANDLE`,
+  `YOURREPO`, `YOURAPP`). One of these makes the script exit 1 after building
+  everything, so a CV with a TODO on it cannot pass as finished. `track.mjs`'s freeze
+  check reads the same file; edit the list there, nowhere else;
 - one page. When it is not, how many lines spilled onto page 2.
 
 ## Getting to one page
