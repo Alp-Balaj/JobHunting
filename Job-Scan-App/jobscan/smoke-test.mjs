@@ -780,9 +780,9 @@ await test('eligibility: places are read longest name first, and ISO codes only 
 await test('eligibility: the location decides between home, open, unclear, relocate and restricted', () => {
   const c = makeEligibility(KOSOVO);
   const v = (location, extra = {}, entry = {}) => c({ title: 'Backend Engineer', location, description: '', ...extra }, entry).verdict;
-  assert.equal(v('Prishtina, Kosovo'), 'home');
-  assert.equal(v('Kosovo or Albania'), 'home');
-  assert.equal(v('Portugal · Albania · Greece · Kosovo · Remote'), 'home');
+  assert.equal(v('Prishtina, Kosovo'), 'home-onsite');
+  assert.equal(v('Kosovo or Albania'), 'unclear');   // the Talenta board default names no place
+  assert.equal(v('Portugal · Albania · Greece · Kosovo · Remote'), 'home-remote');
   assert.equal(v('Anywhere in the World'), 'open');
   assert.equal(v('Europe, LATAM, APAC, the U.S., Canada'), 'open');
   assert.equal(v('Time zone: CET (+/- 3 hours)'), 'open');
@@ -804,7 +804,7 @@ await test('eligibility: the title can narrow or widen what the location field s
   assert.equal(c({ title: 'Senior AI Engineer - EU', location: 'Anywhere in the World', description: '' }).verdict, 'restricted');
   assert.equal(c({ title: 'DevOps Engineer (Remote Eligible in Bulgaria)', location: 'Anywhere in the World', description: '' }).verdict, 'restricted');
   assert.equal(c({ title: 'AI Infrastructure Engineer - Remote EMEA', location: 'Ukraine · Spain · Remote', description: '' }).verdict, 'open');
-  assert.equal(c({ title: 'Senior Backend Engineer Prishtina', location: 'Kosovo or Albania', description: '' }).verdict, 'home');
+  assert.equal(c({ title: 'Senior Backend Engineer Prishtina', location: 'Kosovo or Albania', description: '' }).verdict, 'home-onsite');
 });
 
 await test('eligibility: a requirement in the text counts only when it names a place that leaves home out', () => {
@@ -820,7 +820,7 @@ await test('eligibility: a requirement in the text counts only when it names a p
   assert.equal(r('Our customers are based in the US and Germany.').verdict, 'open');   // about customers, not applicants
   assert.equal(c({ title: 'Software Engineer', location: '', description: 'We hire globally: work from anywhere.' }, { remote_board: true }).verdict, 'open');
   // a posting in Kosovo is not judged on what it says about other offices
-  assert.equal(r('Applicants for the Austin office must be authorized to work in the US.', 'Prishtina, Kosovo').verdict, 'home');
+  assert.equal(r('Applicants for the Austin office must be authorized to work in the US.', 'Prishtina, Kosovo').verdict, 'home-onsite');
 });
 
 await test('eligibility: contractor and sponsorship are read from the text as flags', () => {
@@ -829,6 +829,45 @@ await test('eligibility: contractor and sponsorship are read from the text as fl
   assert.deepEqual(c({ title: 'x', location: 'Berlin', description: 'We offer visa sponsorship and relocation support.' }).flags, ['sponsorship']);
   assert.deepEqual(c({ title: 'x', location: 'Berlin', description: 'We are unable to offer visa sponsorship.' }).flags, []);
   assert.deepEqual(c({ title: 'x', location: 'Berlin', description: 'A B2B SaaS company with a contract management product.' }).flags, []);
+});
+
+await test('eligibility: remote is required; Kosovo on-site is shown but not eligible', async () => {
+  const c = makeEligibility(KOSOVO);
+  const { makeFit } = await import('./lib/fit.mjs');
+  const fit = makeFit(KOSOVO);
+  assert.equal(c({ title: 'Backend Engineer', location: 'Prishtina, Kosovo', description: '' }).verdict, 'home-onsite');
+  assert.equal(c({ title: 'Backend Engineer', location: 'Remote, Kosovo', description: '' }).verdict, 'home-remote');
+  assert.equal(c({ title: 'Backend Engineer', location: 'Prishtina, Kosovo', description: 'Fully remote position.' }).verdict, 'home-remote');
+  const onsite = fit({ title: 'Backend Engineer', location: 'Prishtina, Kosovo', description: '' });
+  assert.notEqual(onsite.tag, 'eligible'); assert.notEqual(onsite.tag, 'blocked'); assert.ok(onsite.signals.includes('onsite-home'));
+  assert.equal(fit({ title: 'Backend Engineer', location: 'Remote, Kosovo', description: '' }).tag, 'eligible');
+  // Talenta's default location, no description: unclear, not eligible
+  const talenta = { title: 'Senior Backend Engineer', location: 'Kosovo or Albania', description: '' };
+  assert.equal(c(talenta).verdict, 'unclear'); assert.equal(fit(talenta).tag, 'unclear');
+  assert.equal(c({ ...talenta, description: 'This is a fully remote role.' }).verdict, 'home-remote');
+  assert.equal(c({ ...talenta, description: 'Work from our Prishtina office, on-site.' }).verdict, 'home-onsite');
+});
+
+await test('fit: EOR / Deel / contractor / EMEA / CET wording is likely; an open "Berlin, Remote" body is not blocked', async () => {
+  const { makeFit } = await import('./lib/fit.mjs');
+  const fit = makeFit(KOSOVO);
+  const j = (description, location = 'Remote') => fit({ title: 'Software Engineer', location, description });
+  for (const d of ['We hire through Deel as an employer of record.', 'Paid via Remote.com or Oyster.', 'Independent contractor, B2B invoice.', 'Freelance engagement, remote.',
+    'Open to candidates in EMEA.', 'Europe including non-EU countries welcome.', 'Overlap with CET +/- 3 hours.']) assert.equal(j(d).tag, 'likely', d);
+  const body = 'Freelance C# developer for our fintech team. You will build and maintain .NET services, work with the product team and ship weekly. No fixed office hours.';
+  const berlin = j(body, 'Berlin, Remote');
+  assert.notEqual(berlin.tag, 'blocked'); assert.equal(berlin.tag, 'likely');
+  assert.notEqual(j('Open role. Please apply with your CV and a short note about your recent projects and experience.', 'Berlin, Remote').tag, 'blocked');
+  assert.equal(j(body + ' You must be based in Germany.', 'Berlin, Remote').tag, 'blocked');
+  assert.equal(j('', 'Berlin, Remote').tag, 'blocked');   // nothing to read: the location stands
+});
+
+await test('config: "no visa sponsorship" no longer excludes a posting', async () => {
+  const { readFileSync } = await import('node:fs');
+  const yaml = await import('js-yaml');
+  const cfg = yaml.load(readFileSync(new URL('./config/profile.yml', import.meta.url), 'utf8'));
+  const ex = JSON.stringify(cfg?.filters ?? cfg).toLowerCase();
+  assert.ok(!ex.includes('no visa sponsorship') && !ex.includes('"no sponsorship"'));
 });
 
 await test('render: the Apply column, and the rows left out listed with the reason', () => {

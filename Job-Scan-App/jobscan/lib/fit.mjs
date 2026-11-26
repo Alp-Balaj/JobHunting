@@ -20,7 +20,7 @@
 
 import { readFileSync, existsSync } from 'node:fs';
 import * as yaml from 'js-yaml';
-import { makeEligibility, resolveHome, dropSet as verdictDropSet } from './eligibility.mjs';
+import { makeEligibility, resolveHome, dropSet as verdictDropSet, BOARD_DEFAULT_LOCATION } from './eligibility.mjs';
 
 export const TAGS = ['eligible', 'likely', 'unclear', 'blocked'];
 export const TAG_RANK = { eligible: 0, likely: 1, unclear: 2, blocked: 3 };
@@ -72,7 +72,8 @@ export function makeFit(profile = {}) {
     const merged = { ...job, description: body };
     const { verdict, why, flags } = classify(merged, entry);
     const signals = [];
-    const text = `${job.title ?? ''}\n${job.location ?? ''}\n${body}`.replace(/<[^>]+>/g, ' ').slice(0, 20_000);
+    const stated = BOARD_DEFAULT_LOCATION.test(String(job.location ?? '')) ? '' : (job.location ?? '');   // a board default names no place
+    const text = `${job.title ?? ''}\n${stated}\n${body}`.replace(/<[^>]+>/g, ' ').slice(0, 20_000);
     const lowText = text.toLowerCase();
     if (flags.includes('contractor')) signals.push('contractor');
     if (flags.includes('sponsorship')) signals.push('sponsorship');
@@ -94,11 +95,14 @@ export function makeFit(profile = {}) {
     if (verdict === 'restricted') return out('blocked', why, ['restricted']);
     if (verdict === 'relocate') return out('blocked', `${why}; no remote option from ${home.name}`, ['onsite-elsewhere']);
 
+    // In Kosovo but not remote: shown, tagged on-site, never eligible (Alp works remotely from Kosovo).
+    if (verdict === 'home-onsite') return out('unclear', `${why}; on-site, Alp needs remote`, ['onsite-home']);
+
     const tz = timezoneBound(text, homeOffset, windowH);
     if (tz) return out('blocked', `hours bound to "${tz.quote}" (UTC${tz.offset >= 0 ? '+' : ''}${tz.offset}), outside ${home.name} ±${windowH}h`, ['timezone-bound']);
 
     const accepted = accept.find((s) => lowText.includes(s));
-    if (verdict === 'home') return out('eligible', why, ['names-home']);
+    if (verdict === 'home-remote') return out('eligible', why, ['names-home']);
     if (namesHomeInText) return out('eligible', `the posting names ${namesHomeInText}`, ['names-home']);
     if (accepted) return out('eligible', `config accept signal "${accepted}"`, ['config-accept']);
 
@@ -107,7 +111,7 @@ export function makeFit(profile = {}) {
       return out('likely', why, ['remote-region']);
     }
     // unclear: remote, no place stated
-    if (/\b(?:cet|cest|eet|emea|european?)\b[^.\n]{0,20}\b(?:time\s?zone|hours|overlap)|\b(?:time\s?zone|hours|overlap)[^.\n]{0,20}\b(?:cet|cest|eet|emea|europe)/i.test(text)) return out('likely', `${why}; European hours asked for`, ['remote-region']);
+    if (/\b(?:cet|cest|eet|emea|european?)\b[^.\n]{0,20}\b(?:time\s?zone|hours|overlap)|\b(?:time\s?zone|hours|overlap)[^.\n]{0,20}\b(?:cet|cest|eet|emea|europe)|\b(?:cet|cest|eet)\s*(?:[±+-]|\+\/-)\s*\d|\bemea\b|\beurope\b[^.\n]{0,12}\bnon[- ]?eu\b/i.test(text)) return out('likely', `${why}; European hours asked for`, ['remote-region']);
     if (flags.includes('contractor')) return out('likely', `${why}; contractor/B2B/EOR arrangement`, ['remote-unstated']);
     return out('unclear', why, ['remote-unstated']);
   };
