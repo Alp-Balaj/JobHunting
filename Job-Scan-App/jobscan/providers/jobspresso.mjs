@@ -45,12 +45,23 @@ export default {
     return entry?.provider === "jobspresso" ? { url: FEED_URL } : null;
   },
 
-  async fetch(_entry, ctx) {
+  async fetch(entry, ctx) {
     const feedUrl = assertJobspressoUrl(FEED_URL);
-    // redirect:'error' prevents SSRF via server-side redirects; combined with
-    // assertJobspressoUrl above it keeps the request pinned to jobspresso.co.
-    const text = await ctx.fetchText(feedUrl, { redirect: "error" });
-    return parseJobspressoFeed(text);
+    // The plain feed is the 10 newest of every kind. `keywords: [developer, engineer]` asks the
+    // WP Job Manager feed once per keyword (10 each) so dev roles are not crowded out.
+    const keywords = Array.isArray(entry?.keywords) ? entry.keywords.filter(k => typeof k === "string" && k.trim()) : [];
+    const urls = keywords.length ? keywords.map(k => `${feedUrl}&search_keywords=${encodeURIComponent(k.trim())}`) : [feedUrl];
+    const seen = new Set();
+    const rows = [];
+    for (const u of urls) {
+      // redirect:'error' prevents SSRF via server-side redirects; combined with
+      // assertJobspressoUrl above it keeps the request pinned to jobspresso.co.
+      const text = await ctx.fetchText(u, { redirect: "error" });
+      for (const r of parseJobspressoFeed(text)) {
+        if (!seen.has(r.url)) { seen.add(r.url); rows.push(r); }
+      }
+    }
+    return rows;
   },
 };
 
