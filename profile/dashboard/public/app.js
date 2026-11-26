@@ -253,7 +253,7 @@ function copy(text) {
 function setTheme(t) {
   if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
   try { if (t === 'auto') localStorage.removeItem('desk-theme'); else localStorage.setItem('desk-theme', t); } catch { /* private window */ }
-  $$('meta[name=theme-color]').forEach((m) => { m.content = t === 'auto' ? (m.media.includes('dark') ? '#0d0e12' : '#f1f2f5') : t === 'dark' ? '#0d0e12' : '#f1f2f5'; });
+  $$('meta[name=theme-color]').forEach((m) => { m.content = t === 'auto' ? (m.media.includes('dark') ? '#121110' : '#f4f2ee') : t === 'dark' ? '#121110' : '#f4f2ee'; });
   paintAbout();
 }
 
