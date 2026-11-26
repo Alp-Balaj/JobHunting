@@ -68,4 +68,5 @@ Rules
 - No filler. Every `why` teaches something.
 - Primers come before the detail: define every term the lesson or cards rely on that a newcomer would not know, unless an earlier node in the same tier already defined it.
 - Cliffhanger teases: "What happens to your DB password when Terraform state leaks?" not "Terraform state basics".
+- No placeholder teases: `validate.js` rejects `tier.tease` and every node `tease` that contains the word TODO, TBD or FIXME (whole word, any case).
 - Run `node content/validate.js content/packs/<file>.json` until it prints OK. Card, explain, scenario and boss ids must be unique across every pack, not only within one (`profile/test.mjs` checks).
