@@ -11,11 +11,8 @@
 // Ashby a longer timeout plus a backoff+jitter retry (the backoff spaces
 // requests out to dodge rate-limiting).
 // See .planning/codebase/ashby-scan-abort-diagnosis.md.
-import { fetchJsonWithRetry } from './_http.mjs';
 
 const ASHBY_TIMEOUT_MS = 30_000;
-const ASHBY_RETRIES = 2;
-const ASHBY_BACKOFF_BASE_MS = 1_000;
 
 // Annualization multipliers for different compensation intervals
 const INTERVAL_MULTIPLIERS = {
@@ -120,14 +117,14 @@ function toEpochMs(value) {
 // Ashby's posting-api puts extra hiring regions in `secondaryLocations[]`
 // (each with a region label + a postalAddress). Using only `j.location` drops
 // them, so an EU-eligible role whose PRIMARY label is e.g. "Canada" reads as
-// Canada-only and gets wrongly removed by scan.mjs's location_filter. We fold
+// Canada-only and gets wrongly removed by scan.mjs's filters.location_include. We fold
 // in each secondary's region, locality, and country so the filter can match
 // (e.g. "Europe", "Berlin", "Germany"). Deduped, joined with " · ".
 // Remote work model: Ashby's posting-api exposes `workplaceType`
 // ("Remote" | "Hybrid" | "Onsite") and `isRemote` (boolean) as fields SEPARATE
 // from `location`, which keeps naming the office/HQ city even for a fully
 // remote role. Folding only the location strings therefore renders a remote
-// posting as e.g. "San Francisco", and a `location_filter` that blocks that
+// posting as e.g. "San Francisco", and a `filters.location_include` that blocks that
 // city drops a role the candidate could actually take. Appending "Remote"
 // makes the work model visible to scan.mjs's string matching without
 // discarding the city, so both `allow: ["Remote"]` and city-based filters keep
@@ -180,32 +177,9 @@ export default {
     const apiUrl = resolveApiUrl(entry);
     if (!apiUrl) throw new Error(`ashby: cannot derive API URL for ${entry.name}`);
     assertAshbyUrl(apiUrl);
-    // Shared retry rather than a local loop (#3072). The local one caught
-    // EVERY error, so a board that is gone was asked three times: 404, 401 and
-    // 410 each bought a second and third request that could only fail again.
-    // withRetry stops on the first non-retryable status via isRetryableError,
-    // and 22% of Ashby boards are permanently 404 (#2840) — re-probing those
-    // is the traffic that provokes the single-host throttle in #2839.
-    //
-    // It also honours Ashby's own Retry-After on a 429, which the local
-    // backoff discarded, while CLAMPING it so a misconfigured
-    // `Retry-After: 86400` cannot stall a sweep.
-    //
-    // ASHBY_RETRIES is passed through as the policy, so the attempt budget is
-    // unchanged — only which errors are worth spending it on. The longer
-    // per-request timeout above still applies: it is the Ashby latency floor
-    // this provider was given a bespoke timeout for, and it travels as `opts`.
-    const json = /** @type {any} */ (await fetchJsonWithRetry(
-      ctx,
-      apiUrl,
-      { timeoutMs: ASHBY_TIMEOUT_MS, redirect: 'error' },
-      // baseDelayMs is ashby's own 1000ms, not the shared 500ms default. The
-      // longer backoff is deliberate here — see the header: Ashby rate-limits
-      // repeated unauthenticated hits, and spacing requests out is why this
-      // provider had a bespoke loop at all. Only WHICH errors are retried
-      // changes; the timing is preserved.
-      { retries: ASHBY_RETRIES, baseDelayMs: ASHBY_BACKOFF_BASE_MS },
-    ));
+    // Retry (429 with Retry-After, 5xx, timeouts; never other 4xx) comes from the shared ctx
+    // (_http.mjs makeHttpCtx). The longer per-request timeout is Ashby's latency floor.
+    const json = /** @type {any} */ (await ctx.fetchJson(apiUrl, { timeoutMs: ASHBY_TIMEOUT_MS, redirect: 'error' }));
     const jobs = Array.isArray(json?.jobs) ? json.jobs : [];
     return jobs.map(/** @param {any} j */ (j) => ({
       title: j.title || '',
@@ -214,7 +188,7 @@ export default {
       location: formatLocation(j),
       // Ashby's posting-api list ships `descriptionPlain` for free (same
       // payload, no per-job request) — mirrors lever. Enables scan.mjs's
-      // content_filter / visa_filter.
+      // filters.exclude / eligibility.
       description: typeof j.descriptionPlain === 'string' ? j.descriptionPlain : '',
       salary: parseCompensation(j),
       postedAt: toEpochMs(j.publishedAt),

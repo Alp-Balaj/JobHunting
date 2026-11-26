@@ -14,6 +14,10 @@
  * (`keep_applied` in portals.yml names the applications file) or, if
  * `retain_days` is set, for that many days.
  *
+ * Postings with a posting date older than MAX_AGE_DAYS (default 60; `max_age_days` in portals.yml,
+ * 0 = off; `--since N` replaces it) are dropped. Undated rows first seen over 30 days ago stay but
+ * carry `staleUndated: true`. A feed that returns no rows at all is recorded as 'empty', with a warning.
+ *
  * Boards whose list API ships the posting body get it stored straight into
  * data/jd/ (method "feed"), so fetch-jd.mjs only has to visit the rest.
  *
@@ -35,7 +39,7 @@ import * as yaml from 'js-yaml';
 
 import { loadProviders, resolveProvider } from './providers/_registry.mjs';
 import { makeHttpCtx, sleep } from './providers/_http.mjs';
-import { makeKeep, dedupKey, titleKey } from './lib/filter.mjs';
+import { makeKeep, dedupKey, titleKey, titleBase, locationsCompatible } from './lib/filter.mjs';
 import { RANK } from './lib/eligibility.mjs';
 import { makeFit, dropTags, verdictDropSet, stamp, TAG_RANK } from './lib/fit.mjs';
 import { loadLedger, saveLedger, applyLedger, DEFAULT_RETAIN_DAYS } from './lib/ledger.mjs';
@@ -62,6 +66,10 @@ const flag = (name) => {
 };
 const ONLY = /** @type {string|null} */ (flag('only'));
 const SINCE_DAYS = Number(flag('since') ?? 0) || 0;
+/** Default posted-age cutoff when --since is absent; `max_age_days` in portals.yml overrides, 0 turns it off. */
+const DEFAULT_MAX_AGE_DAYS = 60;
+/** An undated row first seen longer ago than this is flagged `staleUndated`. */
+const STALE_UNDATED_DAYS = 30;
 const JSON_ONLY = argv.includes('--json');
 const SHOW_BLOCKED = argv.includes('--show-blocked'); // keep blocked rows in the table (sorted last) instead of listing them under it
 const CONCURRENCY = Number(flag('concurrency') ?? 5) || 5;
@@ -121,6 +129,7 @@ function openApplicationUrls() {
   return new Set(apps.filter((a) => a?.url && !closed.has(a.status)).map((a) => String(a.url).trim()));
 }
 const KEEP_URLS = openApplicationUrls();
+const MAX_AGE_DAYS = Number.isFinite(Number(portals.max_age_days)) && portals.max_age_days !== null ? Number(portals.max_age_days) : DEFAULT_MAX_AGE_DAYS;
 
 /**
  * A tracked company's entry is named after the employer, so its rows may merge by company and title
@@ -146,7 +155,8 @@ const keep = makeKeep(profile.filters ?? {});
 // merged from two boards is judged on the fullest location and text it got (lib/eligibility.mjs).
 const classify = makeFit(profile);
 const DROP_TAGS = dropTags(profile);
-const DROP = new Set(Array.isArray(profile?.eligibility?.drop) ? verdictDropSet(profile) : []);
+// The default (restricted) applies when profile.yml sets no `eligibility.drop`.
+const DROP = verdictDropSet(profile);
 
 // ── scan ─────────────────────────────────────────────────────────────────────
 async function pool(items, size, worker) {
@@ -167,7 +177,21 @@ const ctx = { ...makeHttpCtx(), sleep: (ms) => sleep(ms, {}) };
 const seen = new Map();
 /** titleKey → dedupKey of the row that represents it */
 const byTitle = new Map();
+/** "company|title" → the titleKeys under it (they differ by location) */
+const byBase = new Map();
+/** The row that already stands for this opening: same company+title and a compatible location. */
+function findTwin(tkey) {
+  if (!tkey) return null;
+  if (byTitle.has(tkey)) return seen.get(byTitle.get(tkey)) ?? null;
+  for (const k of byBase.get(titleBase(tkey)) ?? []) {
+    if (byTitle.has(k) && locationsCompatible(k, tkey)) return seen.get(byTitle.get(k)) ?? null;
+  }
+  return null;
+}
 const stats = [];
+// Last scan's raw row count per entry, so a feed that went quiet can be called out.
+const ledger = loadLedger(LEDGER);
+ledger.feeds ??= {};
 
 await pool(entries, CONCURRENCY, async (entry) => {
   const resolved = resolveProvider(entry, providers);
@@ -209,7 +233,7 @@ await pool(entries, CONCURRENCY, async (entry) => {
 
       const key = dedupKey(normalized, provider);
       const tkey = titleKey(normalized, boardNameOf(entry));
-      const twin = seen.get(key) ?? (tkey && byTitle.has(tkey) ? seen.get(byTitle.get(tkey)) : null);
+      const twin = seen.get(key) ?? findTwin(tkey);
       if (twin) {
         // Same opening, another URL or another board: keep one row, remember the rest.
         if (twin.url !== normalized.url) {
@@ -226,10 +250,22 @@ await pool(entries, CONCURRENCY, async (entry) => {
       }
       normalized.entry = entry.name;
       seen.set(key, normalized);
-      if (tkey) byTitle.set(tkey, key);
+      if (tkey) {
+        byTitle.set(tkey, key);
+        const base = titleBase(tkey);
+        if (!byBase.has(base)) byBase.set(base, new Set());
+        byBase.get(base).add(tkey);
+      }
       kept++;
     }
-    stats.push({ name: entry.name, status: 'ok', count: kept, raw: jobs.length, merged, dropped, ms: Date.now() - t0 });
+    const prevRaw = ledger.feeds[entry.name];
+    if (!ONLY) ledger.feeds[entry.name] = jobs.length;
+    const empty = jobs.length === 0;
+    stats.push({ name: entry.name, status: empty ? 'empty' : 'ok', count: kept, raw: jobs.length, merged, dropped, ms: Date.now() - t0, ...(empty && prevRaw > 0 ? { previousRaw: prevRaw } : {}) });
+    if (empty) {
+      console.log(`  ⚠  ${entry.name.padEnd(28)} EMPTY FEED — 0 raw rows${prevRaw > 0 ? ` (last scan: ${prevRaw}); the API shape may have changed` : ' (never returned rows)'}  (${provider.id}, ${Date.now() - t0}ms)`);
+      return;
+    }
     const why = Object.entries(dropped).map(([k, n]) => `${dropLabel[k] ?? k} ${n}`).join(', ');
     console.log(`  ✓  ${entry.name.padEnd(28)} ${String(kept).padStart(4)} kept / ${jobs.length} raw  (${provider.id}, ${Date.now() - t0}ms)${why ? `  dropped: ${why}` : ''}${merged ? `  merged ${merged}` : ''}`);
   } catch (err) {
@@ -280,7 +316,6 @@ if (classify) for (const job of seen.values()) if (!job.eligibility) stamp(job, 
 
 // ── ledger: first seen, carried rows, --since ────────────────────────────────
 const now = Date.now();
-const ledger = loadLedger(LEDGER);
 for (const key of absorbed) delete ledger.entries[key]; // or the board's row would be carried as "gone" beside the hand-added one
 const applied = applyLedger(ledger, seen, { now, retainDays: ONLY ? 0 : RETAIN_DAYS, keep: ONLY ? () => false : (j) => KEEP_URLS.has(String(j.url).trim()) });
 mkdirSync(OUT_DIR, { recursive: true });
@@ -288,8 +323,22 @@ if (!ONLY) saveLedger(LEDGER, ledger); // a partial scan must not mark everythin
 
 const freshness = (j) => j.postedAt ?? j.firstSeen ?? 0;
 const cutoff = SINCE_DAYS ? now - SINCE_DAYS * 86_400_000 : 0;
+// Default age limit: judged on the posting date only (an undated row has no age to judge), and a
+// row with an open application is never aged out. --since N counts first-seen too and replaces it.
+const ageCutoff = !SINCE_DAYS && MAX_AGE_DAYS > 0 ? now - MAX_AGE_DAYS * 86_400_000 : 0;
+let tooOld = 0;
+let staleUndated = 0;
 const jobs = applied.jobs
   .filter((j) => !cutoff || freshness(j) >= cutoff)
+  .filter((j) => {
+    if (!ageCutoff || !j.postedAt || j.postedAt >= ageCutoff || KEEP_URLS.has(String(j.url).trim())) return true;
+    tooOld++;
+    return false;
+  })
+  .map((j) => {
+    if (!j.postedAt && j.firstSeen && now - j.firstSeen > STALE_UNDATED_DAYS * 86_400_000) { j.staleUndated = true; staleUndated++; }
+    return j;
+  })
   // What can be applied for today first (home, open), then the unclear, then the ones that need a move.
   .sort((a, b) => (TAG_RANK[a.eligibility] ?? 2) - (TAG_RANK[b.eligibility] ?? 2) || (RANK[a.apply] ?? 2) - (RANK[b.apply] ?? 2) || freshness(b) - freshness(a) || a.company.localeCompare(b.company));
 const newToday = jobs.filter((j) => j.seenToday && j.firstSeen === now).length;
@@ -332,7 +381,7 @@ const droppedTotal = stats.reduce((n, s) => n + Object.values(s.dropped ?? {}).r
 const mergedTotal = stats.reduce((n, s) => n + (s.merged ?? 0), 0);
 const summary = {
   scannedAt: new Date(now).toISOString(), raw: rawTotal, dropped: droppedTotal, merged: mergedTotal,
-  kept: seen.size, newToday, carried, retainDays: RETAIN_DAYS, seededDescriptions: seeded,
+  kept: seen.size, newToday, carried, retainDays: RETAIN_DAYS, maxAgeDays: SINCE_DAYS ? 0 : MAX_AGE_DAYS, tooOld, staleUndated, seededDescriptions: seeded,
   sources: entries.length + (manual.length ? 1 : 0),
 };
 
@@ -344,4 +393,8 @@ writeFileSync(path.join(OUT_DIR, `jobs${SUFFIX}.json`), JSON.stringify(scan, nul
 if (!JSON_ONLY) writeFileSync(path.join(OUT_DIR, `jobs${SUFFIX}.md`), renderMarkdown(scan));
 
 const failed = stats.filter((s) => s.status !== 'ok').length;
+const emptyFeeds = stats.filter((s) => s.status === 'empty');
+if (emptyFeeds.length) console.log(`
+⚠ ${emptyFeeds.length} feed(s) returned nothing: ${emptyFeeds.map((s) => s.name + (s.previousRaw ? ` (was ${s.previousRaw})` : '')).join(', ')}`);
+if (tooOld || staleUndated) console.log(`▸ ${tooOld ? `${tooOld} posted over ${MAX_AGE_DAYS} days ago left out` : ''}${tooOld && staleUndated ? '; ' : ''}${staleUndated ? `${staleUndated} undated first seen over ${STALE_UNDATED_DAYS} days ago flagged staleUndated` : ''}`);
 console.log(`\n▸ ${jobs.length} unique postings (${newToday} new, ${carried} carried${excluded.length ? `, ${excluded.length} left out as not open from ${summary.home}` : ''}) → data/jobs.md${seeded ? `, ${seeded} descriptions from feeds → data/jd/` : ''}${failed ? `  (${failed} source(s) had trouble)` : ''}`);

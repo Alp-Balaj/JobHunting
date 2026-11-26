@@ -28,7 +28,7 @@
  *                               `fetchDetails` (bounded per-job enrichment, skipped
  *                               while probing). Lever/Ashby supply it via
  *                               `descriptionPlain`; most providers omit it.
- *                               Consumed by scan.mjs's content_filter; an
+ *                               Consumed by scan.mjs's filters.exclude; an
  *                               empty/absent value always passes the filter.
  * @property {number} [postedAt] Epoch ms when the posting was published.
  *                               Omitted when the source doesn't expose a

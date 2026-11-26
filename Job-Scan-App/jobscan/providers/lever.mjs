@@ -47,7 +47,7 @@ function resolveApiUrl(entry) {
  *  into one string. Lever puts a SINGLE primary city in `location`, and exposes
  *  the full set on multi-location postings in `allLocations` — reading only the
  *  former silently hides every other eligible location from scan.mjs's
- *  location_filter (e.g. a req open in Barcelona AND Montevideo looks
+ *  filters.location_include (e.g. a req open in Barcelona AND Montevideo looks
  *  Barcelona-only). Mirrors resolveLocation() in providers/remotli.mjs.
  *  @param {any} categories */
 function resolveLocation(categories) {
@@ -87,7 +87,7 @@ export default {
       company: entry.name,
       location: resolveLocation(j.categories),
       // Lever's v0 postings list ships the full description for free (same
-      // payload, no per-job request) — enables scan.mjs content_filter.
+      // payload, no per-job request) — enables scan.mjs filters.exclude.
       description: typeof j.descriptionPlain === 'string' ? j.descriptionPlain : '',
       postedAt: typeof j.createdAt === 'number' ? j.createdAt : undefined,
     }));

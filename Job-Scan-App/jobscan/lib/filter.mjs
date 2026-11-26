@@ -119,16 +119,50 @@ export function normalizeCompany(company) {
   return lower(company).replace(LEGAL_RE, ' ').replace(/[^a-z0-9]+/g, '');
 }
 
+const GENERIC_LOC_RE = /(remote|remotely|anywhere|worldwide|global|globally|hybrid|onsite|on-site|flexible|distributed|work from home|wfh|home ?office|the|of|and|or|in|based|eligible|only|region|area|office)/g;
+
+/**
+ * "Berlin, Germany" / "Germany - Berlin" → "berlin|germany" (words sorted, generic words dropped).
+ * Empty for a bare "Remote" / "Worldwide" / unknown, which stays compatible with a row of the same
+ * title that states no place.
+ */
+export function normalizeLocation(location) {
+  const words = lower(location).replace(GENERIC_LOC_RE, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ').filter(Boolean);
+  return [...new Set(words)].sort().join('|');
+}
+
 /**
  * Secondary dedup key: the same employer posting the same title on two boards
  * (or twice on one, under two URLs) is one opening. Returns null when the
  * company is unknown or is just the board's own name, because then two
  * different employers would collapse into each other.
+ *
+ * The normalised location is part of the key: one employer's "Software Engineer" in
+ * Berlin and in Lisbon are two openings. Two boards writing the same place differently
+ * ("Berlin, Germany" vs "Germany, Berlin") still merge; a bare "Remote" is empty here.
  */
 export function titleKey(job, boardName) {
   const c = normalizeCompany(job.company);
   const t = normalizeTitle(job.title);
   if (!c || !t) return null;
   if (boardName && c === normalizeCompany(boardName)) return null;
-  return `${c}|${t}`;
+  return `${c}|${t}|${normalizeLocation(job.location)}`;
+}
+
+/** A titleKey without its location part: "company|title". */
+export const titleBase = (key) => (key ? key.split('|').slice(0, 2).join('|') : null);
+
+/**
+ * Whether two titleKeys' locations can be one posting seen from two boards: one states no
+ * place, or one's words are all in the other's ("Kosovo" on a board vs "Pristina, Kosovo" on
+ * the employer's own listing). "Berlin" vs "Lisbon" are not.
+ */
+export function locationsCompatible(a, b) {
+  const la = String(a ?? '').split('|').slice(2).join('|');
+  const lb = String(b ?? '').split('|').slice(2).join('|');
+  if (!la || !lb) return true;
+  const sa = new Set(la.split('|'));
+  const sb = new Set(lb.split('|'));
+  const [small, big] = sa.size <= sb.size ? [sa, sb] : [sb, sa];
+  return [...small].every((w) => big.has(w));
 }

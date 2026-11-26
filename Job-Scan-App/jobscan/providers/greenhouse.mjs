@@ -4,8 +4,8 @@
 // Greenhouse provider — hits the public boards-api JSON endpoint.
 // Handles both explicit `api:` URLs and auto-detection from `careers_url`.
 // Requests the board with `content=true` (#3175) so each posting carries its
-// full body as plain-text `description`; scan.mjs's content_filter,
-// country_eligibility filter and visa_filter all read that field, and without
+// full body as plain-text `description`; scan.mjs's filters.exclude,
+// eligibility check (lib/eligibility.mjs) all read that field, and without
 // it every Greenhouse board passed those filters blind.
 
 import { htmlToText } from './_html-to-text.mjs';
@@ -54,7 +54,7 @@ function toEpochMs(value) {
 // Some Greenhouse boards put the *work model* ("Hybrid", "In-Office",
 // "Distributed") in location.name and keep the actual city in the separate
 // offices[] array — which the /jobs list endpoint does not return. For those
-// boards scan.mjs's location_filter never sees a city, so every role is
+// boards scan.mjs's filters.location_include never sees a city, so every role is
 // evaluated against the string "Hybrid" and silently dropped. Same bug class
 // as #1073 (Ashby dropping secondaryLocations), different provider.
 //

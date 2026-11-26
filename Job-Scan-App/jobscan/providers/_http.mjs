@@ -293,6 +293,7 @@ async function withRetry(request, ctx, policy = {}) {
  * @returns {Promise<any>} Parsed JSON.
  */
 export async function fetchJsonWithRetry(ctx, url, opts = {}, policy = {}) {
+  if (ctx?.retrying) return ctx.fetchJson(url, opts); // the shared ctx already retries
   return withRetry(() => ctx.fetchJson(url, opts), ctx, policy);
 }
 
@@ -316,14 +317,27 @@ export async function fetchJsonWithRetry(ctx, url, opts = {}, policy = {}) {
  * @returns {Promise<string>} Response body.
  */
 export async function fetchTextWithRetry(ctx, url, opts = {}, policy = {}) {
+  if (ctx?.retrying) return ctx.fetchText(url, opts); // the shared ctx already retries
   return withRetry(() => ctx.fetchText(url, opts), ctx, policy);
 }
 
-export function makeHttpCtx() {
+/**
+ * The transport every provider gets. fetchJson / fetchText / fetchResponse retry transient
+ * failures (429 honouring Retry-After, 5xx, timeouts, network errors; never other 4xx) with
+ * backoff, so one blip no longer loses a whole feed. `retrying: true` tells the
+ * fetchJsonWithRetry / fetchTextWithRetry helpers not to wrap a second time.
+ * Pass `{ retries: 0 }` per call (opts.retries) to opt out.
+ */
+export function makeHttpCtx(policy = {}) {
+  const wrap = (fn) => (url, opts = {}) => {
+    const { retries, ...rest } = opts ?? {};
+    return withRetry(() => fn(url, rest), {}, { ...policy, ...(retries !== undefined ? { retries } : {}) });
+  };
   return {
     transport: 'http',
-    fetchJson,
-    fetchText,
-    fetchResponse,
+    retrying: true,
+    fetchJson: wrap(fetchJson),
+    fetchText: wrap(fetchText),
+    fetchResponse: wrap(fetchResponse),
   };
 }
