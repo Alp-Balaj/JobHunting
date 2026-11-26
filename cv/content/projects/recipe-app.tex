@@ -1,5 +1,14 @@
+% Bullets 3-5 source: github.com/Alp-Balaj/Recipe_App_Back and Recipe_App_Front as pushed (origin), read 2026-11-14
+% (Infrastructure/Chat/GeminiMessageCaller.cs, ChatAssistantService.cs, AiQuotaOptions.cs, Domain AiUsageRecord.cs,
+% API/RateLimitPolicies.cs, Recipes/Import/GuardedHttpHandler.cs + SafeRecipePageFetcher.cs,
+% Moderation/ContentModerationWorker.cs + ContentModerationQueue.cs, Front src/pages/admin/*). Appended, so the
+% bullet numbers older application CVs keep are unchanged. Bullet 6: the raw-call capture decorator (Chat/Capture/, docs/llm-capture.md), pushed to main 2026-11-14.
 \project{Cooked}{cooked.up.railway.app/discover}{Meal-planning app featuring Gemini-powered recipe chat, URL/photo recipe import, and pantry and receipt scanning with per-user daily AI quotas.}
 \begin{bullets}
   \tb{csharp,dotnet,rest,postgres,react,typescript,unit-testing,cicd,docker}{ASP.NET Core (.NET 10) REST API on clean architecture with EF Core and PostgreSQL, and a React and TypeScript front end; 1,300+ xUnit unit and integration tests; Docker images deployed through GitHub Actions.}
   \tb{llm-integration}{Gemini drives a recipe chat assistant, recipe import from URLs and photos, and pantry and receipt scanning, under per-user daily AI quotas.}
+  \tb{llm-integration,rest}{Gemini REST integration behind a provider-neutral interface: schema-constrained JSON output re-validated on the server, per-call timeouts, provider failures logged and returned as 502, per-feature rate limits, per-user daily token budgets.}
+  \tb{rest,dotnet,csharp}{Recipe import fetches user-supplied URLs behind an SSRF guard enforced at connect time (private and metadata ranges refused, DNS rebinding closed, redirects re-validated); content moderation runs on a bounded background queue.}
+  \tb{react,typescript}{React/TypeScript admin console: AI usage per feature, a report triage queue, user and event views; 800+ Vitest tests.}
+  \tb{llm-integration}{Evaluation harness for the BSc thesis: each raw model reply recorded with model version, temperature and latency.}
 \end{bullets}

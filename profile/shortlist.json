@@ -23,12 +23,33 @@
     "wanted": true,
     "updated": "2026-11-05T23:40:26.749Z"
   },
-  "7c9ed2d777492b46": {
+  "f3c45586b998be52": {
     "wanted": true,
-    "updated": "2026-11-05T23:41:32.049Z"
+    "updated": "2026-11-08T12:10:12.682Z"
   },
-  "c24b8abc25ea7764": {
+  "1b2c62399ab2c109": {
     "wanted": true,
-    "updated": "2026-11-06T11:11:11.868Z"
+    "updated": "2026-11-11T22:41:09.395Z",
+    "note": "Full-stack developer / Software Engineer  Your responsibilities Take ownership of features across the frontend and API, carrying each ticket through implementation, testing, and merge. Develop new full-stack POCs. Resolve bugs and implement features designed by the team. Skills and expectations Bring mid-to-senior full-stack development experience with strong TypeScript and React skills. Demonstrate excellent frontend craftsmanship by creating UI that closely follows the designs, with careful attention to detail. Include test writing as an integral part of development. Use AI coding tools in your daily work while taking responsibility for the quality of their output. Seek clarification on unclear tickets instead of making assumptions. Technology stack Frontend development uses React, React Router v7, Tailwind, and shadcn/ui. The API runs on Hono on Cloudflare Workers, with Drizzle and Postgres (Neon). Tests are built with Vitest and Playwright. CI runs through GitHub Actions. Our working process Tasks are managed in Linear, and every ticket includes written acceptance criteria. Our London team reviews all work before it is merged, maintaining a high standard of quality. Required documents CV"
+  },
+  "f82be84724bb71fc": {
+    "hidden": true,
+    "updated": "2026-11-12T11:35:00.623Z"
+  },
+  "aa0a5901aa8c49e1": {
+    "hidden": true,
+    "updated": "2026-11-12T11:35:04.272Z"
+  },
+  "166662cb2c1a6c05": {
+    "hidden": true,
+    "updated": "2026-11-12T12:09:33.327Z"
+  },
+  "409c18014fe157f2": {
+    "wanted": true,
+    "updated": "2026-11-18T09:42:27.795Z"
+  },
+  "676cf8255e87bf0c": {
+    "hidden": true,
+    "updated": "2026-11-24T08:43:48.985Z"
   }
 }
