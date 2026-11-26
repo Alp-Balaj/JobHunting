@@ -29,11 +29,15 @@ No new variable: `BRENNT_URL` and `BRENNT_PASSPHRASE` on the desk are enough. `B
 
 In the cloud the desk refuses the two pack-authoring actions (learn, register): packs are written on the PC with `/learn`, committed and pushed.
 
+## Request guard
+
+Every request needs an allowed `Host` (above). Mutating requests (POST/PUT/PATCH/DELETE) with an `Origin` or `Referer` must name an allowed host; JSON routes (`/api/login`, `/api/logout`, `/api/action`, `/api/sync`, `/mcp`) must send `Content-Type: application/json`; the text/PDF uploads (`/api/tex`, `/api/file`, `/api/master-cv`) must send an `x-desk: 1` header (the page does). `sync.mjs`, `curl` and the scan workflow send no Origin and keep working. `/api/login` locks an IP out for 15 minutes after 10 wrong passphrases. `POST /api/logout` ends the session; the desk shows a Log out button when it has a passphrase.
+
 ## Claude Code on the desk (MCP)
 
 The desk serves an MCP endpoint at `/mcp` (`profile/dashboard/mcp.mjs`: Streamable HTTP, stateless, JSON responses), so Claude Code works on the desk's own files: read postings and applications, run tailor, edit an application CV, the blocks or `profile.yml`, build and read the PDF. Writes pass the same checks as the Profile and CVs tabs, and stricter ones for a CV: an agent cannot change its `\wanted` line or make it name a skill Alp lacks that the line does not list. There is no tool that sends, marks sent, deletes, or changes a skill's state.
 
-The bearer token is `MCP_TOKEN` when the service sets it, otherwise the desk `PASSPHRASE`. Once per machine:
+The bearer token is `MCP_TOKEN` when the service sets it, otherwise the desk `PASSPHRASE` (the fallback is kept so existing setups keep working, but the desk logs a startup warning; set `MCP_TOKEN` to a separate secret and update the Claude Code header). Once per machine:
 
 ```bash
 claude mcp add --scope user --transport http desk https://vesa.up.railway.app/mcp \
@@ -67,7 +71,10 @@ One project, two services from the same GitHub repository.
    - `PASSPHRASE` – the desk login
    - `BRENNT_URL` – the game's public URL, `https://brian-brennt.up.railway.app`
    - `BRENNT_PASSPHRASE` – the game's `APP_PASSPHRASE`
-   - `MCP_TOKEN` – optional: the bearer token for `/mcp`, when it should differ from the passphrase
+   - `MCP_TOKEN` – recommended: the bearer token for `/mcp`. Unset, it falls back to `PASSPHRASE` and the desk warns at startup.
+   - `DESK_ALLOWED_HOSTS` – optional: extra Host names the desk answers to, comma separated (`host` = any port, `host:port` = exact), e.g. a custom domain. `RAILWAY_PUBLIC_DOMAIN` (set by Railway) and `localhost`/`127.0.0.1`/`[::1]` on `PORT` are always allowed; any other Host gets 421. `*` turns the check off.
+   - `TRUST_PROXY` – optional `1`/`0`: believe `X-Forwarded-Proto` (cookie `Secure`) and `X-Forwarded-For` (login rate limit). Defaults to on when Railway's variables are present, off otherwise.
+   - `DESK_SESSION_IDLE_HOURS` (default 168) / `DESK_SESSION_MAX_DAYS` (default 30) – login session expiry, enforced on the server. Sessions live in memory: a restart logs everyone out.
    - `PORT` is set by Railway; `HOST`, `DESK_MODE=cloud`, `DATA_DIR=/data` come from the Dockerfile.
    Generate a public domain for it.
 
