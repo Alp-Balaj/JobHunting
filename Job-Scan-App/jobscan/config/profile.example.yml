@@ -164,7 +164,8 @@ filters:
 # Optional. Without this block the home country is the last part of
 # candidate.location ("Prishtinë, Kosovo" → Kosovo) and only `restricted` rows
 # are left out. Every row gets a verdict in the Apply column of jobs.md:
-#   home        in the home country, or a remote role that lists it
+#   home-remote in the home country and remote, or a remote role that lists it
+#   home-onsite in the home country but not remote: shown, tagged on-site, not eligible
 #   open        remote, worldwide or across a region the home country is in
 #   unclear     remote, no place stated
 #   relocate    on-site or hybrid somewhere else
@@ -172,7 +173,7 @@ filters:
 #               right to work somewhere else. Left out, listed under the table.
 #
 # Fit tag (lib/fit.mjs): eligible | likely | unclear | blocked, built on the verdict above.
-#   eligible = home named or remote worldwide; likely = remote Europe/EMEA or contractor/B2B/EOR;
+#   eligible = home-remote or remote worldwide; likely = remote Europe/EMEA or contractor/B2B/EOR;
 #   blocked = confined elsewhere, on-site elsewhere, clearance, hours bound to the Americas.
 # eligibility:
 #   timezone: { utc_offset: 1, window_hours: 3 }

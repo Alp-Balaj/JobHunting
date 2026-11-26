@@ -157,7 +157,7 @@ function state() {
     const elig = eligibilityOf(j);
     const cvv = a ? cvView(a) : null;
     return {
-      idx, key, title: j.title, company: j.company, companyKey: co, location: j.location, kosovo: inKosovo(j.location), url: j.url, source: j.source, via: j.via ?? null,
+      idx, key, title: j.title, company: j.company, companyKey: co, location: j.location, kosovo: inKosovo(j.location) && j.apply !== 'home-onsite', url: j.url, source: j.source, via: j.via ?? null,
       apply: j.apply ?? null, applyWhy: j.applyWhy ?? '', applyFlags: Array.isArray(j.applyFlags) ? j.applyFlags : [],
       postedAt: j.postedAt ? new Date(j.postedAt).toISOString().slice(0, 10) : null,
       firstSeen: j.firstSeen ? new Date(j.firstSeen).toISOString().slice(0, 10) : null,
