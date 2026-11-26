@@ -52,8 +52,8 @@ each row says how many postings the profile filters dropped and why (title,
 location, phrase, seniority), so a board that keeps 0 of 300 is explainable.
 
 Every row also says whether it can be applied for from where you live (the
-**Apply** column, `lib/eligibility.mjs`): `home`, `open`, `unclear` or
-`relocate`, read from the stated location and from what the posting text says
+**Apply** column, `lib/eligibility.mjs`): `home-remote`, `open`, `unclear`,
+`home-onsite` (in Kosovo, not remote) or `relocate`, read from the stated location and from what the posting text says
 about residence and work authorisation. Rows come in that order. A posting
 confined to somewhere else ("remote within Germany", "must be authorized to work
 in the US") is left out of the table and listed under it with the reason, so a

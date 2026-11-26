@@ -1,10 +1,10 @@
 /**
  * Kosovo eligibility of a posting, as the desk reads it. The scan (jobscan) decides; this only reads.
  * Preferred fields on a job row: `eligibility` (eligible|likely|unclear|blocked) + `eligibilityWhy`.
- * Rows from a scan that predates those fall back on the older `apply` field (home|open|unclear|relocate) + `applyWhy`.
+ * Rows from a scan that predates those fall back on the older `apply` field (home-remote|home-onsite|open|unclear|relocate; `home` on older rows) + `applyWhy`.
  */
 export const LEVELS = ['eligible', 'likely', 'unclear', 'blocked'];
-const FROM_APPLY = { home: 'eligible', open: 'likely', unclear: 'unclear', relocate: 'blocked', restricted: 'blocked' };
+const FROM_APPLY = { 'home-remote': 'eligible', 'home-onsite': 'unclear', home: 'eligible', open: 'likely', unclear: 'unclear', relocate: 'blocked', restricted: 'blocked' };
 
 export function eligibilityOf(job) {
   const raw = String(job?.eligibility ?? '').toLowerCase();

@@ -9,8 +9,8 @@ matched against fixed patterns, never followed.
 |---|---|
 | `eligibility` | `eligible` · `likely` · `unclear` · `blocked` |
 | `eligibilityWhy` | one-line reason (also in `applyWhy`) |
-| `eligibilitySignals` | `names-home`, `remote-worldwide`, `remote-region`, `remote-unstated`, `contractor`, `sponsorship`, `timezone-bound`, `clearance`, `onsite-elsewhere`, `restricted`, `config-accept`, `config-block` |
-| `apply` / `applyFlags` | the finer verdict (`home` `open` `unclear` `relocate` `restricted`) and `contractor`/`sponsorship`, unchanged |
+| `eligibilitySignals` | `names-home`, `onsite-home`, `remote-worldwide`, `remote-region`, `remote-unstated`, `contractor`, `sponsorship`, `timezone-bound`, `clearance`, `onsite-elsewhere`, `restricted`, `config-accept`, `config-block` |
+| `apply` / `applyFlags` | the finer verdict (`home-remote` `open` `unclear` `home-onsite` `relocate` `restricted`) and `contractor`/`sponsorship`, unchanged |
 
 In `jd/<key>.json`: `eligibility: { tag, why, signals }`. `fetch-jd.mjs` re-tags with the full page text (it may move
 the tag; it never drops a row). `summary.eligibility` counts the tags; `summary.excluded` counts blocked rows left out.

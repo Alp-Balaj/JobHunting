@@ -21,11 +21,11 @@ Kosovo (non-EU): remote is only useful when it is worldwide, a region that conta
 | Canonical (Greenhouse) | "Home based - EMEA", "Home based - Worldwide", "Home based - APAC; Home based - EMEA". Employees or contractors by country. | Best volume: ~24 EMEA/worldwide engineering rows. EMEA covers Kosovo. |
 | Supabase (Ashby) | "Remote, Global" | Worldwide, contractor-friendly. ~21 rows. |
 | ClickHouse (Ashby) | "EMEA", "Europe or US", "Remote (EMEA)" | Region lists include Europe; many rows are country-specific (dropped as not open). |
-| n8n (Ashby) | Lists the countries it hires in; **Kosovo is named** | `home` verdict. |
+| n8n (Ashby) | Lists the countries it hires in; **Kosovo is named** | `home-remote` verdict. |
 | LiveKit, Resend (Ashby) | "Remote", "Remote, Global/EMEA" | Open. Small boards. |
 | LangChain (Ashby) | Multi-location row, one of them "Remote - Europe" | Open only for the Europe row. |
 | Wikimedia Foundation (Greenhouse) | "Remote · No Office" with no country | `unclear`: read the posting; some are contractor roles. |
-| Sent, Inspire11, Radix, Wasabi, Tive, Block Labs, Axelera, Pragmatike, Quinstreet, KODE Labs, Deloitte | Employers with a Kosovo/Prishtina team or Talenta cross-listing | `home` where the row is in Kosovo. |
+| Sent, Inspire11, Radix, Wasabi, Tive, Block Labs, Axelera, Pragmatike, Quinstreet, KODE Labs, Deloitte | Employers with a Kosovo/Prishtina team or Talenta cross-listing | `home-remote` where the row is in Kosovo and remote, `home-onsite` where it is not. |
 
 ## Checked and left out (location filter keeps nothing useful)
 

@@ -248,7 +248,7 @@ tracked_companies:
 
   # ── Remote-first and distributed employers whose public ATS board lists
   # roles open to Europe / EMEA / worldwide (verified with probe.mjs on 2026-11-24;
-  # each keeps open/home rows after the location + Apply filters). How each one
+  # each keeps open/home-remote rows after the location + Apply filters). How each one
   # words remote is in docs/SOURCES.md.
   - name: Canonical
     careers_url: "https://job-boards.greenhouse.io/canonical"
