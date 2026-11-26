@@ -1,0 +1,19 @@
+/* Skills tab (pages/skills.css): tokens only: no new hex colors. */
+
+.skill-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.cat { margin: 14px 0 0; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+.skill { align-items: baseline !important; }
+.skill-name { font-weight: 550; }
+.skill > span:first-child { min-width: 0; }
+.skill .sub { margin-left: 8px; white-space: nowrap; }
+.proof { margin-left: auto; max-width: 58%; text-align: right; font-size: 0.8125rem; color: var(--ink-2); overflow-wrap: anywhere; }
+.proof.bad { color: var(--gap); }
+.proof.plain { max-width: none; white-space: nowrap; }
+.proof .sub { display: block; margin: 0; }
+
+@container view (max-width: 900px) { .skill-cols { grid-template-columns: minmax(0, 1fr); } }
+
+@container view (min-width: 620px) and (max-width: 900px) {
+  .skill-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .skill-cols > .card:first-child { grid-row: span 2; }
+}

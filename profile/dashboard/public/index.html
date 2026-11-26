@@ -7,13 +7,23 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f4f2ee" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#121110" media="(prefers-color-scheme: dark)">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233a4ee0'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 17h18M10 17v7M22 17v7'/%3E%3Crect x='12' y='9' width='8' height='8' rx='1.5'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e6a7e'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 17h18M10 17v7M22 17v7'/%3E%3Crect x='12' y='9' width='8' height='8' rx='1.5'/%3E%3C/g%3E%3C/svg%3E">
 <script>try { var t = localStorage.getItem('desk-theme'); if (t) { document.documentElement.dataset.theme = t; document.querySelectorAll('meta[name=theme-color]').forEach(function (m) { m.content = t === 'dark' ? '#121110' : '#f4f2ee'; }); } } catch (e) { /* private window */ }</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Wix+Madefor+Display:wght@400..800&family=Wix+Madefor+Text:ital,wght@0,400..800;1,400..800&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="stats.css">
+<link rel="stylesheet" href="motion.css">
+<link rel="stylesheet" href="pages/overview.css">
+<link rel="stylesheet" href="pages/jobs.css">
+<link rel="stylesheet" href="pages/companies.css">
+<link rel="stylesheet" href="pages/sources.css">
+<link rel="stylesheet" href="pages/applications.css">
+<link rel="stylesheet" href="pages/stats.css">
+<link rel="stylesheet" href="pages/cvs.css">
+<link rel="stylesheet" href="pages/profile.css">
+<link rel="stylesheet" href="pages/learning.css">
+<link rel="stylesheet" href="pages/skills.css">
 </head>
 <body>
 <div class="app">
@@ -38,7 +48,7 @@
         <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><g><path d="M7 17h18M10 17v7M22 17v7"/><rect x="12" y="9" width="8" height="8" rx="1.5"/></g></svg>
         Job desk
       </a>
-      <button class="btn primary small" data-act="scan" data-scan>Scan now</button>
+      <span class="mbar-act"><button class="btn quiet small icon" data-act="theme-cycle" data-theme-btn aria-label="Theme"></button><button class="btn primary small" data-act="scan" data-scan>Scan now</button></span>
     </header>
     <main id="view" class="view" aria-busy="true"><div class="sk sk-h" aria-hidden="true"></div><div class="sk" aria-hidden="true"></div><div class="sk" aria-hidden="true"></div></main>
     <footer class="foot about" data-about></footer>
@@ -68,5 +78,14 @@
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="stats.js"></script>
 <script src="app.js"></script>
+<script src="pages/overview.js"></script>
+<script src="pages/jobs.js"></script>
+<script src="pages/companies.js"></script>
+<script src="pages/sources.js"></script>
+<script src="pages/applications.js"></script>
+<script src="pages/cvs.js"></script>
+<script src="pages/profile.js"></script>
+<script src="pages/learning.js"></script>
+<script src="pages/skills.js"></script>
 </body>
 </html>
