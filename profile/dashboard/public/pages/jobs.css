@@ -98,18 +98,24 @@
 .jd-load .skeleton:nth-child(3) { width: 62%; }
 .insp-head .btn.icon { flex: none; }
 
-/* ── Jobs toolbar: two rows. Queue and search; then scope (it scrolls sideways when it must) and the selects ── */
+/* ── Jobs toolbar: row 1 is the queue and search; row 2 is scope (it scrolls sideways) and a Filters button. The selects and toggles open in a popover under row 2 (open state in jobs.js). ── */
 .toolbar { display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin-bottom: 10px; }
-.tb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; min-width: 0; max-width: 100%; }
+.tb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; min-width: 0; max-width: 100%; position: relative; }
 .toolbar > *, .tb-row > * { min-width: 0; max-width: 100%; }
+.tb-row > .seg[aria-label="Show"] { flex: 1 1 0; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.tb-row > .seg[aria-label="Show"]::-webkit-scrollbar { display: none; }
+.toolbar .filters { flex: 0 0 auto; width: auto; margin-left: auto; }
+.filters-btn .n { color: var(--tint-text); font-weight: 650; }
+.toolbar .filters-body { display: none; position: absolute; top: calc(100% + 6px); right: 0; z-index: 6; flex-direction: column; gap: 8px; width: min(340px, 100%); padding: 12px; border-radius: var(--r-card); background: var(--surface); box-shadow: var(--float); }
+.toolbar .filters.open .filters-body { display: flex; }
+.toolbar .filters-body > select, .toolbar .filters-body > .btn { width: 100%; min-height: 36px; }
+.toolbar .filters-body > .btn { justify-content: center; }
+@container view (max-width: 540px) {
+  .toolbar .filters-body { left: 0; width: auto; }   /* a phone: the panel runs the full width under the row */
+}
 @media (min-width: 861px) {
   .tb-row > .search { flex: 1 1 200px; max-width: 320px; }
-  .tb-row > .seg[aria-label="Show"] { flex: 1 1 0; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-  .tb-row > .seg[aria-label="Show"]::-webkit-scrollbar { display: none; }
   .toolbar .seg button { min-height: 30px; padding: 0 9px; }
-  .toolbar .filters { flex: 0 0 auto; gap: 6px; margin-left: 0; }
-  .toolbar .filters select { min-height: 30px; padding-block: 3px; }
-  .toolbar .filters .btn { min-height: 30px; padding: 0 10px; font-size: 0.8125rem; }
 }
 
 /* ── Jobs on a phone: the inspector is a sheet, its triage bar is the bottom action bar ── */
@@ -121,6 +127,5 @@
   .insp-triage kbd { display: none; }
   .insp-head { min-height: 52px; }
   .insp-head .btn.icon, .insp-head .btn.icon.small { width: 40px; height: 40px; }
-  .has-inspector .activity { bottom: calc(84px + env(safe-area-inset-bottom)); }
   .job-match .cov { font-size: 0.9375rem; }
 }

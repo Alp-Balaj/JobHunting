@@ -3,6 +3,7 @@
 
 const jobBusy = new Set();    // job keys with an application request in flight: their buttons are off until it answers
 const jds = new Map();        // job key → { at: fetchedAt, text }
+let filtersOpen = false;      // the Filters popover on Jobs: module state, so the re-render keeps it open
 // ───────────────────────────── jobs ─────────────────────────────
 // Postings with an application that has gone out (or been answered). Saved ones stay: they are still to do.
 function jobRows() {
@@ -28,6 +29,7 @@ function viewJobs() {
   const inAll = triage.view === 'all'; const freshN = S.jobs.filter((j) => isFresh(j) && VIEWS.queue(j)).length;
   const vseg = (id) => `<button class="${triage.view === id ? 'active' : ''}" data-act="view" data-view="${id}" aria-pressed="${triage.view === id}">${VIEW_LABEL[id]}<span class="n num">${id === 'all' ? S.jobs.length : S.jobs.filter(VIEWS[id]).length}</span></button>`;
   const sources = [...new Set(S.jobs.map((j) => j.via || j.source))].sort((a, b) => a.localeCompare(b));
+  const nOn = [filters.source, filters.minCov, filters.elig, filters.sort !== 'triage', filters.showHidden, filters.showBlocked, triage.hideApplied].filter(Boolean).length;   // non-default filters, shown on the Filters button
   const rows = jobRows(); visible = rows.map((j) => j.key);
   // Only the first page of rows is put in the DOM (thousands of rows make every render slow); `visible` still lists them all,
   // so stepping through postings works, and the selected one is always rendered.
@@ -47,13 +49,15 @@ function viewJobs() {
     <div class="seg" role="group" aria-label="Queue">${['queue', 'saved', 'applied', 'hidden', 'all'].map(vseg).join('')}</div>
     <label class="search">${I('search')}<input type="search" id="f-q" placeholder="Search title, company, place" value="${esc(filters.q)}" aria-label="Search postings"><kbd>/</kbd></label></div><div class="tb-row">
     <div class="seg" role="group" aria-label="Show">${seg('all', 'All')}${seg('new', 'New')}${seg('wanted', 'Wanted')}${base.some(SCOPES.apply) || filters.scope === 'apply' ? seg('apply', 'Can apply') : ''}${base.some(SCOPES.kosovo) || filters.scope === 'kosovo' ? seg('kosovo', 'Kosovo') : ''}${base.some(SCOPES.tracked) || filters.scope === 'tracked' ? seg('tracked', 'Tracked') : ''}${seg('nojd', 'No description')}</div>
-    <div class="filters">
+    <div class="filters${filtersOpen ? ' open' : ''}">
+    <button class="btn filters-btn" type="button" id="f-more" aria-expanded="${filtersOpen}" aria-controls="f-panel">Filters${nOn ? ` <span class="n num">${nOn}</span>` : ''}</button>
+    <div class="filters-body" id="f-panel" role="group" aria-label="Filters">
     <select id="f-source" aria-label="Source">${opt('', 'All sources', filters.source)}${sources.map((s) => opt(s, s, filters.source)).join('')}</select>
     <select id="f-cov" aria-label="Minimum match">${[[0, 'Any match'], [50, '50% and up'], [75, '75% and up'], [90, '90% and up']].map(([v, l]) => opt(v, l, filters.minCov)).join('')}</select>
     <select id="f-elig" aria-label="Eligibility from Kosovo">${[['', 'Any eligibility'], ['workable', 'Eligible + likely'], ['eligible', 'Eligible only'], ['unclear', 'Unclear']].map(([v, l]) => opt(v, l, filters.elig)).join('')}</select>
     <select id="f-sort" aria-label="Sort">${[['triage', 'Fit, then newest'], ['fit', 'Best fit first'], ['cov', 'Best match first'], ['new', 'Newest first'], ['idx', 'Scan order']].map(([v, l]) => opt(v, l, filters.sort)).join('')}</select>
     ${inAll && S.jobs.some(isApplied) ? `<button class="btn${triage.hideApplied ? ' on' : ''}" data-act="toggle-applied" aria-pressed="${triage.hideApplied}" title="Take the postings you applied to out of this list">Hide applied</button>` : ''}${!inAll ? '' : blockedN ? `<button class="btn${filters.showBlocked ? ' on' : ''}" data-act="toggle-blocked" aria-pressed="${filters.showBlocked}" title="Postings you cannot do from Kosovo, out of the list unless shown">Blocked <span class="num">${blockedN}</span></button>` : ''}${inAll && hiddenN ? `<button class="btn${filters.showHidden ? ' on' : ''}" data-act="toggle-hidden" aria-pressed="${filters.showHidden}" title="Show the postings you hid">${I('eyeoff')}Hidden <span class="num">${hiddenN}</span></button>` : ''}
-    </div>
+    </div></div>
   </div></div>
   <div class="list">
     <div class="list-head"><span></span><span>Role</span><span class="h-posted">Posted</span><span>Match</span><span class="h-gaps">To learn</span><span></span></div>
@@ -351,3 +355,20 @@ Object.assign(ACTS, {
   'job-record': (d) => recordJob(d.key, d.status),
   'job-unrecord': (d) => unrecordJob(d.key),
 });
+
+// The Filters popover: its button toggles it. Esc closes it and returns focus to the button (capture, so the inspector's Esc does not also run).
+// A press outside closes it. The press is caught on pointerdown: a click can re-render the toolbar first and detach its target.
+function setFilters(open, back) {
+  filtersOpen = open;
+  const btn = $('#f-more'); const box = btn?.parentElement;
+  if (box) box.classList.toggle('open', open);
+  if (btn) btn.setAttribute('aria-expanded', String(open));
+  if (back && btn) btn.focus();
+}
+document.addEventListener('click', (e) => { if (e.target.closest?.('#f-more')) setFilters(!filtersOpen); });
+document.addEventListener('pointerdown', (e) => { if (filtersOpen && !e.target.closest?.('.filters')) setFilters(false); }, true);
+window.addEventListener('keydown', (e) => {
+  const btn = $('#f-more');
+  if (e.key !== 'Escape' || !filtersOpen || !btn || btn.offsetParent === null) return;
+  e.preventDefault(); e.stopImmediatePropagation(); setFilters(false, true);
+}, true);
