@@ -48,14 +48,22 @@ job_boards:
     remote_board: true
     enabled: true
 
+  # Himalayas: the browse feed is the 20 newest of every kind (0 kept); `queries` use its
+  # search endpoint instead, worldwide roles only (probe 2026-11-26: 138 fetched, 80 kept).
   - name: Himalayas
     provider: himalayas
     remote_board: true
+    queries: [".net", "c#", "angular", "typescript", "full stack", "backend", "react", "node", "python", "software engineer"]
+    pages: 2
     enabled: true
 
+  # Jobicy: industry=dev, Anywhere + Europe passes, 3 cursor pages each (probe: 124 fetched, 22 kept).
   - name: Jobicy
     provider: jobicy
     remote_board: true
+    industry: dev
+    geos: [anywhere, europe]
+    pages: 3
     enabled: true
 
   - name: NoDesk
@@ -63,14 +71,20 @@ job_boards:
     remote_board: true
     enabled: true
 
+  # Jobspresso: one feed request per keyword (probe: 44 fetched, 6 kept).
   - name: Jobspresso
     provider: jobspresso
     remote_board: true
+    keywords: [developer, engineer, backend, full stack, frontend]
     enabled: true
 
+  # 4 Day Week: category=engineering, location=remote (probe: 50 fetched, 37 kept, all "unclear" place).
   - name: 4 Day Week
     provider: 4dayweek
     remote_board: true
+    category: engineering
+    location: remote
+    max_pages: 4
     enabled: true
 
   # Hacker News "Who is hiring?": the newest monthly thread, one comment per employer, read through
@@ -133,9 +147,10 @@ job_boards:
   # finance and service roles; an IT posting shows up when one is listed.
   # Locations read "Prizren, Kosovo": the feed gives the town, the provider
   # adds the country.
+  # Disabled 2026-11-26: 40 fetched, 0 kept (retail/service roles, filtered by title; not a parse bug).
   - name: Telegrafi Jobs
     provider: telegrafi
-    enabled: true
+    enabled: false
 
   # Talenta: Kosovo and Albania, many employers, the tech roles included. Its
   # pages are behind a bot checkpoint, so only the sitemap is read: a row is a
@@ -281,3 +296,51 @@ tracked_companies:
   - name: Wikimedia Foundation
     careers_url: "https://job-boards.greenhouse.io/wikimedia"
     enabled: true
+
+  # ── Added 2026-11-26 (probe.mjs per entry). Remote/open rows only; the many "relocate"-only
+  # boards (Endava, Wise, Adyen, HelloFresh, Playtech, GetYourGuide, Doctolib, Qonto, Proton...) were left out.
+  - name: Fivetran
+    careers_url: "https://job-boards.greenhouse.io/fivetran"
+    enabled: true            # 7 open
+
+  - name: Alan
+    careers_url: "https://jobs.ashbyhq.com/alan"
+    enabled: true            # 2 open
+
+  - name: Coder
+    careers_url: "https://jobs.ashbyhq.com/coder"
+    enabled: true            # 2 open
+
+  - name: Pennylane
+    careers_url: "https://jobs.ashbyhq.com/pennylane"
+    enabled: true            # 2 unclear
+
+  - name: Prefect
+    careers_url: "https://jobs.ashbyhq.com/prefect"
+    enabled: true            # 1 unclear
+
+  # Lever (previously unused provider)
+  - name: Zartis
+    careers_url: "https://jobs.lever.co/zartis"
+    enabled: true            # 1 open
+
+  - name: Swile
+    careers_url: "https://jobs.lever.co/swile"
+    enabled: true            # 3 unclear
+
+  # Verified endpoints (provider works) but 0 rows kept today; off until they list remote roles.
+  - name: Flat Rock Technology
+    careers_url: "https://flatrock.jobs.personio.de"
+    enabled: false           # personio: 29 fetched, 0 kept
+
+  - name: Softgames
+    careers_url: "https://softgames.recruitee.com"
+    enabled: false           # recruitee: 6 fetched, 0 kept
+
+  - name: RemoFirst
+    careers_url: "https://apply.workable.com/remofirst/"
+    enabled: false           # workable: 14 fetched, 3 relocate only
+
+  - name: Endava
+    careers_url: "https://jobs.smartrecruiters.com/endava"
+    enabled: false           # smartrecruiters: 166 fetched, relocate only

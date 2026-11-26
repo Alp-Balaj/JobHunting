@@ -138,7 +138,12 @@ export default {
     const out = [];
 
     for (let page = 1; page <= maxPages; page++) {
-      const url = `${FEED_BASE}?page=${page}`;
+      // Optional `category: engineering` and `location: remote` narrow the feed at the source;
+      // the unfiltered pages are mostly non-tech roles in UK/US cities.
+      const q = new URLSearchParams({ page: String(page) });
+      if (typeof entry?.category === 'string' && entry.category) q.set('category', entry.category);
+      if (typeof entry?.location === 'string' && entry.location) q.set('location', entry.location);
+      const url = `${FEED_BASE}?${q}`;
       // redirect:'error' prevents SSRF via server-side redirects
       const json = await ctx.fetchJson(url, { redirect: 'error' });
       if (!json || !Array.isArray(json.jobs)) {

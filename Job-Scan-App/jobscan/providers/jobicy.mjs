@@ -26,13 +26,36 @@ export default {
    * @returns {Promise<Array<{title: string, url: string, company: string, location: string, postedAt?: number}>>}
    */
   async fetch(entry, ctx) {
-    // redirect:'error' prevents SSRF via server-side redirects
-    const json = await ctx.fetchJson(FEED_URL, { redirect: 'error' });
-    if (!json || !Array.isArray(json.jobs)) {
-      throw new Error(`jobicy: unexpected API response — expected { jobs: [...] }, got keys: [${json ? Object.keys(json).join(', ') : 'null'}]`);
+    // The unfiltered feed is the 50 newest of every industry (sales, HR...), so the
+    // title filter drops all of it. Optional entry keys narrow it at the source:
+    //   industry: dev            Jobicy industry slug
+    //   geos: [anywhere, europe] one pass per geo (omit for one unfiltered pass)
+    //   pages: 3                 cursor pages of 50 per pass (default 1)
+    const industry = typeof entry.industry === 'string' ? entry.industry : '';
+    const geos = Array.isArray(entry.geos) && entry.geos.length ? entry.geos : [''];
+    const pages = Math.min(Math.max(Number(entry.pages) || 1, 1), 6);
+    const seen = new Set();
+    const rows = [];
+    for (const geo of geos) {
+      let cursor = '';
+      for (let i = 0; i < pages; i++) {
+        const q = new URLSearchParams({ count: '50' });
+        if (industry) q.set('industry', industry);
+        if (geo) q.set('geo', String(geo));
+        if (cursor) q.set('cursor', cursor);
+        // redirect:'error' prevents SSRF via server-side redirects
+        const json = await ctx.fetchJson(`https://jobicy.com/api/v2/remote-jobs?${q}`, { redirect: 'error' });
+        if (!json || !Array.isArray(json.jobs)) {
+          throw new Error(`jobicy: unexpected API response — expected { jobs: [...] }, got keys: [${json ? Object.keys(json).join(', ') : 'null'}]`);
+        }
+        for (const r of parseJobicyResponse(json, entry.name || 'Jobicy')) {
+          if (!seen.has(r.url)) { seen.add(r.url); rows.push(r); }
+        }
+        if (!json.hasMore || !json.nextCursor) break;
+        cursor = json.nextCursor;
+      }
     }
-
-    return parseJobicyResponse(json, entry.name || 'Jobicy');
+    return rows;
   },
 };
 
