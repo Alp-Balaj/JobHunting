@@ -631,7 +631,8 @@ select.st-rejected, select.st-withdrawn { color: var(--ink-3); }
   .more-here { display: none; }
   .more-dot { position: absolute; top: 6px; right: calc(50% - 16px); margin: 0; }
   .more-menu { left: auto; right: 0; top: auto; bottom: calc(100% + 8px); width: 200px; }
-  .more-menu a { flex-direction: row; height: 40px; padding: 0 10px; gap: 10px; font-size: 0.9375rem; color: var(--ink); }
+  .more-menu a .ic { width: 18px; height: 18px; color: var(--ink-2); }
+  .more-menu a { flex: none; flex-direction: row; justify-content: flex-start; height: 40px; padding: 0 10px; gap: 10px; font-size: 0.9375rem; color: var(--ink); }
   .more-menu a span[data-short] { font-size: inherit; }
   .more-menu a span[data-short]::after { content: none; }
   .more-menu a.active { background: var(--tint-soft); color: var(--tint-text); }
