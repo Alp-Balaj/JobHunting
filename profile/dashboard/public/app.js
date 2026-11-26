@@ -74,7 +74,8 @@ const workable = (j) => j.elig?.level === 'eligible' || j.elig?.level === 'likel
 const NEEDS_CV = ['missing', 'untailored', 'shared'];
 const SCOPES = { all: () => true, new: (j) => j.isNew, wanted: (j) => j.wanted, kosovo: (j) => j.kosovo, apply: workable, needcv: (j) => NEEDS_CV.includes(j.cvState?.state), tracked: (j) => !!S.companies[j.companyKey]?.tracked, nojd: (j) => j.jd?.status !== 'ok' };
 const ELIG_LABEL = { eligible: 'Eligible', likely: 'Likely', unclear: 'Unclear', blocked: 'Blocked' };
-const isOpen = (a) => !['rejected', 'withdrawn', 'offer'].includes(a.status);
+const IN_INTERVIEW = ['screening', 'technical', 'final'];
+const isOpen = (a) => !['offer', 'accepted', 'declined', 'rejected', 'ghosted', 'withdrawn'].includes(a.status);
 const skillName = (id) => nm(S.skills.find((s) => s.id === id)?.name ?? id);
 // Skills with nothing to drill yet: committed on an open application without a pack, or a skeleton waiting for one.
 const lessonsToWrite = () => [...new Set([...S.applications.filter(isOpen).flatMap((a) => a.committedSkills.filter((s) => !s.hasPack).map((s) => s.id)), ...S.pendingPacks])];
@@ -354,7 +355,7 @@ function nextUp() {
   if (stale.length) out.push({ icon: 'alert', tone: 'learn', title: plural(stale.length, 'stale application', 'stale applications'), sub: stale.map((a) => a.company).join(', '), go: '#applications', cta: 'Open' });
   const workNew = jobs.filter((j) => j.isNew && !j.application && workable(j));
   if (workNew.length) out.push({ icon: 'inbox', tone: 'have', title: plural(workNew.length, 'workable new posting', 'workable new postings'), sub: 'Eligible or likely from Kosovo, first seen in the last scan', go: '#jobs', scope: 'new', elig: 'workable', cta: 'Review' });
-  for (const a of apps.filter((x) => x.status === 'interview' && x.interview && daysTo(x.interview) >= 0).sort((x, y) => (x.interview < y.interview ? -1 : 1)).slice(0, 2)) {
+  for (const a of apps.filter((x) => IN_INTERVIEW.includes(x.status) && x.interview && daysTo(x.interview) >= 0).sort((x, y) => (x.interview < y.interview ? -1 : 1)).slice(0, 2)) {
     const open = a.committedSkills.filter((s) => !s.hasPack).length;
     out.push({ icon: 'calendar', tone: 'have', title: `Interview with ${a.company} ${until(a.interview)}`, sub: open ? `${plural(open, 'committed skill')} still without a lesson` : shortDate(a.interview), go: '#learning', cta: 'Prepare' });
   }
@@ -366,8 +367,8 @@ function nextUp() {
   if (fresh.length) out.push({ icon: 'inbox', tone: 'tint', title: `${plural(fresh.length, 'new posting')} to look through`, sub: 'First seen in the last scan', go: '#jobs', scope: 'new', cta: 'Review' });
   const wanted = jobs.filter((j) => j.wanted && !j.application);
   if (wanted.length) out.push({ icon: 'star', tone: 'learn', title: wanted.length === 1 ? `Generate a CV for ${wanted[0].company}` : `${wanted.length} wanted postings without a CV`, sub: wanted.map((j) => j.company).join(', '), go: '#jobs', scope: 'wanted', cta: 'Open' });
-  const drafts = apps.filter((a) => a.status === 'drafted');
-  if (drafts.length) out.push({ icon: 'pencil', title: drafts.length === 1 ? `Finish and send the ${drafts[0].company} CV` : `${drafts.length} drafted CVs not sent yet`, sub: drafts.map((a) => a.company).join(', '), go: drafts.length === 1 ? `#cvs/${drafts[0].slug}` : '#applications', cta: 'Open' });
+  const drafts = apps.filter((a) => a.status === 'saved');
+  if (drafts.length) out.push({ icon: 'pencil', title: drafts.length === 1 ? `Finish and send the ${drafts[0].company} CV` : `${drafts.length} saved CVs not sent yet`, sub: drafts.map((a) => a.company).join(', '), go: drafts.length === 1 ? `#cvs/${drafts[0].slug}` : '#applications', cta: 'Open' });
   if (S.pendingPacks.length) out.push({ icon: 'book', tone: 'learn', title: `${plural(S.pendingPacks.length, 'lesson pack')} to write`, sub: S.pendingPacks.map(skillName).join(', '), go: '#learning', cta: 'Open' });
   const bare = lessonsToWrite().filter((id) => !S.pendingPacks.includes(id));
   if (bare.length) out.push({ icon: 'cap', tone: 'learn', title: `${plural(bare.length, 'committed skill')} without a lesson`, sub: bare.map(skillName).join(', '), go: '#learning', cta: 'Open' });
@@ -384,7 +385,7 @@ function viewOverview() {
   const wanted = jobs.filter((j) => j.wanted).length;
   const apps = S.applications;
   const n = (st) => apps.filter((a) => a.status === st).length;
-  const interviews = apps.filter((a) => a.status === 'interview');
+  const interviews = apps.filter((a) => IN_INTERVIEW.includes(a.status));
   const next = interviews.filter((a) => isDay(a.interview) && daysTo(a.interview) >= 0).sort((a, b) => (a.interview < b.interview ? -1 : 1))[0];
   const committed = apps.filter(isOpen).flatMap((a) => a.committedSkills.map((s) => ({ ...s, app: a })));
   const okSources = S.scan.stats.filter((s) => s.status === 'ok').length;
@@ -397,8 +398,8 @@ function viewOverview() {
     ${stage(jobs.length, 'Scanned', S.scan.scannedAt ? 'postings on the desk' : 'run a scan', '#jobs', 'all')}
     ${stage(withJd, 'Described', 'full text fetched', '#jobs', 'all')}
     ${stage(wanted, 'Wanted', 'starred for a CV', '#jobs', wanted ? 'wanted' : 'all')}
-    ${stage(n('drafted'), 'Drafted', 'CV written, not sent', '#applications')}
-    ${stage(n('sent'), 'Sent', 'waiting to hear back', '#applications')}
+    ${stage(n('saved'), 'Saved', 'CV written, not sent', '#applications')}
+    ${stage(n('applied'), 'Applied', 'waiting to hear back', '#applications')}
     ${stage(interviews.length, 'Interviews', next ? `next: ${esc(next.company)} ${until(next.interview)}` : n('offer') ? plural(n('offer'), 'offer') : 'none scheduled', '#applications')}
   </div>
   <div class="cols">

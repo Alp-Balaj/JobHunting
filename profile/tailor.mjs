@@ -318,9 +318,10 @@ if (!flag('--no-commit')) {
   }
   upsertApplication({
     slug, company: job.company, title: job.title, url: job.url, source: job.source, posting: job.idx,
-    created: before?.created ?? todayStr(), status: before?.status ?? 'drafted', interview: before?.interview ?? null, coverage: job.coverage,
+    created: before?.created ?? todayStr(), status: before?.status ?? 'saved', history: before?.history ?? [{ status: 'saved', at: new Date().toISOString() }], interview: before?.interview ?? null, coverage: job.coverage,
     ...(before?.sent ? { sent: before.sent, pdf: before.pdf } : {}),
     ...(before?.note ? { note: before.note } : {}),
+    ...(before?.rejectionReason ? { rejectionReason: before.rejectionReason } : {}),
     ...(useCv && useCv !== slug ? { cv: useCv } : {}),
     have: job.skills.have.filter((s) => !s.unproven).map((s) => s.id),
     committed: committed.map((s) => s.id),

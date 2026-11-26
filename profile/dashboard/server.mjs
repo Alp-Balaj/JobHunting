@@ -22,7 +22,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import * as yaml from 'js-yaml';
 import { ROOT, OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, urlKey, hasEvidence, evidenceShape, companyKey, inKosovo, todayStr } from '../lib/common.mjs';
 import { fetchHearings } from '../lib/brennt.mjs';
-import { loadApplications, saveApplications, removeApplication, pushTargets, freezePdf, cvOf, attachCv, deleteCv, touchStatus, appHealth, isDay, postingKey, FOLLOW_UP_NONE, STATUSES } from '../lib/applications.mjs';
+import { loadApplications, saveApplications, removeApplication, pushTargets, freezePdf, cvOf, attachCv, deleteCv, touchStatus, noteInterview, migrateApplicationsFile, normalizeStatus, appHealth, isDay, postingKey, FOLLOW_UP_NONE, STATUSES } from '../lib/applications.mjs';
 import { eligibilityOf, jobScore } from '../lib/eligibility.mjs';
 import { hasPack, packPath, readManifest, teaches } from '../lib/packs.mjs';
 import { bundle, unbundle } from '../lib/state.mjs';
@@ -363,12 +363,15 @@ async function action(body) {
       idle();
       const apps = loadApplications(); const a = apps.find((x) => x.slug === slug); if (!a) throw Object.assign(new Error('no such application'), { code: 404 });
       if (body.status !== undefined) {
+        body.status = normalizeStatus(body.status);
         if (!STATUSES.includes(body.status)) throw Object.assign(new Error('bad status'), { code: 400 });
-        // Marking it sent keeps the PDF that went out (cv/sent/); no PDF, or one with a placeholder, is not sent.
-        if (body.status === 'sent' && a.status !== 'sent') { try { freezePdf(pipeline, a); } catch (e) { throw Object.assign(e, { code: 409 }); } }
-        touchStatus(a, body.status);
+        // Marking it applied keeps the PDF that went out (cv/sent/); no PDF, or one with a placeholder, is not sent.
+        if (body.status === 'applied' && a.status !== 'applied') { try { freezePdf(pipeline, a); } catch (e) { throw Object.assign(e, { code: 409 }); } }
+        touchStatus(a, body.status, { rejectionReason: body.rejectionReason ? String(body.rejectionReason) : undefined });
+      } else if (body.rejectionReason !== undefined && a.status === 'rejected') {
+        if (body.rejectionReason) a.rejectionReason = String(body.rejectionReason).slice(0, 300); else delete a.rejectionReason;
       }
-      if (body.interview !== undefined) { if (body.interview !== null && !isDay(body.interview)) throw Object.assign(new Error('bad date'), { code: 400 }); a.interview = body.interview; if (body.interview && body.status === undefined && ['drafted', 'sent'].includes(a.status)) touchStatus(a, 'interview'); }
+      if (body.interview !== undefined) { if (body.interview !== null && !isDay(body.interview)) throw Object.assign(new Error('bad date'), { code: 400 }); a.interview = body.interview; if (body.interview && body.status === undefined) noteInterview(a); }
       if (body.note !== undefined) a.note = String(body.note).slice(0, 2000);
       saveApplications(apps); await pushTargets(pipeline);
       return { sync: true, state: st() };
@@ -638,4 +641,6 @@ const server = http.createServer(async (req, res) => {
 });
 
 mkdirSync(OUT_DIR, { recursive: true });
+// applications.yml lives on the desk volume, not in git: bring it to the current status model on every start (idempotent).
+try { const n = migrateApplicationsFile(); if (n) console.log(`migrated ${n} application(s) to the tracker statuses and history`); } catch (e) { console.error(`applications migration failed: ${e.message}`); }
 server.listen(PORT, HOST, () => console.log(`dashboard on http://${HOST}:${PORT}  (${DESK_MODE}, passphrase ${PASSPHRASE ? 'on' : 'off: localhost only'})`));
