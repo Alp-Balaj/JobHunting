@@ -1,30 +1,119 @@
-/* Overview tab (pages/overview.css): tokens only: no new hex colors. */
+/* Overview tab (pages/overview.css): tokens only: no new hex colors, durations or keyframes. */
 
-/* ───────────── overview ───────────── */
-/* the pipeline: six counts and the direction they flow in; a stage with nothing in it steps back */
-.pipe { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); background: var(--surface); border-radius: var(--r-card); overflow: hidden; box-shadow: var(--shadow-card); }
-.stage { position: relative; display: flex; flex-direction: column; gap: 1px; min-height: 124px; padding: 20px 12px 16px 30px; border: 0; background: none; text-align: left; cursor: pointer; }
-.stage:first-child { padding-left: 22px; }
-.stage:hover { background: var(--fill); }
-.stage:focus-visible { outline-offset: -3px; border-radius: var(--r-card); }
-.stage .chev { position: absolute; left: 0; top: 0; width: 13px; height: 100%; fill: none; stroke: var(--line-2); stroke-width: 1; }
-.stage:first-child .chev { display: none; }
-.stage .n { font-family: var(--display); font-size: clamp(2rem, 3.6cqi, 2.9rem); font-weight: 650; line-height: 1.05; letter-spacing: -0.035em; }
-.stage.zero .n { color: var(--ink-3); font-weight: 500; }
-.stage .k { font-weight: 600; }
-.stage .d { margin-top: auto; padding-top: 8px; color: var(--ink-3); font-size: 0.8125rem; line-height: 1.3; }
-@container view (max-width: 720px) {
-  .pipe { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .pipe .stage { min-height: 104px; padding: 16px 10px 12px 16px; box-shadow: inset -1px -1px 0 var(--line); }
-  .stage .chev { display: none; }
-  .stage .n { font-size: 1.9rem; }
+/* ───────────── header ───────────── */
+.ov .head { margin-bottom: 18px; }
+.ov .lede { color: var(--ink-2); }
+.ov-since { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 10px; padding: 6px 6px 6px 12px; width: fit-content; max-width: 100%; border-radius: var(--r-ctl); background: var(--tint-soft); color: var(--tint-text); font-size: 0.875rem; }
+.ov-since .ic { width: 16px; height: 16px; }
+.ov-since b { font-weight: 650; }
+.ov-since .btn { margin-left: 2px; }
+.ov .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ───────────── pipeline: postings on the desk | the application funnel ───────────── */
+.ov-pipe { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); gap: 0; border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-card); overflow: hidden; }
+.ov-grp { padding: 14px 8px 8px; min-width: 0; }
+.ov-grp.apps { background: var(--well); box-shadow: inset 1px 0 0 var(--line); }
+.ov-gl { margin: 0 0 4px 14px; color: var(--ink-3); font-family: var(--body, inherit); font-size: 0.75rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; }
+.ov-grp.apps .ov-gl { color: var(--ink-2); }
+.ov-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ov-tile { position: relative; display: flex; flex-direction: column; gap: 2px; min-height: 126px; padding: 12px 14px 14px; border: 0; border-radius: var(--r-ctl); background: none; color: var(--ink); text-align: left; cursor: pointer; }
+.ov-tile:hover { background: var(--fill); }
+.ov-tile:focus-visible { outline-offset: -3px; }
+.ov-tile .k { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 0.875rem; }
+.ov-tile .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); }
+.ov-tile.tone-tint .dot { background: var(--tint); }
+.ov-tile.tone-learn .dot { background: var(--learn-fill); }
+.ov-tile.tone-saved .dot { background: var(--st-saved); }
+.ov-tile.tone-applied .dot { background: var(--st-applied); }
+.ov-tile.tone-interview .dot { background: var(--st-interview); }
+.ov-tile .n { font-family: var(--display); font-size: clamp(1.9rem, 3.4cqi, 2.7rem); font-weight: 650; line-height: 1.05; letter-spacing: -0.035em; transform-origin: left center; }
+.ov-tile .d { margin-top: auto; padding-top: 6px; color: var(--ink-2); font-size: 0.8125rem; line-height: 1.3; }
+.ov-meter { display: block; height: 3px; margin-top: 10px; border-radius: 2px; background: var(--fill-2); overflow: hidden; }
+.ov-meter i { display: block; height: 100%; border-radius: 2px; background: var(--ink-3); transition: width var(--dur-slow) var(--ease-out); }
+.ov-tile.tone-tint .ov-meter i { background: var(--tint); }
+.ov-tile.tone-learn .ov-meter i { background: var(--learn-fill); }
+.ov-tile.tone-saved .ov-meter i { background: var(--st-saved); }
+.ov-tile.tone-applied .ov-meter i { background: var(--st-applied); }
+.ov-tile.tone-interview .ov-meter i { background: var(--st-interview); }
+/* a zero steps back but still reads as a sentence ("No CV waiting to be sent") */
+.ov-tile.zero .n { color: var(--ink-3); font-weight: 500; }
+.ov-tile.zero .dot { background: var(--fill-2); }
+.ov-tile.zero .k { color: var(--ink-2); font-weight: 550; }
+.ov-tile.zero .d { color: var(--ink-3); }
+@container view (max-width: 900px) {
+  .ov-pipe { grid-template-columns: minmax(0, 1fr); }
+  .ov-grp.apps { box-shadow: inset 0 1px 0 var(--line); }
+}
+@container view (max-width: 560px) {
+  .ov-grp { padding: 12px 4px 6px; }
+  .ov-tile { min-height: 112px; padding: 10px 10px 12px; }
+  .ov-tile .n { font-size: 1.75rem; }
+  .ov-tile .d { font-size: 0.75rem; }
 }
 
+/* ───────────── all clear ───────────── */
+.ov-clear { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 16px; }
+.ov-clear-ic { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 50%; background: var(--have-soft); color: var(--have); }
+.ov-clear-ic .ic { width: 20px; height: 20px; }
+.ov-clear h2 { font-size: 1.125rem; }
+.ov-clear-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ───────────── due and upcoming ───────────── */
+.ov-agenda { margin-top: 16px; }
+.ov-group + .ov-group { margin-top: 6px; }
+.ov-gh { display: flex; align-items: center; gap: 7px; margin: 14px 0 4px; color: var(--ink-2); font-size: 0.75rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; }
+.ov-gh .ic { width: 15px; height: 15px; }
+.ov-gh .chip { letter-spacing: 0; text-transform: none; }
+.ov-gc { color: var(--ink-3); font-weight: 500; letter-spacing: 0; }
+.ov-group.overdue .ov-gh { color: var(--gap); }
+.ov-group.overdue .ov-gc { color: var(--gap); }
+.ov-ag-item { gap: 12px; border-radius: var(--r-ctl); transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
+.ov-ag-item.late { background: var(--gap-soft); box-shadow: inset 3px 0 0 var(--gap); padding-inline: 14px 10px; }
+.ov-ag-item.leaving { opacity: 0; transform: translateX(14px); pointer-events: none; }
+.ov-ag-item .ov-first { margin-left: 6px; vertical-align: 1px; }
+.ov-ag-item .sub { white-space: normal; display: block; -webkit-line-clamp: unset; overflow: visible; }
+.ov-ag-item.late .sub { color: var(--ink-2); }
+.ov-ag-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.ov-date { display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 0.75rem; }
+.ov-date input[type=date] { width: auto; height: 30px; min-height: 30px; padding-block: 0; }
+@container view (max-width: 560px) {
+  .ov .rows > .ov-ag-item { display: grid; grid-template-columns: 32px minmax(0, 1fr); align-items: start; }
+  .ov .ov-ag-item .grow { min-width: 0; }
+  .ov-ag-item .ov-first { display: table; margin: 4px 0 0; }
+  .ov-ag-acts { grid-column: 1 / -1; justify-content: flex-start; padding-left: 44px; }
+  .ov-date { flex: 1 1 100%; flex-direction: column; align-items: flex-start; gap: 3px; }
+  .ov-date input[type=date] { width: 100%; max-width: 220px; }
+  .ov-ag-item.late .ov-ag-acts { padding-left: 44px; }
+}
+/* the calendar feed: a quiet disclosure, not prime space */
+.ov-feed { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 0.875rem; }
+.ov-feed summary, .ov-how summary { cursor: pointer; width: fit-content; color: var(--ink-2); font-size: 0.8125rem; font-weight: 550; border-radius: var(--r-xs); }
+.ov-feed summary:hover, .ov-how summary:hover { color: var(--tint-text); }
+.ov-feed .feed { margin: 10px 0 0; padding-top: 0; border-top: 0; }
+
+/* ───────────── next up, before the interview ───────────── */
+.ov-next .todo .sub { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov .card-head h2 { font-size: 1.125rem; }
+.ov .card-head .aside { color: var(--ink-3); font-size: 0.8125rem; }
+
+/* ───────────── market bars ───────────── */
+.ov-lede { margin: -4px 0 6px; color: var(--ink-2); }
+.ov-how { margin-bottom: 10px; }
+.ov-how .card-note { margin: 6px 0 0; }
+.ov-bars > li { grid-template-columns: minmax(0, 11rem) minmax(40px, 1fr) 2.2em 1.15em; }
+.ov-bars .lesson { display: inline-flex; justify-content: center; }
+.ov-bars .lesson.nopack::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--fill-2); }
+.ov-bars .track i { transition: width var(--dur-slow) var(--ease-out); }
+@container view (max-width: 560px) {
+  .ov-bars > li { grid-template-columns: minmax(0, 1fr) minmax(36px, 0.6fr) 2em 1.15em; gap: 8px; }
+}
+
+/* ───────────── sources ───────────── */
+.ov-sources { margin-top: 16px; }
 .sources { display: grid; grid-template-columns: repeat(auto-fill, minmax(224px, 1fr)); gap: 0 24px; }
 .src { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 0.875rem; }
 .src b { font-weight: 600; }
 .src.bad { color: var(--gap); }
 .src.none b { color: var(--ink-3); font-weight: 400; }
-
-a.src { color: inherit; border-radius: 4px; }
+a.src { color: inherit; border-radius: var(--r-xs); }
 a.src:hover { text-decoration: none; color: var(--tint-text); }
