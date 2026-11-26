@@ -340,7 +340,7 @@ subcommands, `tests/test_pipeline_*.py`
 ### Track D — recon + detect-ats
 **Owns:** `jobscan/recon.py`, `jobscan/detect_ats.py`, `cli.py` `recon` +
 `detect-ats` subcommands, `tests/test_recon*.py`, `tests/test_detect_ats.py`
-**Spec:** `recon.mjs`, `detect-ats.mjs`, `recon-test.mjs`, `tests-recon.mjs`
+**Spec:** `recon.mjs`, `detect-ats.mjs`, `recon-test.mjs`
 - Same probe order and verdicts (robots.txt Disallow/Sitemap → JSON API → feed →
   SSR vs SPA). Robots `Disallow: /` is reported as a stop, never bypassed.
 - `detect_ats` returns structured hits (used by the Sources page) **and** prints

@@ -136,6 +136,8 @@ fetch-jd.mjs       shortlisted rows → full posting text in data/jd/ (untrusted
 add-job.mjs        one posting added by hand → data/manual.json, its text in data/jd/, a row in jobs.json / jobs.md
 detect-ats.mjs     careers URL → which provider handles it → portals.yml stanza
 smoke-test.mjs     offline pipeline verification (48 checks, no network)
+recon-test.mjs     recon's detection logic against fixture HTML (offline)
+tests-filter.mjs   title filters and stack scoring against config/profile.yml (`node --test`); `npm test` runs all three
 lib/filter.mjs     the profile filters and dedup keys scan.mjs applies (pure; the tests import it)
 lib/fit.mjs        the Kosovo fit tag (eligible/likely/unclear/blocked) over eligibility.mjs; also timezone, clearance, accept/block signals
 lib/eligibility.mjs  can a posting be applied for from the home country: the Apply verdict, and which rows are left out (pure)
