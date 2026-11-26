@@ -9,7 +9,7 @@
  *   node track.mjs rockstar --status rejected       # drops it from the game's targets
  *   node track.mjs rockstar --follow-up 2026-12-01  # chase it on this date (--follow-up none clears the date)
  *   node track.mjs rockstar --note "recruiter said Q1 budget"   # free text, <=300 chars
- *   node track.mjs acme-backend --cv acme           # send it with another application's CV (--cv none: with no CV)
+ *   node track.mjs acme-backend --cv acme           # send it with another application's CV (--cv none or master: with the master CV)
  *   node track.mjs rockstar --delete                # forget the application; its CV file and any sent PDF stay
  *
  * A status change stamps `updated` (staleness counts from it). A sent application's follow-up defaults to
@@ -48,7 +48,7 @@ if (!slug) {
     shown++;
     const since = h.daysSince === null ? '   —' : `${String(h.daysSince).padStart(3)}d`;
     const fu = h.followUp ? `follow-up ${h.followUp}` : 'follow-up —';
-    console.log(`${a.slug.padEnd(28)} ${String(a.status).padEnd(10)} ${since}  ${fu.padEnd(22)} ${a.interview ? `interview ${a.interview}  ` : ''}${a.company} — ${a.title}${a.committed?.length ? `  [learning: ${a.committed.join(', ')}]` : ''}${cvOf(a) === a.slug ? '' : `  [cv: ${cvOf(a) ?? 'none'}]`}${a.pdf ? `  (${a.pdf})` : ''}${h.flags.length ? `  ! ${h.flags.join('; ')}` : ''}`);
+    console.log(`${a.slug.padEnd(28)} ${String(a.status).padEnd(10)} ${since}  ${fu.padEnd(22)} ${a.interview ? `interview ${a.interview}  ` : ''}${a.company} — ${a.title}${a.committed?.length ? `  [learning: ${a.committed.join(', ')}]` : ''}${cvOf(a) === a.slug ? '' : `  [cv: ${cvOf(a) ?? 'master'}]`}${a.pdf ? `  (${a.pdf})` : ''}${h.flags.length ? `  ! ${h.flags.join('; ')}` : ''}`);
   }
   if (onlyDue && !shown) console.log('nothing due.');
   console.log(`${needFollowUp} need follow-up, ${stale} stale`);
@@ -77,7 +77,7 @@ if (!status && !interview && cv === undefined && followUp === undefined && note 
   process.exit(1);
 }
 if (cv !== undefined) {
-  try { attachCv(pipeline, app, cv === 'none' ? null : cv); } catch (e) { console.error(e.message); process.exit(1); }
+  try { attachCv(pipeline, app, cv === 'none' || cv === 'master' ? null : cv); } catch (e) { console.error(e.message); process.exit(1); }
 }
 
 if (status === 'sent') {
@@ -90,5 +90,5 @@ else if (followUp !== undefined) app.followUp = followUp;
 if (note !== undefined) { if (note === '') delete app.note; else app.note = note; }
 saveApplications(apps);
 const dst = (await pushTargets(pipeline)).join(', ');
-console.log(`${app.slug}: status ${app.status}${app.interview ? `, interview ${app.interview}` : ''}${cv !== undefined ? `, cv ${cvOf(app) ?? 'none'}` : ''}${followUp !== undefined ? `, follow-up ${app.followUp ?? 'cleared'}` : ''}${note !== undefined ? ', note saved' : ''}. targets pushed to ${dst}`);
+console.log(`${app.slug}: status ${app.status}${app.interview ? `, interview ${app.interview}` : ''}${cv !== undefined ? `, cv ${cvOf(app) ?? 'master'}` : ''}${followUp !== undefined ? `, follow-up ${app.followUp ?? 'cleared'}` : ''}${note !== undefined ? ', note saved' : ''}. targets pushed to ${dst}`);
 if (app.pdf && status === 'sent') console.log(`frozen: cv/${app.pdf} — commit it; that is the page they are holding. "node sync.mjs push" copies it to the desk.`);

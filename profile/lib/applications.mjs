@@ -44,7 +44,6 @@ export function appHealth(a, today = todayStr()) {
   const flags = [];
   if (followUpDue) flags.push('follow up due');
   if (stale) flags.push(`stale: no change in ${daysSince} days`);
-  if (cvOf(a) === null) flags.push('no CV');
   return { followUp, followUpDue, stale, daysSince, flags };
 }
 
@@ -55,7 +54,7 @@ export function loadApplications() {
 }
 
 export function saveApplications(apps) {
-  const header = `# applications.yml — every application CV tailor.mjs produced, newest first.\n# status: ${STATUSES.join(' | ')}.  interview: YYYY-MM-DD once you have one; brian-brennt sprints toward the nearest.\n# committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.\n# cv: the file in cv/applications this one goes out with, when it is not its own <slug>.tex (two applications can share one); null once that file was deleted.\n# unlisted: skills the posting names that Alp lacks and a shared CV does not list, so nothing is claimed and nothing is owed.\n# updated: YYYY-MM-DD of the last status or interview change (staleness counts from it). followUp: YYYY-MM-DD to chase it (default: sent + 7 days).\n# note: free text, up to 300 characters, for yourself.\n# Edit by hand or with: node track.mjs <slug> --status sent --interview 2026-11-20\n`;
+  const header = `# applications.yml — every application CV tailor.mjs produced, newest first.\n# status: ${STATUSES.join(' | ')}.  interview: YYYY-MM-DD once you have one; brian-brennt sprints toward the nearest.\n# committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.\n# cv: the tailored file in cv/applications this one goes out with, when it is not its own <slug>.tex (two applications can share one). null: the master CV (cv/master), the default.\n# unlisted: skills the posting names that Alp lacks and a shared CV does not list, so nothing is claimed and nothing is owed.\n# updated: YYYY-MM-DD of the last status or interview change (staleness counts from it). followUp: YYYY-MM-DD to chase it (default: sent + 7 days).\n# note: free text, up to 300 characters, for yourself.\n# Edit by hand or with: node track.mjs <slug> --status sent --interview 2026-11-20\n`;
   writeFileSync(FILE, header + yaml.dump({ applications: apps }, { lineWidth: 120, noRefs: true }));
 }
 
@@ -75,8 +74,29 @@ export function removeApplication(slug) {
   return a;
 }
 
-/** The CV file an application goes out with: its own <slug>.tex unless `cv` names another; null when it has none. */
+/** The tailored CV file an application names: its own <slug>.tex unless `cv` names another; null means the master. */
 export const cvOf = (a) => (a.cv === undefined ? a.slug : a.cv);
+
+/** The master CV every application goes out with unless a tailored one exists. Path relative to cv/. */
+export const MASTER_REL = 'master/master-cv.pdf';
+export const masterPath = (pipeline) => path.join(repoPath(pipeline, 'cv'), MASTER_REL);
+
+/**
+ * The CV an application goes out with. Tailored when cvOf(a) names an existing cv/applications/<x>.tex with a
+ * \wanted line and cv/out/<x>.pdf exists; otherwise the master when there is one; otherwise none.
+ * pdf is the path under cv/ (out/<x>.pdf or master/master-cv.pdf), null for none.
+ */
+export function effectiveCv(pipeline, a) {
+  const cv = repoPath(pipeline, 'cv');
+  const slug = cvOf(a);
+  if (slug) {
+    const tex = path.join(cv, 'applications', `${slug}.tex`);
+    const pdf = path.join(cv, 'out', `${slug}.pdf`);
+    if (existsSync(tex) && /^[ \t]*\\wanted\{/m.test(readFileSync(tex, 'utf8')) && existsSync(pdf)) return { source: 'tailored', slug, pdf: `out/${slug}.pdf` };
+  }
+  if (existsSync(masterPath(pipeline))) return { source: 'master', slug: null, pdf: MASTER_REL };
+  return { source: 'none', slug: null, pdf: null };
+}
 
 /** The skill ids a CV lists for its posting: the \wanted{...} line tailor.mjs writes. [] when the file has none. */
 export function wantedIds(texText) {
@@ -119,29 +139,31 @@ export function deleteCv(pipeline, cvSlug) {
 }
 
 /**
- * Copy the application's built PDF to cv/sent/<slug>-<date>.pdf after checking it carries no placeholder, and
- * record it on the application (`sent`, `pdf`). Throws when there is no PDF or a placeholder is in it:
- * a CV with one of those was not sent, or should not have been.
+ * Copy the PDF an application goes out with (effectiveCv: its tailored CV, else the master) to
+ * cv/sent/<slug>-<date>.pdf, and record it on the application (`sent`, `pdf`, `cvUsed`). A tailored PDF is checked
+ * for placeholders first; the master is not (whoever uploaded it checked). Throws when there is no CV at all, or a
+ * tailored PDF still has a placeholder: a CV with one of those was not sent, or should not have been.
  */
 export function freezePdf(pipeline, a) {
   const cv = repoPath(pipeline, 'cv');
-  const from = cvOf(a);
-  if (!from) throw new Error(`${a.slug} has no CV attached — give it one first (node track.mjs ${a.slug} --cv <name>)`);
-  const src = path.join(cv, 'out', `${from}.pdf`);
-  if (!existsSync(src)) throw new Error(`no PDF at cv/out/${from}.pdf — build it first (cd cv && ./build.sh ${from})`);
-  let text = null;
-  try { text = execFileSync('pdftotext', [src, '-'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { /* no pdftotext here; skip the check */ }
-  if (text !== null) {
-    // Keep in sync with the placeholder grep in cv/build.sh: TODO, YOURHANDLE, YOURREPO, YOURAPP (bare YOURAPP also covers YOURAPP.example).
-    const found = [...new Set((text.match(/TODO|YOURHANDLE|YOURREPO|YOURAPP/g) || []))];
-    if (found.length) throw new Error(`cv/out/${from}.pdf still has placeholders (${found.join(', ')}). Fix the .tex, rebuild, then mark it sent.`);
-  } else {
-    console.error('warning: pdftotext not found; could not check the PDF for placeholders');
+  const eff = effectiveCv(pipeline, a);
+  if (eff.source === 'none') throw new Error(`${a.slug} has no CV: upload the master CV (cv/master/master-cv.pdf) or build a tailored one (cd cv && ./build.sh <slug>)`);
+  const src = path.join(cv, eff.pdf);
+  if (eff.source === 'tailored') {
+    let text = null;
+    try { text = execFileSync('pdftotext', [src, '-'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { /* no pdftotext here; skip the check */ }
+    if (text !== null) {
+      // Keep in sync with the placeholder grep in cv/build.sh: TODO, YOURHANDLE, YOURREPO, YOURAPP (bare YOURAPP also covers YOURAPP.example).
+      const found = [...new Set((text.match(/TODO|YOURHANDLE|YOURREPO|YOURAPP/g) || []))];
+      if (found.length) throw new Error(`cv/${eff.pdf} still has placeholders (${found.join(', ')}). Fix the .tex, rebuild, then mark it sent.`);
+    } else {
+      console.error('warning: pdftotext not found; could not check the PDF for placeholders');
+    }
   }
   const rel = `sent/${a.slug}-${todayStr()}.pdf`;
   mkdirSync(path.join(cv, 'sent'), { recursive: true });
   copyFileSync(src, path.join(cv, rel));
-  a.sent = todayStr(); a.pdf = rel;
+  a.sent = todayStr(); a.pdf = rel; a.cvUsed = eff.source;
   return rel;
 }
 
