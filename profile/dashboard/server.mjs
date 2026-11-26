@@ -127,6 +127,14 @@ function masterInfo() {
   const st = statSync(f);
   return { exists: true, updated: st.mtime.toISOString(), size: st.size };
 }
+// Recording an application attaches the master CV (cv: null means "the master", see effectiveCv). Without an upload there
+// is nothing to attach, so say where to put one instead of recording silently without it. Applied: keep the PDF that went out.
+const NO_MASTER = 'No master CV uploaded yet. Upload it on the CVs tab (Master CV), then record this again.';
+function attachMasterTo(entry) {
+  if (!masterInfo().exists) throw fail(409, NO_MASTER);
+  if (entry.status === 'applied') { try { freezePdf(pipeline, entry); } catch (e) { throw fail(409, e.message); } }
+  else entry.cvUsed = 'master';
+}
 
 function state() {
   const scan =readJson(path.join(P.jobscan, 'data', 'jobs.json'), { scannedAt: null, stats: [], jobs: [] });
@@ -414,7 +422,7 @@ async function action(body) {
         if (!STATUSES.includes(body.status)) throw Object.assign(new Error('bad status'), { code: 400 });
         // Marking it applied keeps the PDF that went out (cv/sent/); no PDF, or one with a placeholder, is not sent.
         // A recorded application (origin, no CV) has no PDF to keep: it goes out as the posting was applied to.
-        if (body.status === 'applied' && a.status !== 'applied' && !(a.origin && cvOf(a) === null)) { try { freezePdf(pipeline, a); } catch (e) { throw Object.assign(e, { code: 409 }); } }
+        if (body.status === 'applied' && a.status !== 'applied' && !(a.origin && cvOf(a) === null && effectiveCv(pipeline, a).source === 'none')) { try { freezePdf(pipeline, a); } catch (e) { throw Object.assign(e, { code: 409 }); } }
         touchStatus(a, body.status, { rejectionReason: body.rejectionReason ? String(body.rejectionReason) : undefined });
       } else if (body.rejectionReason !== undefined && a.status === 'rejected') {
         if (body.rejectionReason) a.rejectionReason = String(body.rejectionReason).slice(0, 300); else delete a.rejectionReason;
@@ -462,8 +470,10 @@ async function action(body) {
         // Saving never moves an application that exists, and sending never moves one that is past applied back.
         if (status === 'saved' || prevStatus !== 'saved') return { sync: true, state: st(), created: false, unchanged: true, slug: hit.slug, prevStatus };
         const sentDay = hit.sent;
+        if (effectiveCv(pipeline, hit).source === 'none') throw fail(409, NO_MASTER);
         touchStatus(hit, 'applied');
         if (!sentDay) hit.sent = date;
+        try { freezePdf(pipeline, hit); } catch (e) { throw fail(409, e.message); }
         saveApplications(apps); await pushTargets(pipeline);
         return { sync: true, state: st(), created: false, slug: hit.slug, prevStatus };
       }
@@ -473,6 +483,7 @@ async function action(body) {
         source: row.source ?? null, posting: idx, origin: 'job', created: today, status, updated: today,
         ...(status === 'applied' ? { sent: date } : {}), cv: null, have: [], committed: [],
       };
+      attachMasterTo(entry);
       upsertApplication(entry); await pushTargets(pipeline);
       return { sync: true, state: st(), created: true, slug: entry.slug };
     }
@@ -498,6 +509,7 @@ async function action(body) {
         ...(channel ? { channel } : {}), ...(f.salary ? { salary: f.salary } : {}), ...(f.terms ? { terms: f.terms } : {}),
         ...contactOf(f), ...(f.note ? { note: f.note } : {}), cv: null, have: [], committed: [],
       };
+      if (body.attachMaster !== false) attachMasterTo(entry);   // the form's box is ticked by default; unticked records it with no CV
       upsertApplication(entry); await pushTargets(pipeline);
       return { sync: true, state: st(), created: true, slug: entry.slug };
     }

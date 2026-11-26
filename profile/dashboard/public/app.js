@@ -658,6 +658,7 @@ function applyBlock(j) {
 }
 async function recordJob(key, status) {
   const j = S.jobs.find((x) => x.key === key); if (!j || jobBusy.has(key)) return;
+  if (!j.application && !S.master?.exists) return toast('No master CV uploaded yet. Upload it on the CVs tab first.', { error: true, action: ['Open CVs', () => { location.hash = '#cvs'; }] });
   const i = visible.indexOf(key); const next = visible[i + 1] ?? visible[i - 1] ?? null;   // where the selection goes if this posting leaves the list
   jobBusy.add(key); render();
   let r;
@@ -1054,12 +1055,15 @@ function askApplication(app = null) {
       </div>
       <div class="field"><label for="af-note">Notes <span class="faint">(optional)</span></label><textarea id="af-note">${v(app?.note)}</textarea></div>
     </details>
+    ${edit ? '' : `<label class="check"><input type="checkbox" id="af-master"${S.master?.exists ? ' checked' : ''}> Attach the master CV</label>
+    ${S.master?.exists ? '' : '<p class="sheet-note warn">No master CV uploaded yet. <a href="#cvs" id="af-cvs">Upload it on the CVs tab</a>, or untick this to record without one.</p>'}`}
     ${SHEET_ERR}<div class="sheet-foot"><button class="btn" type="button" id="m-cancel">Cancel</button><button class="btn primary" type="submit" id="af-ok">${edit ? 'Save changes' : 'Add application'}</button></div></form>`, (box) => {
     const q = (id) => $(id, box); const txt = (id) => q(id).value.trim();
     const paint = () => $$('[data-st]', box).forEach((b) => { const on = b.dataset.st === st; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on); });
     $$('[data-st]', box).forEach((b) => { b.onclick = () => { st = b.dataset.st; paint(); }; });
     paint();
     $('#m-cancel', box).onclick = closeModal;
+    const cvLink = $('#af-cvs', box); if (cvLink) cvLink.onclick = () => closeModal();
     $('#af-form', box).onsubmit = async (e) => {
       e.preventDefault(); const ok = q('#af-ok'); if (ok.disabled) return;
       const company = txt('#af-company'); const title = txt('#af-title'); const url = txt('#af-url'); const date = q('#af-date').value;
@@ -1070,7 +1074,7 @@ function askApplication(app = null) {
       if (!edit && st === 'applied' && !date) return sheetError(box, 'Give the date you applied, or save it for later.', '#af-date');
       const f = { company, title, url, channel: q('#af-channel').value, salary: txt('#af-salary'), terms: txt('#af-terms'), contactName: txt('#af-contact'), contactLink: txt('#af-contact-link'), note: q('#af-note').value.trim() };
       const body = edit ? { type: 'app-edit', slug: app.slug, ...f, sent: date }   // an empty field clears what was stored
-        : { type: 'app-add', ...Object.fromEntries(Object.entries({ ...f, date, status: st }).filter(([, x]) => x !== '')) };
+        : { type: 'app-add', ...Object.fromEntries(Object.entries({ ...f, date, status: st }).filter(([, x]) => x !== '')), attachMaster: q('#af-master').checked };
       const label = ok.textContent; ok.disabled = true; ok.textContent = edit ? 'Saving…' : 'Adding…';
       try {
         const r = await api('/api/action', { method: 'POST', body: JSON.stringify(body) });

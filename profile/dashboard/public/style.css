@@ -685,3 +685,6 @@ select.st-saved { color: var(--ink-2); }
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
   .spin, .run-ic { animation: none !important; }
 }
+
+.check { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; font-size: 13px; color: var(--text); cursor: pointer; }
+.check input { margin: 0; }
