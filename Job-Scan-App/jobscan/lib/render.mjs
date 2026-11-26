@@ -9,7 +9,7 @@
 export const DROP_LABEL = { title: 'title', title_exclude: 'seniority/role', exclude: 'phrase', location: 'location', eligibility: 'not open from home' };
 
 /** The Apply column: the verdict from lib/eligibility.mjs, with what the text adds. */
-const APPLY_LABEL = { home: 'home', open: 'open', unclear: 'unclear', relocate: 'relocate', restricted: 'restricted' };
+const APPLY_LABEL = { 'home-remote': 'Remote from Kosovo', 'home-onsite': 'On-site in Kosovo', home: 'home', open: 'open', unclear: 'unclear', relocate: 'relocate', restricted: 'restricted' };
 
 /**
  * @param {{ scannedAt: string, summary: any, stats: any[], jobs: any[], excluded?: any[] }} scan - the jobs.json document
