@@ -77,7 +77,7 @@ CV leaves the applications that used it on record with no CV (`cv: null`).
 | `profile.yml` | the person: contact, history (with cv block + skill ids), projects, languages, the rule. Lives on the desk with the cv/content blocks; edited in its Profile tab or through `/mcp` |
 | `skills.yml` | every skill: id, name, category, aliases/patterns the matcher uses, state, evidence, tier |
 | `pipeline.yml` | relative paths to the other repos, gap-analysis knobs |
-| `applications.yml` | every application made with tailor.mjs: status (saved → applied → screening → technical → final → offer → accepted, or declined/rejected/ghosted/withdrawn) and its history, interview date, the CV it goes out with (`cv:`, when that is another application's file), skills committed for it |
+| `applications.yml` | every application made with tailor.mjs: status (saved → applied → screening → technical → final → offer → accepted, or declined/rejected/ghosted/withdrawn), interview date, follow-up, the CV it goes out with (`cv:`, when that is another application's file), skills committed for it, and `history` (dated status changes and events, see below) |
 | `shortlist.json` | stars, hidden rows and notes from the Jobs tab, keyed by posting URL |
 | `companies.json` | what you wrote down about employers on the Companies tab: tracked, muted, website, careers page, notes. Keyed by the company's name without its legal form (`lib/common.mjs companyKey`); written the first time you save one |
 | `dashboard/` | the web view: `server.mjs` plus a static page, and `mcp.mjs`, the same desk as an MCP server for Claude Code. The repo root's `DEPLOY.md` covers the container, Railway, tunnels and connecting Claude Code. |
@@ -138,6 +138,10 @@ node tailor.mjs <n|text> [--slug name] [--force] [--no-commit] [--fit]   # optio
 node tailor.mjs <n|text> --slug name --cv other                  # the same posting, sent with a CV that exists: no file written
 node cvdiff.mjs [<a> <b>] [--json] [--strict]              # what differs between application CVs; flags near-identical pairs
 node track.mjs [<slug> --status applied|screening|technical|final|offer|accepted|declined|rejected [--reason "..."]|ghosted|withdrawn --interview YYYY-MM-DD]   # list / update applications (each change is kept in its history); applied freezes the PDF into cv/sent/
+node track.mjs <slug> --followed-up [YYYY-MM-DD]                 # chased today; next follow-up in 7 days unless a day is given
+node track.mjs <slug> --outcome offer|rejected|ghosted            # how the interview ended
+node track.mjs <slug> --outcome next-round --interview YYYY-MM-DD # another round on that day
+node track.mjs <slug> --history                                  # what happened, oldest first
 node track.mjs <slug> --cv other|none                            # change the CV an application goes out with
 node track.mjs <slug> --delete                                   # forget an application; its CV and any sent PDF stay
 node learn.mjs <id> [--register]                    # one gap → brian-brennt tier (tailor writes the skeleton; you write the pack; --register adds it)
@@ -175,6 +179,27 @@ Row numbers (`#`) are the same as in `jobscan/data/jobs.md`.
    Refused if the hearing is not beaten or there is no evidence. On success it
    re-renders `skills.tex`: Kubernetes is now a permanent line, on every CV.
 7. Interview. You can defend every line on the page they are holding.
+
+## Applications after sending: history, ghosting, outcomes, the calendar
+
+Every application keeps a `history` in `applications.yml`: one entry per status change, interview set or
+cleared, follow-up set, follow-up done (`followed-up`), next round and outcome, oldest first. An application
+that predates this has no stored history; the desk and `track.mjs --history` show its `drafted` and `sent`
+dates until the first change, which stores them.
+
+- **Ghosted.** A sent application with no reply for `GHOST_DAYS` days (env var, default 21) since it was sent
+  gets a `ghosted?` flag and the desk suggests marking it. `ghosted` is a status like `rejected`: it leaves the
+  game's targets.
+- **Outcome.** When the interview date has passed and the status is still `interview`, the flag
+  `interview outcome needed` asks for how it ended: `--outcome offer|rejected|ghosted`, or `--outcome next-round
+  --interview <day>` for another round (the status stays `interview`).
+- **Agenda.** The desk's state carries `agenda` (`lib/applications.mjs buildAgenda`): follow-ups, interviews,
+  outcomes and ghosts, each `overdue`, `today` or `week`.
+- **Calendar.** Interviews and follow-up dates are an iCal feed at `/calendar.ics?token=…`, all-day events with
+  stable ids, so a calendar app subscribed to it keeps them updated. The token is `ICS_TOKEN` from the environment,
+  or the first 32 hex characters of an HMAC-SHA256 of `PASSPHRASE` with the text `desk-ics-feed`, so the passphrase
+  is never in the URL. The full path is `icsPath` in the desk's state (`/api/state`, behind the login); a logged-in
+  session or the `MCP_TOKEN` bearer also reads the feed without the token.
 
 ## Honesty flags in the data
 
