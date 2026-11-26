@@ -1,0 +1,13 @@
+node_modules/
+.env
+*.pdf
+!cv/sent/*.pdf
+!cv/master/*.pdf
+Job-Scan-App/jobscan/data/
+profile/out/
+profile/.sync-base.json
+cv/out/
+Int-Prep/data/
+Int-Prep/brian-brennt/content/today.json
+Int-Prep/brian-brennt/content/targets.json
+.DS_Store
