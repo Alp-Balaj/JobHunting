@@ -703,3 +703,18 @@ select.st-rejected, select.st-declined, select.st-ghosted, select.st-withdrawn {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
   .spin, .run-ic { animation: none !important; }
 }
+
+/* ── Jobs triage queue ── */
+.job.fresh::after { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--tint); }
+.job-facts { display: flex; flex-wrap: wrap; gap: 0 12px; margin-top: 2px; font-size: 0.8125rem; color: var(--ink); font-weight: 500; }
+.job-facts span + span::before { content: "·"; margin-right: 12px; color: var(--ink-3); font-weight: 400; }
+.job-why { display: flex; flex-wrap: wrap; gap: 0 10px; margin-top: 2px; font-size: 0.8125rem; color: var(--ink-3); }
+.job-why .why-have { color: var(--have); }
+.job-why .why-miss { color: var(--gap); }
+.job-why .why-none { color: var(--ink-3); }
+.insp-body .job-facts, .insp-body .job-why { margin-top: 8px; }
+.insp-triage kbd { margin-left: 4px; font-size: 0.75rem; }
+.kh { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; margin-top: 8px; }
+.kh h3 { margin: 12px 0 6px; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-3); }
+.kh-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 0.875rem; }
+@media (max-width: 640px) { .kh { grid-template-columns: 1fr; } }

@@ -133,6 +133,26 @@ function masterInfo() {
   return { exists: true, updated: st.mtime.toISOString(), size: st.size };
 }
 
+// What a card shows beside the title, from data the scan or the description already holds; nothing when neither says it.
+const CUR = { USD: '$', EUR: '€', GBP: '£' };
+const kfmt = (n, c) => { const v = Number(n); if (!Number.isFinite(v) || v <= 0) return ''; return `${c}${v >= 1000 ? `${Math.round(v / 100) / 10}k` : v}`; };
+function salaryText(row, text) {
+  const s = row.salary;
+  if (s && typeof s === 'object' && (s.min || s.max)) {
+    const code = String(s.currency || '').toUpperCase(); const c = CUR[code] ?? (code ? `${code} ` : '');
+    const a = kfmt(s.min, c); const b = kfmt(s.max, c); const per = /hour/i.test(String(s.period || '')) ? '/h' : '';
+    return (a && b && a !== b ? `${a}–${b}` : a || b) + per;
+  }
+  const m = /(?:[€$£]|\b(?:EUR|USD|GBP)\s?)\s?\d{2,3}(?:[,.]\d{3})?\s?[kK]?\s?(?:-|–|—|to)\s?(?:[€$£]\s?)?\d{2,3}(?:[,.]\d{3})?\s?[kK]?(?:\s?(?:EUR|USD|GBP|€|\$|£))?/.exec(String(text || '').slice(0, 20000));
+  return m ? m[0].replace(/\s+/g, ' ').trim() : '';
+}
+function timezoneText(text) {
+  const t = String(text || '').slice(0, 20000); const out = [];
+  for (const re of [/\b(?:UTC|GMT)\s?[+-]\s?\d{1,2}(?::\d{2})?\b/gi, /\b(?:CET|CEST|EET|EEST|EST|EDT|PST|PDT|CST|IST)\b(?=\s+(?:time\s?zone|hours|overlap))/g, /\b(?:EU|EMEA|European|US|North American|APAC|Americas)\s+(?:time\s?zones?|hours)\b/gi]) for (const m of t.matchAll(re)) { const v = m[0].replace(/\s+/g, ' ').trim(); if (!out.some((x) => x.toLowerCase() === v.toLowerCase())) out.push(v); }
+  return out.slice(0, 2).join(' / ');
+}
+const triageSlug = (company, apps) => { const base = String(company || 'application').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'application'; let s = base; for (let n = 2; apps.some((a) => a.slug === s) || existsSync(path.join(P.cv, 'applications', `${s}.tex`)); n++) s = `${base}-${n}`; return s; };
+
 function state() {
   const scan =readJson(path.join(P.jobscan, 'data', 'jobs.json'), { scannedAt: null, stats: [], jobs: [] });
   const gaps = readJson(path.join(OUT_DIR, 'gaps.json'), { jobs: [], backlog: [], generatedAt: null });
@@ -176,6 +196,7 @@ function state() {
       tailored: cvv?.cvSource === 'tailored',
       wanted: !!s.wanted, hidden: !!s.hidden || muted, muted, note: s.note || '',
       elig: { level: elig.level, reason: elig.reason, signals: elig.signals },
+      salary: salaryText(j, d?.text) || null, tz: timezoneText(`${j.location} ${d?.text ?? ''}`) || null,
       score: jobScore({ level: elig.level, coverage: g?.coverage ?? null, postedAt: j.postedAt, firstSeen: j.firstSeen }),
     };
   });
@@ -549,6 +570,39 @@ async function action(body) {
       let u; try { u = new URL(String(body.url || '').trim()); } catch { throw fail(400, 'that is not a link'); }
       if (!/^https?:$/.test(u.protocol) || u.href.length > 2000) throw fail(400, 'the link must be http(s)');
       return run(`Detect the ATS behind ${u.hostname}`, [{ ...node(P.jobscan, 'detect-ats.mjs', u.href), optional: true }]);
+    }
+    case 'shortlist-bulk': {
+      // Hide (or unhide) a set of postings at once: every posting of one company, and its undo.
+      const keys = Array.isArray(body.keys) ? body.keys.map(String) : []; if (!keys.length || keys.length > 2000 || !keys.every((k) => /^[0-9a-f]{16}$/.test(k))) throw fail(400, 'bad keys');
+      const sl = shortlist(); const now = new Date().toISOString();
+      for (const key of keys) { const cur = sl[key] || {}; cur.hidden = !!body.hidden; cur.updated = now; if (!cur.wanted && !cur.hidden && !cur.note) delete sl[key]; else sl[key] = cur; }
+      saveShortlist(sl);
+      return { sync: true, state: st() };
+    }
+    case 'app-record': {
+      // MINIMAL stand-in for integration/record-an-application-in-one-click-f: same name and payload ({ idx, status: applied|saved }); that branch's fuller version replaces this one.
+      const idx = body.idx; if (!Number.isInteger(idx) || idx < 1) throw fail(400, 'bad idx');
+      const status = normalizeStatus(body.status); if (status !== 'applied' && status !== 'saved') throw fail(400, 'status is applied or saved');
+      const row = readJson(path.join(P.jobscan, 'data', 'jobs.json'), { jobs: [] }).jobs[idx - 1]; if (!row?.url) throw fail(404, `no posting #${idx}`);
+      const apps = loadApplications(); const hit = apps.find((a) => postingKey(a.url) === postingKey(row.url));
+      if (hit) {
+        const prevStatus = hit.status;
+        if (status === 'saved' || prevStatus !== 'saved') return { sync: true, state: st(), created: false, unchanged: true, slug: hit.slug, prevStatus };
+        touchStatus(hit, 'applied'); saveApplications(apps); await pushTargets(pipeline);
+        return { sync: true, state: st(), created: false, slug: hit.slug, prevStatus };
+      }
+      const today = todayStr();
+      apps.unshift({ slug: triageSlug(row.company || row.title, apps), company: String(row.company ?? ''), title: String(row.title ?? ''), url: row.url, source: row.source ?? null, posting: idx, origin: 'job', created: today, status, updated: today, ...(status === 'applied' ? { sent: today } : {}), cv: null, have: [], committed: [] });
+      saveApplications(apps); await pushTargets(pipeline);
+      return { sync: true, state: st(), created: true, slug: apps[0].slug };
+    }
+    case 'app-unrecord': {
+      // Same stand-in contract: take back a recording that has no CV file of its own and no commitments.
+      const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw fail(400, 'bad slug');
+      const a = loadApplications().find((x) => x.slug === slug); if (!a) throw fail(404, 'no such application');
+      if (!a.origin || existsSync(path.join(P.cv, 'applications', `${slug}.tex`)) || (a.committed ?? []).length) throw fail(409, 'This application has its own CV or commitments; delete it from Applications instead');
+      removeApplication(slug); await pushTargets(pipeline);
+      return { sync: true, state: st() };
     }
     case 'shortlist': {
       const key = String(body.key || ''); if (!/^[0-9a-f]{16}$/.test(key)) throw Object.assign(new Error('bad key'), { code: 400 });
