@@ -5,20 +5,23 @@ skills are **have / learning / not-yet**, and the scripts that connect the
 other three repos.
 
 ```
-jobscan ──► postings ──► gaps.mjs ──► backlog ──► brian-brennt (learn)
-                            │                          │
-                            ▼                          ▼  hearing beaten + evidence
-                        tailor.mjs ──► cv/applications/<company>.tex    promote.mjs ──► have
-                                                                           │
-                                                   render-skills.mjs ◄─────┘ ──► cv/content/skills.tex
+jobscan ──► postings ──► rank vs master CV ──► /apply: saved ──► applied ──► track (follow-ups, interviews)
+                │
+                └─ only when Alp asks:  gaps.mjs ─► tailor.mjs ─► cv/applications/<company>.tex ─► brian-brennt (learn)
+                                                                                     promote.mjs ──► have
+                                                                                         │
+                                                         render-skills.mjs ◄─────────────┘ ──► cv/content/skills.tex
 ```
 
 ## The flow
 
-Find posting → start the application with the master CV (`cv/master/master-cv.pdf`,
-one PDF on the desk, the default for every application) → fit assessment, cover
-letter, likely questions → Alp submits and marks it sent, which freezes the CV
-used into `cv/sent/`.
+Default: find (scan; eligible-remote from Kosovo only) → rank against the master CV
+(`cv/master/master-cv.pdf`, one PDF on the desk, the CV for every application) →
+`/apply` checks fit and eligibility and records the application as `saved`
+(`tailor.mjs <n> --slug x --master`, or `start_application` on the desk; `cv: null`
+means the master CV) → Alp clicks apply on the site and marks it `applied`, which freezes
+the CV used into `cv/sent/` → track: follow-ups, ghosting, interview dates and outcomes
+(`track.mjs`, see "Applications after sending"). Master mode lists and commits nothing new.
 
 Tailoring is optional, only when Alp asks for a CV written for one posting. Then
 `tailor.mjs <n> --slug x --fit` puts everything the posting asks for on that
@@ -26,8 +29,7 @@ application's CV; each skill Alp lacks flips to `learning`, gets a skeleton pack
 if the game does not teach it yet, and is recorded against the application in
 `applications.yml`. brian-brennt shows those as "Before the interview" and
 sprints toward the nearest interview date (`track.mjs`). A tailored CV, when one
-exists for an application, is used instead of the master. Master mode
-(`tailor.mjs <n> --slug x --master`) lists and commits nothing new.
+exists for an application, is used instead of the master.
 
 A tailored CV is meant to go out as it is, and is different for every posting. A zero-token relevance step
 (`lib/relevance.mjs`) weighs each skill the posting names (1, +2 when the title says it, up to +2 by how often the
@@ -117,16 +119,17 @@ could not do by hand. To reach it from a phone or another machine see
 ## Daily
 
 ```bash
-cd ../Job-Scan-App/jobscan && node scan.mjs && node fetch-jd.mjs --since 3
-cd ../../profile && node gaps.mjs --push        # → out/gaps.md, out/backlog.md, brian-brennt/content/today.json
+cd ../Job-Scan-App/jobscan && node scan.mjs
+node fetch-jd.mjs --ids <n,n,n>      # descriptions of the new eligible/likely rows
+cd ../../profile && node track.mjs --due && node track.mjs   # follow-ups due, stale, ghosted?; interviews
 ```
 
-Read `out/backlog.md`. The top rows are what the market asks for most that is
-not on the CV. Then open brian-brennt: its home screen shows the same list and
-a Drill button for every skill that already has a tier.
-
-In Claude Code, from this folder: `/daily` does the above and shortlists;
-`/apply <n>` prepares one application; `/learn <id>` writes a pack for a gap.
+In Claude Code, from the repo root: `/daily` does the above, ranks the new postings
+against the master CV and shortlists with a one-line why each; `/apply <n>` checks fit
+and eligibility, drafts a cover note or form answers if asked, and records the
+application as `saved`; `/learn <id>` writes a pack for a skill Alp chose to learn.
+The gap analysis (`gaps.mjs`, `out/backlog.md`) and brian-brennt's backlog are on
+demand, for when Alp wants to study toward the market.
 
 ## Scripts
 
