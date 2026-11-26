@@ -368,7 +368,7 @@ async function action(body) {
         if (body.status === 'sent' && a.status !== 'sent') { try { freezePdf(pipeline, a); } catch (e) { throw Object.assign(e, { code: 409 }); } }
         touchStatus(a, body.status);
       }
-      if (body.interview !== undefined) { if (body.interview !== null && !DATE.test(body.interview)) throw Object.assign(new Error('bad date'), { code: 400 }); a.interview = body.interview; if (body.interview && body.status === undefined && ['drafted', 'sent'].includes(a.status)) touchStatus(a, 'interview'); }
+      if (body.interview !== undefined) { if (body.interview !== null && !isDay(body.interview)) throw Object.assign(new Error('bad date'), { code: 400 }); a.interview = body.interview; if (body.interview && body.status === undefined && ['drafted', 'sent'].includes(a.status)) touchStatus(a, 'interview'); }
       if (body.note !== undefined) a.note = String(body.note).slice(0, 2000);
       saveApplications(apps); await pushTargets(pipeline);
       return { sync: true, state: st() };
