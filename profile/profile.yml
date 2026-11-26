@@ -6,11 +6,12 @@
 #   Int-Prep (../Int-Prep/brian-brennt) teaches what the gap analysis finds
 #
 # skills.yml holds the skills and their state. This file holds the person.
-# History confirmed by Alp on 2026-11-02 (pasted from his employment history).
+# Matches the CV (Alp Balaj-CV.pdf), the only CV Alp applies with. Title: Full-Stack Engineer.
 
 candidate:
   name: Alp Balaj
-  location: Prishtinë, Kosovo
+  title: Full-Stack Engineer
+  location: Pristina, Kosovo
   timezone: Europe/Belgrade
   email: alpbalaj1203@gmail.com
   phone: "+383 44 199 827"
@@ -27,62 +28,45 @@ languages:
 # describes it. `skills` are skill ids from skills.yml that this role is
 # evidence for.
 history:
-  - employer: Darn
-    role: Software Developer (Python)    # fully Python, corrected by Alp 2026-11-14
-    from: 2026-04-26
-    to: present
-    block: content/experience/darn.tex
-    skills: [python, fastapi, postgres, redis, docker, kafka, microservices, rest, auth, git,
-             message-queues, agile, system-design, sql, unit-testing, llm-integration]
-    confirmed: true
-
-  - employer: Moveo
-    role: Software Developer (.NET, Angular)
-    from: 2024-08
-    to: present
-    block: content/experience/moveo.tex
-    skills: [csharp, dotnet, angular, mssql, postgres, mongodb, redis, elasticsearch, docker, kafka, aws,
-             microservices, rest, auth, css, git, azure, cicd, message-queues, agile, mentoring, system-design,
-             ai-agents, sql, unit-testing, e2e-testing]
-    confirmed: true
-
   - employer: InterAdria
-    role: Software Developer (.NET, Angular)
-    from: 2022-03
-    to: 2024-08
+    role: Software Engineer
+    from: 2023-06
+    to: present
     block: content/experience/interadria.tex
-    skills: [csharp, dotnet, angular, mssql, sql, rest, websockets, azure, system-design]
-    confirmed: true
+    skills: [angular, rxjs, scss, css, csharp, dotnet, aspnet-core, dotnet-framework, ef-core, rest, websockets, quartz, serilog,
+             auth, active-directory, python, sql, mssql, ssrs, query-optimization, data-migration, git, docker, cicd,
+             github-actions, azure-devops, tfs, jira, capacitor, mentoring]
+    confirmed: true     # matches the CV (Alp Balaj-CV.pdf), 2026-11-26; InterAdria is the only employer
 
 # Bullets inside each block are tagged \tb{skill-ids}{...}; an application
 # with \trimbullets keeps only the bullets tagged with a skill the posting
 # names. Tags are checked against skills.yml by test.mjs.
 
 projects:
-  - name: AI Agent Orchestrator
+  - name: The ORC
     block: content/projects/orchestrator.tex
-    url: ""              # TODO: publish the repo; block still says YOURREPO
-    skills: [csharp, ai-agents, cli-tooling]
-  - name: Cooked (BSc thesis)
+    url: "https://github.com/Alp-Balaj"      # CV links GitHub; repo name not on the CV, fill in
+    skills: [typescript, electron, react, claude-code, ai-agents]
+  - name: Cooked!
     block: content/projects/recipe-app.tex
     url: "https://cooked.up.railway.app"
-    skills: [llm-integration, rest, postgres, python]
-  - name: EasyTrack - EZT
+    skills: [csharp, dotnet, postgres, react, typescript, state-mgmt, llm-integration, gemini-api, vision-models]
+  - name: EasyTrack
     block: content/projects/expense-tracker.tex
     url: "https://easytrack.up.railway.app"
-    skills: [typescript, react, rest, javascript, css, ai-agents, auth]
-  - name: Brian Tasks
-    block: content/projects/brian-tasks.tex
-    url: "https://github.com/Alp-Balaj/brian-tasks"
-    skills: [typescript, nodejs, react, postgres, ai-agents, system-design]
-  - name: Dotfiles
-    block: content/projects/dotfiles.tex
-    url: "https://github.com/Alp-Balaj/Dotfiles"   # private at the moment
-    skills: [linux, bash]
+    skills: [aspnet-core, ef-core, postgres, react, typescript, tailwind, mcp, ai-agents, auth]
+  - name: SiteFactory
+    block: content/projects/sitefactory.tex
+    url: "https://github.com/Alp-Balaj"      # CV links GitHub; repo name not on the CV, fill in
+    skills: [javascript, nodejs, astro, e2e-testing, cloudflare, claude-api, vision-models]
+  - name: AI Agent Framework Studies
+    block: content/projects/ai-agent-studies.tex
+    url: ""
+    skills: [rag, langchain, crewai, ai-agents]
 
 education:
-  - BSc Computer Science, University of Business and Technology (UBT), Prishtinë
-  - React Developer Certificate, Bit Academy
+  - BSc Computer Science and Engineering, UBT (University for Business and Technology), Oct 2026
+  - React & JavaScript 5-month development course, BIT Academy, Jun 2024
 
 # What the CV may say. tailor.mjs and render-skills.mjs implement these.
 rules:
