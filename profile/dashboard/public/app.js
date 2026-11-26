@@ -23,6 +23,7 @@ const until = (iso) => { const n = daysTo(iso); return n === 0 ? 'today' : n ===
 const posted = (iso) => { if (!isDay(iso)) return ''; const n = -daysTo(iso); return n <= 0 ? 'Today' : n === 1 ? 'Yesterday' : n < 14 ? `${n} d ago` : shortDate(iso); };
 
 const ICONS = {
+  chart: '<path d="M3 3v18h18"/><path d="M7 16v-4"/><path d="M12 16V8"/><path d="M17 16v-7"/>',
   grid: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
   briefcase: '<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect x="2" y="6" width="20" height="14" rx="2"/>',
   send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
@@ -53,7 +54,7 @@ const ICONS = {
 };
 const I = (name, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 const CHEV = '<svg class="chev" viewBox="0 0 13 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0.5 0 12.5 50 0.5 100" vector-effect="non-scaling-stroke"/></svg>';
-const TABS = [['overview', 'Overview', 'grid', 'Home'], ['jobs', 'Jobs', 'briefcase'], ['companies', 'Companies', 'building', 'Firms'], ['sources', 'Sources', 'rss', 'Feeds'], ['applications', 'Applications', 'send', 'Applied'], ['cvs', 'CVs', 'file'], ['profile', 'Profile', 'user'], ['learning', 'Learning', 'cap', 'Learn'], ['skills', 'Skills', 'layers']];
+const TABS = [['overview', 'Overview', 'grid', 'Home'], ['jobs', 'Jobs', 'briefcase'], ['companies', 'Companies', 'building', 'Firms'], ['sources', 'Sources', 'rss', 'Feeds'], ['applications', 'Applications', 'send', 'Applied'], ['stats', 'Stats', 'chart'], ['cvs', 'CVs', 'file'], ['profile', 'Profile', 'user'], ['learning', 'Learning', 'cap', 'Learn'], ['skills', 'Skills', 'layers']];
 
 let S = null;                 // server state
 let sel = null;               // the posting open in the inspector (job key)
@@ -313,7 +314,7 @@ function render() {
   const name = TABS.some(([id]) => id === tab) ? tab : 'overview';
   const view = $('#view');
   paintNav(name); paintScan(); paintAbout();
-  const fn = { overview: viewOverview, jobs: viewJobs, companies: viewCompanies, sources: viewSources, applications: viewApplications, cvs: viewCvs, profile: viewProfile, learning: viewLearning, skills: viewSkills }[name];
+  const fn = { overview: viewOverview, jobs: viewJobs, companies: viewCompanies, sources: viewSources, applications: viewApplications, stats: () => window.DeskStats.view(), cvs: viewCvs, profile: viewProfile, learning: viewLearning, skills: viewSkills }[name];
   keepFocus(view, () => { view.innerHTML = fn(arg); if (name === 'cvs') fillCv(); if (name === 'profile') fillPf(); });
   if (name === 'cvs') loadCv();
   if (name === 'profile') loadPf();
