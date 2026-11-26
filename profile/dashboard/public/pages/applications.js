@@ -74,6 +74,9 @@ const SOURCE_LABEL = { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby',
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CT_FIELDS = ['name', 'role', 'email', 'link'];
 let apPop = false; let boardStage = null; let drawerFor = null; let drawerTab = 'overview'; let apReturn = null;
+let landed = null;                                            // slug of the card just dropped in a new column: it settles in once
+let noteSaved = null;                                         // slug whose note was just saved: the notes tab says so until it is typed in again
+const noteSaving = new Map();                                 // slug → the note text on its way to the server
 const apDraft = new Map();                                    // slug → contacts being edited and not yet saved
 const apSalDraft = new Map();                                 // slug → salary fields being edited and not yet saved
 let archOpen = false; try { archOpen = localStorage.getItem('desk-apps-archived') === '1'; } catch { /* private window */ }
@@ -153,7 +156,7 @@ function toolbar(ap, sources) {
   return `<div class="toolbar ap-bar">
     <div class="search">${I('search')}<input type="search" id="ap-q" value="${esc(ap.q)}" placeholder="Search company, title, notes, log" aria-label="Search applications" autocomplete="off" spellcheck="false"></div>
     <div class="seg" role="group" aria-label="View">${view('board', 'Board', 'grid')}${view('table', 'Table', 'table')}</div>
-    ${ap.view === 'table' ? `<button class="btn${ap.arch ? ' on' : ''}" id="ap-arch-btn" data-act="ap-arch" aria-pressed="${!!ap.arch}">${I('archive')}Show archived</button>` : ''}
+    ${(() => { const on = ap.view === 'table' ? !!ap.arch : archOpen; return `<button class="btn${on ? ' on' : ''}" id="ap-arch-btn" data-act="ap-arch" aria-pressed="${on}">${I('archive')}${on ? 'Hide' : 'Show'} archived</button>`; })()}
     <div class="ap-pop-wrap"><button class="btn${n ? ' on' : ''}" id="ap-filter-btn" data-act="ap-filters" aria-expanded="${apPop}" aria-controls="ap-pop">${I('filter')}Filters${n ? ` <span class="num">${n}</span>` : ''}</button>${apPop ? popover(ap, sources) : ''}</div>
     <div class="ap-sort"><label for="ap-sort">Sort</label><select id="ap-sort" data-ap="sort">${Object.entries(AP_SORT_LABEL).map(([k, text]) => `<option value="${k}"${ap.sort === k ? ' selected' : ''}>${text}</option>`).join('')}</select><button class="btn icon" id="ap-dir" data-act="ap-dir" aria-label="${ap.dir === 'asc' ? 'Ascending' : 'Descending'}, switch direction" title="${ap.dir === 'asc' ? 'Ascending' : 'Descending'}">${I(ap.dir === 'asc' ? 'up' : 'down')}</button></div>
   </div>`;
@@ -173,8 +176,9 @@ function board(list) {
   for (const a of list) groups[colOf(a)]?.push(a);
   const stage = cols.includes(boardStage) ? boardStage : (cols.find((c) => groups[c].length) || cols[0]);   // the one column a phone shows
   const name = (c) => (c === 'archived' ? 'Archived' : label(c));
-  return `<div class="seg ap-stages" role="group" aria-label="Stage">${cols.map((c) => `<button id="ap-stage-${c}" data-act="ap-stage" data-stage="${c}" aria-pressed="${stage === c}" class="${stage === c ? 'active' : ''}">${name(c)} <span class="num n">${groups[c].length}</span></button>`).join('')}</div>
-  <div class="ap-board">${cols.map((c) => column(c, groups[c], stage, name(c))).join('')}</div>`;
+  // The phone's chip row: one stage at a time. Archived has its own fold here, since the column head is hidden on a phone.
+  return `<div class="ap-stages"><div class="seg ap-stage-seg" role="group" aria-label="Stage">${cols.map((c) => `<button id="ap-stage-${c}" data-act="ap-stage" data-stage="${c}" aria-pressed="${stage === c}" class="${stage === c ? 'active' : ''}">${name(c)} <span class="num n">${groups[c].length}</span></button>`).join('')}</div>${stage === 'archived' ? `<button class="btn quiet small" id="ap-arch-toggle-m" data-act="ap-arch-toggle" aria-expanded="${archOpen}">${archOpen ? 'Hide' : 'Show'} archived</button>` : ''}</div>
+  <div class="ap-board${archOpen ? ' arch-open' : ''}">${cols.map((c) => column(c, groups[c], stage, name(c))).join('')}</div>`;
 }
 function column(c, items, stage, name) {
   const arch = c === 'archived'; const open = !arch || archOpen;
@@ -185,16 +189,20 @@ function column(c, items, stage, name) {
 }
 function card(a) {
   const slug = esc(a.slug); const n = a.committedSkills?.length || 0; const ago = sinceAct(a); const day = appDay(a);
-  return `<article class="ap-card" draggable="true" data-card="${slug}" data-open="${slug}" tabindex="0" aria-label="${esc(`${a.company}, ${a.title}`)}">
-    <div class="ap-card-top">${sourceChip(a)}${a.archived ? '<span class="chip">Archived</span>' : ''}</div>
+  const settle = landed === a.slug ? ' anim-pop-down' : ''; if (landed === a.slug) landed = null;
+  // Company and role first; one meta line (dates); the interview and the health flags on their own row, the move below.
+  const iv = isDay(a.interview) ? `<span class="chip learning">${I('calendar')}Interview ${shortDate(a.interview)}, ${until(a.interview)}</span>` : '';
+  return `<article class="ap-card${settle}" draggable="true" data-card="${slug}" data-open="${slug}" tabindex="0" aria-label="${esc(`${a.company}, ${a.title}`)}">
+    <div class="ap-card-top">${iv}${sourceChip(a)}${a.archived ? '<span class="chip">Archived</span>' : ''}</div>
     <div class="title ap-card-co">${esc(a.company)}</div>
     <div class="ap-card-title">${esc(a.title)}</div>
-    <div class="sub">${isDay(day) ? `${a.sent ? 'Applied' : 'Created'} ${shortDate(day)}` : 'Not sent yet'}${ago ? `, last activity ${ago}` : ''}</div>
-    ${isDay(a.interview) ? `<div class="ap-card-iv">${I('calendar')}Interview ${shortDate(a.interview)}, ${until(a.interview)}</div>` : ''}
+    <div class="sub ap-card-meta" title="${isDay(day) ? `${a.sent ? 'Applied' : 'Created'} ${shortDate(day)}` : 'Not sent yet'}${ago ? `, last activity ${ago}` : ''}">${isDay(day) ? `${a.sent ? 'Applied' : 'Created'} ${shortDate(day)}` : 'Not sent yet'}${ago ? `, last activity ${ago}` : ''}</div>
     ${healthChips(a)}
-    <div class="ap-card-foot"><span class="sub">${n ? plural(n, 'committed skill') : 'Nothing to learn'}</span><select id="mv-${slug}" class="ap-move" data-status="${slug}" aria-label="Move ${esc(a.company)} to">${S.statuses.map((s) => `<option value="${esc(s)}"${a.status === s ? ' selected' : ''}>${esc(label(s))}</option>`).join('')}</select></div>
+    <div class="ap-card-foot"><span class="sub">${n ? plural(n, 'committed skill') : 'Nothing to learn'}</span><span class="ap-card-move"><select id="mv-${slug}" class="ap-move" data-status="${slug}" aria-label="Move ${esc(a.company)} to">${S.statuses.map((s) => `<option value="${esc(s)}"${a.status === s ? ' selected' : ''}>${esc(label(s))}</option>`).join('')}</select>${moveBtn(a)}</span></div>
   </article>`;
 }
+// On a phone the stage is changed in a sheet: this button shows the current stage and opens it.
+const moveBtn = (a) => `<button class="btn small ap-move-open" data-act="ap-move-open" data-slug="${esc(a.slug)}" aria-label="Move ${esc(a.company)}, now ${esc(label(a.status))}">${esc(label(a.status))}${I('down')}</button>`;
 
 function table(list, ap) {
   const showArch = !!ap.arch || CLOSED.includes(ap.status);
@@ -206,7 +214,7 @@ function table(list, ap) {
   const row = (a) => `<div class="ap-tr${archivedOf(a) ? ' is-arch' : ''}" role="row" data-open="${esc(a.slug)}" tabindex="0">
     <div class="ap-cell ap-who" role="cell"><div class="title clip">${esc(a.company)}</div><div class="sub clip">${esc(a.title)}</div>${healthChips(a)}</div>
     ${cell('Source', sourceChip(a) || dash, ' ap-c-src')}
-    ${cell('Status', `<select class="st st-${esc(a.status)}" id="st-${esc(a.slug)}" data-status="${esc(a.slug)}" aria-label="Status of the ${esc(a.company)} application">${S.statuses.map((s) => `<option value="${esc(s)}"${a.status === s ? ' selected' : ''}>${esc(label(s))}</option>`).join('')}</select>`)}
+    ${cell('Status', `<select class="st st-${esc(a.status)} ap-move" id="st-${esc(a.slug)}" data-status="${esc(a.slug)}" aria-label="Status of the ${esc(a.company)} application">${S.statuses.map((s) => `<option value="${esc(s)}"${a.status === s ? ' selected' : ''}>${esc(label(s))}</option>`).join('')}</select>${moveBtn(a)}`)}
     ${cell('Applied', isDay(appDay(a)) ? shortDate(appDay(a)) : dash)}
     ${cell('Last activity', sinceAct(a) || dash)}
     ${cell('Interview', isDay(a.interview) ? `${shortDate(a.interview)}<span class="sub"> ${until(a.interview)}</span>` : dash)}
@@ -228,7 +236,7 @@ function paintAppDrawer(slug) {
     apReturn = null; drawerFor = null; return;
   }
   const fresh = drawerFor !== a.slug; drawerFor = a.slug;
-  if (fresh) drawerTab = 'overview';
+  if (fresh) { drawerTab = 'overview'; noteSaved = null; }
   keepFocus(el, () => { el.innerHTML = appDrawer(a); });
   el.hidden = false;
   if (fresh) $('#dr-title', el)?.focus({ preventScroll: true });
@@ -241,8 +249,8 @@ function appDrawer(a) {
     <h2 class="insp-title" id="dr-title" tabindex="-1">${esc(a.company)}</h2>
     <p class="insp-co"><span>${esc(a.title)}</span>${sourceChip(a)}</p>
     <div class="insp-actions">${a.url ? `<a class="btn small" href="${href(a.url)}" target="_blank" rel="noopener noreferrer">${I('external')}Posting</a>` : ''}${a.companyKey ? `<a class="btn small" href="#companies/${esc(a.companyKey)}">${I('building')}Company</a>` : ''}</div>
-    <div class="seg ap-dr-tabs" role="group" aria-label="Sections">${tabs.map(([id, text]) => `<button id="dr-tab-${id}" data-act="ap-dr-tab" data-tab="${id}" aria-pressed="${drawerTab === id}" class="${drawerTab === id ? 'active' : ''}">${text}</button>`).join('')}</div>
-    ${body}
+    <div class="seg ap-dr-tabs" role="tablist" aria-label="Sections">${tabs.map(([id, text]) => { const on = drawerTab === id; return `<button type="button" id="dr-tab-${id}" role="tab" aria-selected="${on}" aria-controls="dr-panel" tabindex="${on ? 0 : -1}" data-act="ap-dr-tab" data-tab="${id}" class="${on ? 'active' : ''}">${text}</button>`; }).join('')}</div>
+    <div class="ap-dr-panel" id="dr-panel" role="tabpanel" aria-labelledby="dr-tab-${drawerTab}">${body}</div>
   </div>`;
 }
 function overviewTab(a) {
@@ -251,13 +259,13 @@ function overviewTab(a) {
   const archNote = a.archived ? 'Archived: out of the open columns and the countdown. Nothing is deleted.'
     : archivedOf(a) ? `It is ${esc(label(a.status).toLowerCase())}, so it sits in Archived. Set an open stage to bring it back.`
       : 'Archiving takes it out of the open columns and the countdown. Nothing is deleted.';
-  const archBtn = a.archived ? `<button class="btn" data-act="ap-archive" data-slug="${s}" data-val="0">${I('archive')}Unarchive</button>`
-    : archivedOf(a) ? '' : `<button class="btn" data-act="ap-archive" data-slug="${s}" data-val="1">${I('archive')}Archive</button>`;
+  const archBtn = a.archived ? `<button class="btn quiet" data-act="ap-archive" data-slug="${s}" data-val="0">${I('archive')}Unarchive</button>`
+    : archivedOf(a) ? '' : `<button class="btn quiet" data-act="ap-archive" data-slug="${s}" data-val="1">${I('archive')}Archive</button>`;
   const ctRows = apDraft.get(a.slug) || a.contacts || [];
   const ctHtml = ctRows.map((c, i) => `<div class="ap-ct" data-ct-row>${CT_FIELDS.map((f) => `<div class="field"><label for="ct-${s}-${i}-${f}">${cap(f)}</label><input type="${f === 'email' ? 'email' : f === 'link' ? 'url' : 'text'}" id="ct-${s}-${i}-${f}" data-f="${f}" value="${esc(c[f] || '')}" maxlength="${f === 'link' ? 500 : 160}" autocapitalize="off" spellcheck="false"></div>`).join('')}<button class="btn small quiet danger" data-act="ap-ct-del" data-slug="${s}" data-i="${i}">Remove contact</button></div>`).join('');
   const saved = (a.contacts || []).length ? `<ul class="ap-ct-view">${a.contacts.map((c) => `<li><b>${esc(c.name || 'Contact')}</b>${c.role ? `<span class="sub">${esc(c.role)}</span>` : ''}${EMAIL.test(c.email || '') ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : ''}${c.link ? `<a href="${href(c.link)}" target="_blank" rel="noopener noreferrer">${I('external')}Link</a>` : ''}</li>`).join('')}</ul>` : '';
   return `
-  <section class="insp-sec"><div class="ap-dr-grid">
+  <section class="insp-sec"><h3>Stage and dates</h3><div class="ap-dr-grid">
     <div class="field"><label for="dr-st-${s}">Status</label><select id="dr-st-${s}" class="st st-${esc(a.status)}" data-status="${s}">${S.statuses.map((x) => `<option value="${esc(x)}"${a.status === x ? ' selected' : ''}>${esc(label(x))}</option>`).join('')}</select></div>
     <div class="field"><label for="dr-iv-${s}">Interview</label><input type="date" id="dr-iv-${s}" data-interview="${s}" value="${esc(a.interview || '')}"></div>
     <div class="field"><label for="dr-fu-${s}">Follow up</label><input type="date" id="dr-fu-${s}" data-followup="${s}" value="${esc(a.followUp || '')}"></div>
@@ -285,7 +293,7 @@ function overviewTab(a) {
     ${hearingCount(a)}
     ${a.unlistedSkills?.length ? `<p class="sub" title="The posting names these and you lack them, but the CV this application goes out with does not list them">Also asked for, not on this CV: ${esc(a.unlistedSkills.map((x) => nm(x.name)).join(', '))}</p>` : ''}
   </section>
-  <section class="insp-sec"><h3>${a.archivedView ? 'Archived' : 'Archive'}</h3>
+  <section class="insp-sec ap-archive"><h3>${a.archivedView ? 'Archived' : 'Archive'}</h3>
     <p class="sub">${archNote}</p>
     <div class="insp-actions">${archBtn}${a.archivedView ? `<button class="btn danger" data-act="app-delete" data-slug="${s}">${I('trash')}Delete permanently</button>` : ''}</div>
   </section>`;
@@ -295,7 +303,7 @@ function notesTab(a) {
   const log = [...(a.log || [])].sort((x, y) => ts(y.at) - ts(x.at));
   return `<section class="insp-sec"><h3><label for="dr-note-${s}">Note</label></h3>
     <textarea id="dr-note-${s}" data-ap-note="${s}" maxlength="2000" rows="6" placeholder="Who you spoke to, what they asked, what is left to do">${esc(a.note || '')}</textarea>
-    <p class="sub">Saved when you leave the box.</p>
+    ${noteSaved === a.slug ? `<p class="ap-saved" role="status">${I('check')}Saved</p>` : '<p class="sub">Saved when you leave the box.</p>'}
   </section>
   <section class="insp-sec"><h3><label for="dr-log-${s}">Log</label></h3>
     <div class="ap-log-add"><input type="text" id="dr-log-${s}" data-ap-log="${s}" maxlength="1000" placeholder="A call, a reply, a date they gave you"><button class="btn small" data-act="ap-log-add" data-slug="${s}">Add</button></div>
@@ -317,7 +325,15 @@ function activityTab(a) {
 }
 
 // ── saving from the drawer ──
-const saveNote = (slug, text) => { const a = S.applications.find((x) => x.slug === slug); if (a && (a.note || '') !== text) act({ type: 'app-edit', slug, note: text }); };
+// Saved when the box is left. The change and blur events both call this: the second is a no-op while the first is on its way.
+async function saveNote(slug, text) {
+  const a = S.applications.find((x) => x.slug === slug);
+  if (!a || (a.note || '') === text || noteSaving.get(slug) === text) return;
+  noteSaving.set(slug, text);
+  const r = await act({ type: 'app-edit', slug, note: text });
+  noteSaving.delete(slug);
+  if (r?.state) { noteSaved = slug; render(); }
+}
 async function addLog(slug) {
   const text = $(`#dr-log-${slug}`)?.value.trim();
   if (!text) return toast('Write the entry first', { error: true });
@@ -350,7 +366,24 @@ async function saveContacts(slug) {
 async function moveApp(slug, status) {
   const a = S.applications.find((x) => x.slug === slug); if (!a || a.status === status) return;
   if (a.archived && !CLOSED.includes(status)) { const r = await act({ type: 'app-archive', slug, archived: false }); if (!r) return; }   // an open stage brings it back
-  act({ type: 'track', slug, status });   // a refused move (a sent PDF that cannot be frozen, say) is toasted by act()
+  if (!CLOSED.includes(status)) landed = slug;
+  const r = await act({ type: 'track', slug, status });   // a refused move is toasted by act(), which also reloads: the card goes back
+  if (!r && landed === slug) landed = null;
+}
+// The phone's sheet: one radio per stage and a full-width Update. It moves through moveApp, like the select does.
+function askMove(slug) {
+  const a = S.applications.find((x) => x.slug === slug); if (!a) return;
+  modal(`<form id="mv-form"><h2>Move ${esc(a.company)}</h2>
+    <p class="sheet-note">${esc(a.title)}. Closed outcomes go to Archived.</p>
+    <fieldset class="ap-opts"><legend class="sub">Stage</legend>${S.statuses.map((s) => `<label class="ap-opt"><input type="radio" name="mv-stage" value="${esc(s)}"${a.status === s ? ' checked' : ''}><span>${esc(label(s))}</span></label>`).join('')}</fieldset>
+    <div class="ap-sheet-foot"><button class="btn primary wide" type="submit">Update</button><button class="btn quiet wide" type="button" id="m-cancel">Cancel</button></div></form>`, (box) => {
+    $('#m-cancel', box).onclick = closeModal;
+    $('#mv-form', box).onsubmit = (e) => {
+      e.preventDefault(); const to = box.querySelector('[name=mv-stage]:checked')?.value;
+      closeModal(); if (to) moveApp(slug, to);
+    };
+    box.querySelector('[name=mv-stage]:checked')?.focus();
+  });
 }
 function dropOn(slug, col) {
   const a = S.applications.find((x) => x.slug === slug); if (!a) return;
@@ -373,7 +406,7 @@ function askArchiveAs(slug) {
   });
 }
 // Drag a card onto a column. The card's Move to select does the same from the keyboard and on a phone.
-document.addEventListener('dragstart', (e) => { const c = e.target.closest?.('[data-card]'); if (!c) return; e.dataTransfer.setData('text/plain', c.dataset.card); e.dataTransfer.effectAllowed = 'move'; c.classList.add('dragging'); });
+document.addEventListener('dragstart', (e) => { const c = e.target.closest?.('[data-card]'); if (!c) return; e.dataTransfer.setData('text/plain', c.dataset.card); e.dataTransfer.effectAllowed = 'move'; requestAnimationFrame(() => c.classList.add('dragging')); });   // after the drag image is taken: the ghost stays opaque
 document.addEventListener('dragend', () => { $$('.ap-card.dragging').forEach((c) => c.classList.remove('dragging')); $$('.ap-col.over').forEach((c) => c.classList.remove('over')); });
 document.addEventListener('dragover', (e) => {
   const col = e.target.closest?.('[data-col]'); if (!col || !e.dataTransfer || ![...e.dataTransfer.types].includes('text/plain')) return;
@@ -468,14 +501,15 @@ Object.assign(ACTS, {
   'app-cv': (d) => askAppCv(d.slug),
   'app-delete': (d) => askDeleteApp(d.slug),
   'ap-view': (d) => apSet({ view: d.view }),
-  'ap-filters': () => { apPop = !apPop; render(); },
+  'ap-filters': () => { apPop = !apPop; render(); (apPop ? $('#ap-f-status') : $('#ap-filter-btn'))?.focus(); },
+  'ap-move-open': (d) => askMove(d.slug),
   'ap-clear': () => apSet({ q: '', status: '', source: '', from: '', to: '' }),
   'ap-dir': () => apSet({ dir: AP().dir === 'asc' ? 'desc' : 'asc' }),
   'ap-sort': (d) => { const ap = AP(); apSet(d.key === ap.sort ? { dir: ap.dir === 'asc' ? 'desc' : 'asc' } : { sort: d.key, dir: d.key === 'company' ? 'asc' : 'desc' }); },
-  'ap-arch': () => apSet({ arch: AP().arch ? '' : '1' }),
-  'ap-stage': (d) => { boardStage = d.stage; if (d.stage === 'archived') { archOpen = true; saveArchOpen(); } render(); },
+  'ap-arch': () => { if (AP().view === 'table') apSet({ arch: AP().arch ? '' : '1' }); else { archOpen = !archOpen; saveArchOpen(); render(); } },
+  'ap-stage': (d) => { boardStage = d.stage; if (d.stage === 'archived') { archOpen = true; saveArchOpen(); } render(); document.querySelector('.ap-stage-seg .active')?.scrollIntoView({ inline: 'nearest', block: 'nearest' }); },
   'ap-arch-toggle': () => { archOpen = !archOpen; saveArchOpen(); render(); },
-  'ap-dr-tab': (d) => { drawerTab = d.tab; render(); },
+  'ap-dr-tab': (d) => { drawerTab = d.tab; noteSaved = null; render(); },
   'ap-close': () => closeApp(),
   'ap-archive': (d) => act({ type: 'app-archive', slug: d.slug, archived: d.val === '1' }),
   'ap-salary': (d) => saveSalary(d.slug),
@@ -493,4 +527,23 @@ Object.assign(ACTS, {
     act(body);
   },
   ghost: (d) => act({ type: 'track', slug: d.slug, status: 'ghosted', historyNote: d.days ? `no reply after ${d.days} days` : 'no reply' }),
+});
+
+// Keys the shared handler does not cover here: Escape closes the filter popover (app.js would only blur a field in it)
+// and hands focus back to its button; arrows move between the drawer's tabs; typing in a note clears "Saved".
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && $('#ap-pop') && $('#modal').hidden) {
+    e.preventDefault(); e.stopPropagation(); apPop = false; render(); $('#ap-filter-btn')?.focus();
+    return;
+  }
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target.getAttribute?.('role') === 'tab') {
+    const tabs = $$('[role=tab]', e.target.closest('[role=tablist]'));
+    const next = tabs[(tabs.indexOf(e.target) + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+    e.preventDefault(); next.focus(); next.click();
+  }
+}, true);
+document.addEventListener('input', (e) => {
+  if (e.target.dataset?.apNote === undefined || noteSaved !== e.target.dataset.apNote) return;
+  noteSaved = null;
+  $('.ap-saved')?.replaceWith(Object.assign(document.createElement('p'), { className: 'sub', textContent: 'Saved when you leave the box.' }));
 });
