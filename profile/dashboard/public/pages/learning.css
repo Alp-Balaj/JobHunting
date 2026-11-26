@@ -27,3 +27,32 @@
 @media (max-width: 860px) {
   .cmd { min-height: 36px; }
 }
+
+/* ───────────── polish: summary strip, per-CV meters, empty states ───────────── */
+.lr-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.lr-stat { display: flex; flex-direction: column; gap: 2px; padding: 12px 16px; border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-card), var(--edge); }
+.lr-n { font-family: var(--display); font-size: 1.6rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+.lr-l { font-size: 0.8125rem; color: var(--ink-2); }
+.lr-stat.learn .lr-n { color: var(--learn); }
+.lr-stat.have .lr-n { color: var(--have); }
+.lr-stat.gap .lr-n { color: var(--gap); }
+.lr-meter { display: flex; align-items: center; gap: 10px; margin: 6px 0 4px; }
+.lr-meter .track { flex: 1; max-width: 16rem; height: 8px; border-radius: 4px; }
+.lr-meter .track i { border-radius: 4px; }
+.lr-meter .track.have i { background: var(--have-fill); }
+.lr-frac { font-size: 0.8125rem; color: var(--ink-2); font-weight: 600; }
+/* bars grow in when a row first appears */
+.track i { @starting-style { width: 0; } }
+.lr-empty { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border-radius: var(--r-ctl); background: var(--well); }
+.lr-empty .sub { margin-top: 2px; max-width: 60ch; }
+.group-head .title { font-family: var(--display); }
+.rows > li { transition: background-color var(--dur-fast) var(--ease-out); }
+.market > li:hover { background: var(--well); }
+.cmd { transition: background-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
+.cmd:active { transform: scale(0.97); }
+.cmd:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+@container view (max-width: 640px) { .lr-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 860px) { .lr-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .lr-stat { padding: 10px 12px; } .lr-meter .track { max-width: none; } }
+@media (prefers-reduced-motion: reduce) { .cmd:active { transform: none; } }
+.card > .card-note { margin: 12px 0 0; }
+.card > .card-note.warn { color: var(--gap); }
