@@ -22,7 +22,8 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import * as yaml from 'js-yaml';
 import { ROOT, OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, urlKey, hasEvidence, evidenceShape, companyKey, inKosovo, slugify, todayStr } from '../lib/common.mjs';
 import { fetchHearings } from '../lib/brennt.mjs';
-import { loadApplications, saveApplications, upsertApplication, removeApplication, pushTargets, freezePdf, cvOf, attachCv, deleteCv, touchStatus, appHealth, STATUSES, CHANNELS } from '../lib/applications.mjs';
+import { loadApplications, saveApplications, upsertApplication, removeApplication, pushTargets, freezePdf, cvOf, effectiveCv, masterPath, attachCv, deleteCv, touchStatus, noteInterview, migrateApplicationsFile, normalizeStatus, appHealth, isDay, postingKey, FOLLOW_UP_NONE, STATUSES, CHANNELS } from '../lib/applications.mjs';
+import { computeStats } from '../lib/stats.mjs';
 import { eligibilityOf, jobScore } from '../lib/eligibility.mjs';
 import { hasPack, packPath, readManifest, teaches } from '../lib/packs.mjs';
 import { bundle, unbundle } from '../lib/state.mjs';
@@ -68,6 +69,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 // Chunks are joined as bytes and decoded once: decoding each chunk on its own turns a multi-byte
 // character that straddles a chunk boundary into U+FFFD. `max` is bytes.
 const readBody = (req, max = 2e6) => new Promise((resolve, reject) => { const chunks = []; let n = 0; req.on('data', (c) => { n += c.length; if (n > max) { reject(new Error('body too large')); req.destroy(); return; } chunks.push(c); }); req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8'))); req.on('error', reject); });
+// The same for raw bytes (a PDF): the buffer as it came, never decoded.
+const readBytes = (req, max) => new Promise((resolve, reject) => { const chunks = []; let n = 0; req.on('data', (c) => { n += c.length; if (n > max) { reject(Object.assign(new Error('body too large'), { code: 413 })); req.destroy(); return; } chunks.push(c); }); req.on('end', () => resolve(Buffer.concat(chunks))); req.on('error', reject); });
 
 function shortlist() { return readJson(SHORTLIST_FILE, {}); }
 function saveShortlist(s) { writeFileSync(SHORTLIST_FILE, JSON.stringify(s, null, 2) + '\n'); }
@@ -117,15 +120,31 @@ function cvFiles() {
   }).sort((a, b) => (a.updated < b.updated ? 1 : -1));
 }
 
+// The master CV (cv/master/master-cv.pdf): uploaded through PUT /api/master-cv, the default CV of every application.
+function masterInfo() {
+  const f = masterPath(pipeline);
+  if (!existsSync(f)) return { exists: false, updated: null, size: null };
+  const st = statSync(f);
+  return { exists: true, updated: st.mtime.toISOString(), size: st.size };
+}
+// Recording an application attaches the master CV (cv: null means "the master", see effectiveCv). Without an upload there
+// is nothing to attach, so say where to put one instead of recording silently without it. Applied: keep the PDF that went out.
+const NO_MASTER = 'No master CV uploaded yet. Upload it on the CVs tab (Master CV), then record this again.';
+function attachMasterTo(entry) {
+  if (!masterInfo().exists) throw fail(409, NO_MASTER);
+  if (entry.status === 'applied') { try { freezePdf(pipeline, entry); } catch (e) { throw fail(409, e.message); } }
+  else entry.cvUsed = 'master';
+}
+
 function state() {
-  const scan = readJson(path.join(P.jobscan, 'data', 'jobs.json'), { scannedAt: null, stats: [], jobs: [] });
+  const scan =readJson(path.join(P.jobscan, 'data', 'jobs.json'), { scannedAt: null, stats: [], jobs: [] });
   const gaps = readJson(path.join(OUT_DIR, 'gaps.json'), { jobs: [], backlog: [], generatedAt: null });
   const gapByIdx = new Map(gaps.jobs.map((j) => [j.idx, j]));
   const jdDir = path.join(P.jobscan, 'data', 'jd');
   const jd = new Map();
   if (existsSync(jdDir)) for (const f of readdirSync(jdDir)) if (f.endsWith('.json')) { const d = readJson(path.join(jdDir, f), null); if (d?.url) jd.set(urlKey(d.url), d); }
   const apps = loadApplications();
-  const appByUrl = new Map(apps.map((a) => [a.url, a]));
+  const appByUrl = new Map(apps.map((a) => [postingKey(a.url), a]));
   const sl = shortlist();
   const cos = companies();
   const skills = loadSkills();
@@ -133,23 +152,18 @@ function state() {
   // A CV is one file; the applications that go out with it are listed on it.
   const files = cvFiles().map((f) => ({ ...f, usedBy: apps.filter((a) => cvOf(a) === f.slug).map((a) => ({ slug: a.slug, company: a.company, title: a.title, status: a.status })) }));
   const fileBySlug = new Map(files.map((f) => [f.slug, f]));
-  // none: no application. missing: no CV file (or none attached). shared: another application's file, so not written for
-  // this posting. untailored: its own file with no \wanted line (tailor.mjs writes one) or no PDF. tailored: otherwise.
-  const cvStateOf = (a) => {
-    if (!a) return { state: 'none', slug: null, hasPdf: false, tailoredAt: null };
-    const cv = cvOf(a); const f = cv ? fileBySlug.get(cv) : null;
-    if (!f) return { state: 'missing', slug: cv ?? null, hasPdf: false, tailoredAt: null };
-    const base = { slug: cv, hasPdf: f.hasPdf, tailoredAt: f.updated };
-    if (cv !== a.slug) return { ...base, state: 'shared' };
-    let tex = ''; try { tex = readFileSync(path.join(P.cv, f.tex), 'utf8'); } catch { /* unreadable: judged as not tailored */ }
-    return { ...base, state: /^[ \t]*\\wanted\{/m.test(tex) && f.hasPdf ? 'tailored' : 'untailored' };
+  // What goes out with an application: its tailored CV when one exists, else the master CV (cvSource: 'tailored' | 'master' | 'none').
+  const cvView = (a) => {
+    const e = effectiveCv(pipeline, a);
+    return { cvSource: e.source, cvSlug: e.slug, cvPdf: e.source === 'master' ? '/pdf/master.pdf' : e.source === 'tailored' ? `/pdf/${e.slug}.pdf` : null };
   };
   const today = todayStr();
 
   const jobs = scan.jobs.map((j, i) => {
-    const idx = i + 1; const key = urlKey(j.url); const g = gapByIdx.get(idx); const d = jd.get(key); const a = appByUrl.get(j.url); const s = sl[key] || {};
+    const idx = i + 1; const key = urlKey(j.url); const g = gapByIdx.get(idx); const d = jd.get(key); const a = appByUrl.get(postingKey(j.url)); const s = sl[key] || {};
     const co = companyKey(j.company); const muted = !!cos[co]?.muted;   // a muted company's postings are hidden like any other hidden row
     const elig = eligibilityOf(j);
+    const cvv = a ? cvView(a) : null;
     return {
       idx, key, title: j.title, company: j.company, companyKey: co, location: j.location, kosovo: inKosovo(j.location), url: j.url, source: j.source, via: j.via ?? null,
       apply: j.apply ?? null, applyWhy: j.applyWhy ?? '', applyFlags: Array.isArray(j.applyFlags) ? j.applyFlags : [],
@@ -161,11 +175,11 @@ function state() {
       jd: d ? { status: d.status, chars: d.chars || 0, fetchedAt: d.fetchedAt, method: d.method ?? null } : null,
       coverage: g?.coverage ?? null, requirements: g?.requirements ?? null,
       skills: g ? g.skills : null,
-      application: a ? { slug: a.slug, status: a.status, interview: a.interview ?? null, cv: fileBySlug.has(cvOf(a)) ? cvOf(a) : null, origin: a.origin ?? null, sent: a.sent ? String(a.sent instanceof Date ? a.sent.toISOString() : a.sent).slice(0, 10) : null } : null,
+      application: a ? { slug: a.slug, status: a.status, interview: a.interview ?? null, cv: fileBySlug.has(cvOf(a)) ? cvOf(a) : null, cvSource: cvv.cvSource, cvSlug: cvv.cvSlug, origin: a.origin ?? null, sent: a.sent ? String(a.sent instanceof Date ? a.sent.toISOString() : a.sent).slice(0, 10) : null } : null,
+      tailored: cvv?.cvSource === 'tailored',
       wanted: !!s.wanted, hidden: !!s.hidden || muted, muted, note: s.note || '',
       elig: { level: elig.level, reason: elig.reason, signals: elig.signals },
       score: jobScore({ level: elig.level, coverage: g?.coverage ?? null, postedAt: j.postedAt, firstSeen: j.firstSeen }),
-      cvState: cvStateOf(a),
     };
   });
 
@@ -178,7 +192,7 @@ function state() {
     companyKey: companyKey(a.company),
     cv: cvOf(a),
     file: fileBySlug.get(cvOf(a)) || null,
-    cvState: cvStateOf(a),
+    ...cvView(a),
     health: appHealth(a, today),
     committedSkills: (a.committed || []).map((id) => { const s = byId.get(id); return { id, name: s?.name ?? id, state: s?.state ?? 'unknown', tier: s?.tier ?? null, hasPack: s ? hasPack(pipeline, s) : false, pending: pendingPacks.includes(id) }; }),
     unlistedSkills: (a.unlisted || []).map((id) => ({ id, name: byId.get(id)?.name ?? id })),
@@ -190,7 +204,7 @@ function state() {
     candidate: profile.candidate, paths: P,
     scan: { scannedAt: scan.scannedAt, stats: scan.stats, total: scan.jobs.length, summary: scan.summary ?? null },
     gapsGeneratedAt: gaps.generatedAt,
-    jobs, applications, files, companies: cos, sources: sourcesState(scan, jobs),
+    jobs, applications, files, master: masterInfo(), companies: cos, sources: sourcesState(scan, jobs),
     // hasPack from the manifest now, not from gaps.json: a tier id in skills.yml is not a lesson, and packs land between scans.
     backlog: (gaps.backlog || []).map((b) => ({ ...b, hasPack: teaches(manifest, byId.get(b.id)) })),
     skills: skills.map((s) => ({ id: s.id, name: s.name, category: s.category, state: s.state, evidence: s.evidence, tier: s.tier ?? null, confirm: s.confirm ?? null, proven: hasEvidence(s), hasPack: hasPack(pipeline, s), pending: pendingPacks.includes(s.id) })),
@@ -358,6 +372,9 @@ async function action(body) {
       const row = readJson(path.join(P.jobscan, 'data', 'jobs.json'), { jobs: [] }).jobs[idx - 1];
       const owner = loadApplications().find((a) => a.slug === slug);
       if (owner && row && owner.url !== row.url) throw fail(409, `${slug} is already the ${owner.company} application (${owner.title}). Give this one another name.`);
+      // `master`: the posting goes out with the master CV. tailor.mjs records the application (cv: null) and writes no file;
+      // no CV has to exist first. This is the default; a tailored CV is the optional step after it.
+      if (body.master === true) return run(`Record the ${slug} application with the master CV`, [node(ROOT, 'tailor.mjs', String(idx), '--slug', slug, '--master')]);
       // With `cv` the posting goes out with a CV that exists: tailor.mjs records the application and writes no file.
       if (body.cv !== undefined) {
         const cv = String(body.cv); if (!SLUG.test(cv)) throw fail(400, 'bad cv');
@@ -398,27 +415,33 @@ async function action(body) {
     }
     case 'track': {
       const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw Object.assign(new Error('bad slug'), { code: 400 });
+      idle();
       const apps = loadApplications(); const a = apps.find((x) => x.slug === slug); if (!a) throw Object.assign(new Error('no such application'), { code: 404 });
       if (body.status !== undefined) {
+        body.status = normalizeStatus(body.status);
         if (!STATUSES.includes(body.status)) throw Object.assign(new Error('bad status'), { code: 400 });
-        // Marking it sent keeps the PDF that went out (cv/sent/); no PDF, or one with a placeholder, is not sent.
+        // Marking it applied keeps the PDF that went out (cv/sent/); no PDF, or one with a placeholder, is not sent.
         // A recorded application (origin, no CV) has no PDF to keep: it goes out as the posting was applied to.
-        if (body.status === 'sent' && a.status !== 'sent' && !(a.origin && cvOf(a) === null)) { try { freezePdf(pipeline, a); } catch (e) { throw Object.assign(e, { code: 409 }); } }
-        touchStatus(a, body.status);
+        if (body.status === 'applied' && a.status !== 'applied' && !(a.origin && cvOf(a) === null && effectiveCv(pipeline, a).source === 'none')) { try { freezePdf(pipeline, a); } catch (e) { throw Object.assign(e, { code: 409 }); } }
+        touchStatus(a, body.status, { rejectionReason: body.rejectionReason ? String(body.rejectionReason) : undefined });
+      } else if (body.rejectionReason !== undefined && a.status === 'rejected') {
+        if (body.rejectionReason) a.rejectionReason = String(body.rejectionReason).slice(0, 300); else delete a.rejectionReason;
       }
-      if (body.interview !== undefined) { if (body.interview !== null && !DATE.test(body.interview)) throw Object.assign(new Error('bad date'), { code: 400 }); a.interview = body.interview; if (body.interview && body.status === undefined) touchStatus(a, 'interview'); }
+      if (body.interview !== undefined) { if (body.interview !== null && !isDay(body.interview)) throw Object.assign(new Error('bad date'), { code: 400 }); a.interview = body.interview; if (body.interview && body.status === undefined) noteInterview(a); }
       if (body.note !== undefined) a.note = String(body.note).slice(0, 2000);
       saveApplications(apps); await pushTargets(pipeline);
       return { sync: true, state: st() };
     }
     case 'followUp': {
-      // The follow-up date of an application (YYYY-MM-DD, or empty for none) and, when given, its note.
+      // The follow-up date of an application (YYYY-MM-DD), or 'none' / null / '' to dismiss it, and when given, its note.
       const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw fail(400, 'bad slug');
+      idle();
       const apps = loadApplications(); const a = apps.find((x) => x.slug === slug); if (!a) throw fail(404, 'no such application');
       if (body.followUp !== undefined) {
-        const v = body.followUp === null || body.followUp === '' ? null : String(body.followUp);
-        if (v !== null && (!DATE.test(v) || Number.isNaN(Date.parse(v)))) throw fail(400, 'the follow-up date is a day, YYYY-MM-DD');
-        if (v === null) delete a.followUp; else a.followUp = v;
+        const v = body.followUp === null || body.followUp === '' ? FOLLOW_UP_NONE : String(body.followUp);
+        if (v !== FOLLOW_UP_NONE && !isDay(v)) throw fail(400, 'the follow-up date is a real day, YYYY-MM-DD, or none to dismiss it');
+        a.followUp = v;
+        if (v === FOLLOW_UP_NONE) a.updated = todayStr();
       }
       if (body.note !== undefined) a.note = String(body.note).slice(0, 2000);
       saveApplications(apps);
@@ -428,26 +451,29 @@ async function action(body) {
       // Which CV an application goes out with: another one's (shared), its own, or none.
       const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw fail(400, 'bad slug');
       const cv = body.cv === null ? null : String(body.cv || ''); if (cv !== null && !SLUG.test(cv)) throw fail(400, 'bad cv');
+      idle();
       const apps = loadApplications(); const a = apps.find((x) => x.slug === slug); if (!a) throw fail(404, 'no such application');
       try { attachCv(pipeline, a, cv); } catch (e) { throw Object.assign(e, { code: 404 }); }
       saveApplications(apps); await pushTargets(pipeline);
       return { sync: true, state: st() };
     }
     case 'app-record': {
-      // One click on a posting: Alp applied to it (sent) or means to (saved). Recorded with no CV; app-cv gives it one later.
+      // One click on a posting: Alp applied to it (applied) or means to (saved). Recorded with no CV; app-cv gives it one later.
       const idx = body.idx; if (!Number.isInteger(idx) || idx < 1) throw fail(400, 'bad idx');
-      const status = body.status; if (status !== 'sent' && status !== 'saved') throw fail(400, 'status is sent or saved');
+      const status = normalizeStatus(body.status); if (status !== 'applied' && status !== 'saved') throw fail(400, 'status is applied or saved');
       const date = dayOrToday(body.date);
       const row = jobRows()[idx - 1]; if (!row?.url) throw fail(404, `no posting #${idx}`);
       const apps = loadApplications();
       const hit = apps.find((a) => a.url === row.url);
       if (hit) {
         const prevStatus = hit.status;
-        // Saving never moves an application that exists, and sending never moves one that is past sent back.
-        if (status === 'saved' || ['interview', 'offer', 'rejected', 'withdrawn'].includes(prevStatus)) return { sync: true, state: st(), created: false, unchanged: true, slug: hit.slug, prevStatus };
+        // Saving never moves an application that exists, and sending never moves one that is past applied back.
+        if (status === 'saved' || prevStatus !== 'saved') return { sync: true, state: st(), created: false, unchanged: true, slug: hit.slug, prevStatus };
         const sentDay = hit.sent;
-        touchStatus(hit, 'sent');
+        if (effectiveCv(pipeline, hit).source === 'none') throw fail(409, NO_MASTER);
+        touchStatus(hit, 'applied');
         if (!sentDay) hit.sent = date;
+        try { freezePdf(pipeline, hit); } catch (e) { throw fail(409, e.message); }
         saveApplications(apps); await pushTargets(pipeline);
         return { sync: true, state: st(), created: false, slug: hit.slug, prevStatus };
       }
@@ -455,8 +481,9 @@ async function action(body) {
       const entry = {
         slug: freeSlug(String(row.company || row.title || ''), apps), company: String(row.company ?? ''), title: String(row.title ?? ''), url: row.url,
         source: row.source ?? null, posting: idx, origin: 'job', created: today, status, updated: today,
-        ...(status === 'sent' ? { sent: date } : {}), cv: null, have: [], committed: [],
+        ...(status === 'applied' ? { sent: date } : {}), cv: null, have: [], committed: [],
       };
+      attachMasterTo(entry);
       upsertApplication(entry); await pushTargets(pipeline);
       return { sync: true, state: st(), created: true, slug: entry.slug };
     }
@@ -468,8 +495,8 @@ async function action(body) {
       const url = linkOf(body.url);
       const channel = body.channel === undefined || body.channel === null ? '' : String(body.channel);
       if (channel && !CHANNELS.includes(channel)) throw fail(400, `channel is one of ${CHANNELS.join(', ')}`);
-      const status = body.status === undefined ? 'sent' : body.status;
-      if (status !== 'sent' && status !== 'saved') throw fail(400, 'status is sent or saved');
+      const status = body.status === undefined ? 'applied' : normalizeStatus(body.status);
+      if (status !== 'applied' && status !== 'saved') throw fail(400, 'status is applied or saved');
       const date = dayOrToday(body.date);
       const apps = loadApplications();
       if (url) { const hit = apps.find((a) => a.url === url); if (hit) throw fail(409, `already recorded as ${hit.slug}`); }
@@ -478,10 +505,11 @@ async function action(body) {
       const entry = {
         slug: freeSlug(f.company, apps), company: f.company, title: f.title,
         ...(url ? { url } : {}), ...(i >= 0 ? { source: rows[i].source ?? null, posting: i + 1 } : {}),
-        origin: 'manual', created: today, status, updated: today, ...(status === 'sent' ? { sent: date } : {}),
+        origin: 'manual', created: today, status, updated: today, ...(status === 'applied' ? { sent: date } : {}),
         ...(channel ? { channel } : {}), ...(f.salary ? { salary: f.salary } : {}), ...(f.terms ? { terms: f.terms } : {}),
         ...contactOf(f), ...(f.note ? { note: f.note } : {}), cv: null, have: [], committed: [],
       };
+      if (body.attachMaster !== false) attachMasterTo(entry);   // the form's box is ticked by default; unticked records it with no CV
       upsertApplication(entry); await pushTargets(pipeline);
       return { sync: true, state: st(), created: true, slug: entry.slug };
     }
@@ -692,6 +720,18 @@ const server = http.createServer(async (req, res) => {
       if (!authed(req)) return json(res, 401, { error: 'login required', needsPassphrase: true });
     }
     if (url.pathname === '/api/state') return json(res, 200, state());
+    // The master CV: the PDF every application goes out with unless a tailored one exists. Raw PDF bytes in, max 4MB.
+    if (url.pathname === '/api/master-cv') {
+      if (req.method === 'GET') return json(res, 200, masterInfo());
+      if (req.method === 'PUT') {
+        try { idle(); } catch (e) { return json(res, e.code || 409, { error: e.message }); }
+        let buf; try { buf = await readBytes(req, 4 * 1024 * 1024); } catch (e) { return json(res, e.code || 400, { error: e.message }); }
+        if (buf.subarray(0, 5).toString('latin1') !== '%PDF-') return json(res, 400, { error: 'not a PDF: the file must start with %PDF-' });
+        const f = masterPath(pipeline); mkdirSync(path.dirname(f), { recursive: true }); writeFileSync(f, buf);
+        const m = masterInfo(); return json(res, 200, { ok: true, size: m.size, updated: m.updated });
+      }
+    }
+    if (url.pathname === '/api/stats') return json(res, 200, computeStats(loadApplications(), { jobs: state().jobs, today: todayStr(), postingKey }));
     // The game's beaten hearings (lib/brennt.mjs fetchHearings), for the Applications and Learning tabs. Only a
     // display: the promote action asks the game again through promote.mjs and trusts nothing the page sends.
     if (url.pathname === '/api/hearings') {
@@ -748,6 +788,10 @@ const server = http.createServer(async (req, res) => {
       const f = path.join(P.cv, 'sent', `${frozen[1]}.pdf`); if (!existsSync(f)) return text(res, 404, 'no such sent PDF here');
       res.writeHead(200, { 'content-type': 'application/pdf', 'cache-control': 'no-store', 'content-disposition': `inline; filename="${frozen[1]}.pdf"` }); return res.end(readFileSync(f));
     }
+    if (url.pathname === '/pdf/master.pdf') {
+      const f = masterPath(pipeline); if (!existsSync(f)) return text(res, 404, 'no master CV yet; upload one');
+      res.writeHead(200, { 'content-type': 'application/pdf', 'cache-control': 'no-store', 'content-disposition': 'inline; filename="master-cv.pdf"' }); return res.end(readFileSync(f));
+    }
     if (url.pathname.startsWith('/pdf/')) {
       const slug = url.pathname.slice(5).replace(/\.pdf$/, ''); if (!SLUG.test(slug)) return text(res, 400, 'bad slug');
       const f = path.join(P.cv, 'out', `${slug}.pdf`); if (!existsSync(f)) return text(res, 404, 'no PDF yet; build it first');
@@ -764,4 +808,6 @@ const server = http.createServer(async (req, res) => {
 });
 
 mkdirSync(OUT_DIR, { recursive: true });
+// applications.yml lives on the desk volume, not in git: bring it to the current status model on every start (idempotent).
+try { const n = migrateApplicationsFile(); if (n) console.log(`migrated ${n} application(s) to the tracker statuses and history`); } catch (e) { console.error(`applications migration failed: ${e.message}`); }
 server.listen(PORT, HOST, () => console.log(`dashboard on http://${HOST}:${PORT}  (${DESK_MODE}, passphrase ${PASSPHRASE ? 'on' : 'off: localhost only'})`));

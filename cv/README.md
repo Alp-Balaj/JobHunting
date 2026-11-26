@@ -1,11 +1,16 @@
 # cv
 
-One content library. One file per application. No branches.
+One content library. One master CV, optionally one file per application. No branches.
+
+`master/master-cv.pdf` is the CV every application goes out with by default. It
+lives on the desk (replace it from the CVs tab, Master CV → Upload / replace, or
+`node ../profile/sync.mjs push` after replacing the file here); this checkout's copy
+is only the seed for a new desk.
 
 ## Use
 
 ```bash
-./new.sh acme-corp     # copies the template, opens it
+./new.sh acme-corp     # copies the template, opens it (only for a CV written for one posting)
 ./build.sh acme-corp   # -> out/acme-corp.pdf, then checks it (see below)
 ./build.sh             # builds everything
 cd ../profile && node track.mjs acme-corp --status sent   # freezes out/acme-corp.pdf as sent/acme-corp-<date>.pdf
@@ -20,10 +25,12 @@ PDF that still has a placeholder in it.
 
 ## From a posting
 
-The faster start is `../profile`, which knows what each scanned posting asks for:
+By default an application needs no file here: `cd ../profile && node tailor.mjs 12 --slug acme-corp --master`
+records it to go out with the master CV. Tailoring is optional, only when a CV should be written for one posting.
+The faster start for that is `../profile`, which knows what each scanned posting asks for:
 
 ```bash
-cd ../profile && node tailor.mjs 12 --slug acme-corp   # posting #12 from jobscan → applications/acme-corp.tex
+cd ../profile && node tailor.mjs 12 --slug acme-corp --fit   # posting #12 from jobscan → applications/acme-corp.tex
 ```
 
 The file it writes is sendable as it is: a `\headline{...}` under the name that

@@ -222,11 +222,11 @@ a.chip { text-decoration: none; }
 .chip i { font-style: normal; font-weight: 400; font-size: 0.75rem; }
 .status { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 99px; background: var(--fill); font-size: 0.8125rem; font-weight: 550; white-space: nowrap; }
 .status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); }
-.status.sent { background: var(--tint-soft); color: var(--tint-text); } .status.sent::before { background: var(--tint); }
-.status.interview, .status.learning { background: var(--learn-soft); color: var(--learn); } .status.interview::before, .status.learning::before { background: var(--learn-fill); }
-.status.offer, .status.have { background: var(--have-soft); color: var(--have); } .status.offer::before, .status.have::before { background: var(--have-fill); }
+.status.applied { background: var(--tint-soft); color: var(--tint-text); } .status.applied::before { background: var(--tint); }
+.status.screening, .status.technical, .status.final, .status.learning { background: var(--learn-soft); color: var(--learn); } .status.screening::before, .status.technical::before, .status.final::before, .status.learning::before { background: var(--learn-fill); }
+.status.offer, .status.accepted, .status.have { background: var(--have-soft); color: var(--have); } .status.offer::before, .status.accepted::before, .status.have::before { background: var(--have-fill); }
 .status.not-yet { background: var(--gap-soft); color: var(--gap); } .status.not-yet::before { background: var(--gap-fill); }
-.status.rejected, .status.withdrawn { color: var(--ink-3); }
+.status.rejected, .status.declined, .status.ghosted, .status.withdrawn { color: var(--ink-3); }
 .status.saved { color: var(--ink-2); }
 .cov { display: inline-grid; grid-template-columns: 2.9em 52px; align-items: center; gap: 8px; font-weight: 600; font-size: 0.875rem; }
 .cov .bar { height: 5px; border-radius: 3px; background: var(--fill-2); overflow: hidden; }
@@ -469,10 +469,10 @@ a.src:hover { text-decoration: none; color: var(--tint-text); }
 .app-actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; max-width: 240px; }
 .app-actions .brk { flex-basis: 100%; height: 0; }   /* open and edit on the first line, change and delete on the second */
 select.st { font-weight: 600; }
-select.st-sent { background-color: var(--tint-soft); color: var(--tint-text); }
-select.st-interview { background-color: var(--learn-soft); color: var(--learn); }
-select.st-offer { background-color: var(--have-soft); color: var(--have); }
-select.st-rejected, select.st-withdrawn { color: var(--ink-3); }
+select.st-applied { background-color: var(--tint-soft); color: var(--tint-text); }
+select.st-screening, select.st-technical, select.st-final { background-color: var(--learn-soft); color: var(--learn); }
+select.st-offer, select.st-accepted { background-color: var(--have-soft); color: var(--have); }
+select.st-rejected, select.st-declined, select.st-ghosted, select.st-withdrawn { color: var(--ink-3); }
 select.st-saved { color: var(--ink-2); }
 .cell-label { display: none; color: var(--ink-3); font-size: 0.75rem; font-weight: 600; margin-bottom: 4px; }
 @container view (max-width: 940px) {
@@ -685,3 +685,6 @@ select.st-saved { color: var(--ink-2); }
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
   .spin, .run-ic { animation: none !important; }
 }
+
+.check { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; font-size: 13px; color: var(--text); cursor: pointer; }
+.check input { margin: 0; }
