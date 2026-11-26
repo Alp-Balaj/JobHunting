@@ -71,8 +71,7 @@ let lastTab = null; let inspKey = null; let dateTimer = null;
 
 // Eligibility from the scan (lib/eligibility.mjs): workable is eligible or likely from Kosovo.
 const workable = (j) => j.elig?.level === 'eligible' || j.elig?.level === 'likely';
-const NEEDS_CV = ['missing', 'untailored', 'shared'];
-const SCOPES = { all: () => true, new: (j) => j.isNew, wanted: (j) => j.wanted, kosovo: (j) => j.kosovo, apply: workable, needcv: (j) => NEEDS_CV.includes(j.cvState?.state), tracked: (j) => !!S.companies[j.companyKey]?.tracked, nojd: (j) => j.jd?.status !== 'ok' };
+const SCOPES = { all: () => true, new: (j) => j.isNew, wanted: (j) => j.wanted, kosovo: (j) => j.kosovo, apply: workable, tracked: (j) => !!S.companies[j.companyKey]?.tracked, nojd: (j) => j.jd?.status !== 'ok' };
 const ELIG_LABEL = { eligible: 'Eligible', likely: 'Likely', unclear: 'Unclear', blocked: 'Blocked' };
 const isOpen = (a) => !['rejected', 'withdrawn', 'offer'].includes(a.status);
 const skillName = (id) => nm(S.skills.find((s) => s.id === id)?.name ?? id);
@@ -365,7 +364,7 @@ function nextUp() {
   const fresh = jobs.filter((j) => j.isNew && !j.application);
   if (fresh.length) out.push({ icon: 'inbox', tone: 'tint', title: `${plural(fresh.length, 'new posting')} to look through`, sub: 'First seen in the last scan', go: '#jobs', scope: 'new', cta: 'Review' });
   const wanted = jobs.filter((j) => j.wanted && !j.application);
-  if (wanted.length) out.push({ icon: 'star', tone: 'learn', title: wanted.length === 1 ? `Generate a CV for ${wanted[0].company}` : `${wanted.length} wanted postings without a CV`, sub: wanted.map((j) => j.company).join(', '), go: '#jobs', scope: 'wanted', cta: 'Open' });
+  if (wanted.length) out.push({ icon: 'star', tone: 'learn', title: wanted.length === 1 ? `Apply to ${wanted[0].company}` : `${wanted.length} wanted postings without an application`, sub: wanted.map((j) => j.company).join(', '), go: '#jobs', scope: 'wanted', cta: 'Open' });
   const drafts = apps.filter((a) => a.status === 'drafted');
   if (drafts.length) out.push({ icon: 'pencil', title: drafts.length === 1 ? `Finish and send the ${drafts[0].company} CV` : `${drafts.length} drafted CVs not sent yet`, sub: drafts.map((a) => a.company).join(', '), go: drafts.length === 1 ? `#cvs/${drafts[0].slug}` : '#applications', cta: 'Open' });
   if (S.pendingPacks.length) out.push({ icon: 'book', tone: 'learn', title: `${plural(S.pendingPacks.length, 'lesson pack')} to write`, sub: S.pendingPacks.map(skillName).join(', '), go: '#learning', cta: 'Open' });
@@ -452,7 +451,7 @@ function viewJobs() {
   <header class="head"><div><h1>Jobs</h1><p class="lede">${plural(S.jobs.length, 'posting')} from the last scan. Star the ones you want; start an application when you are ready.</p></div><button class="btn" data-act="add-posting">${I('plus')}Add posting</button></header>
   <div class="toolbar">
     <label class="search">${I('search')}<input type="search" id="f-q" placeholder="Search title, company, place" value="${esc(filters.q)}" aria-label="Search postings"><kbd>/</kbd></label>
-    <div class="seg" role="group" aria-label="Show">${seg('all', 'All')}${seg('new', 'New')}${seg('wanted', 'Wanted')}${base.some(SCOPES.apply) || filters.scope === 'apply' ? seg('apply', 'Can apply') : ''}${base.some(SCOPES.needcv) || filters.scope === 'needcv' ? seg('needcv', 'Needs CV') : ''}${base.some(SCOPES.kosovo) || filters.scope === 'kosovo' ? seg('kosovo', 'Kosovo') : ''}${base.some(SCOPES.tracked) || filters.scope === 'tracked' ? seg('tracked', 'Tracked') : ''}${seg('nojd', 'No description')}</div>
+    <div class="seg" role="group" aria-label="Show">${seg('all', 'All')}${seg('new', 'New')}${seg('wanted', 'Wanted')}${base.some(SCOPES.apply) || filters.scope === 'apply' ? seg('apply', 'Can apply') : ''}${base.some(SCOPES.kosovo) || filters.scope === 'kosovo' ? seg('kosovo', 'Kosovo') : ''}${base.some(SCOPES.tracked) || filters.scope === 'tracked' ? seg('tracked', 'Tracked') : ''}${seg('nojd', 'No description')}</div>
     <div class="filters">
     <select id="f-source" aria-label="Source">${opt('', 'All sources', filters.source)}${sources.map((s) => opt(s, s, filters.source)).join('')}</select>
     <select id="f-cov" aria-label="Minimum match">${[[0, 'Any match'], [50, '50% and up'], [75, '75% and up'], [90, '90% and up']].map(([v, l]) => opt(v, l, filters.minCov)).join('')}</select>
@@ -472,19 +471,7 @@ function viewJobs() {
 const APPLY = { home: 'local', open: 'open from here', unclear: 'place unclear', relocate: 'needs a move' };
 // The eligibility chip replaces the older apply chip; its tooltip is the scan's reason, then the signals it saw.
 const eligChip = (j) => { if (!j.elig) return ''; const sig = (j.elig.signals || []).length ? ` (${j.elig.signals.join(', ')})` : ''; return `<span class="chip elig-${esc(j.elig.level)}" title="${esc((j.elig.reason || ELIG_LABEL[j.elig.level] || '') + sig)}">${esc(ELIG_LABEL[j.elig.level] || 'Unclear')}</span>`; };
-// The CV state of an application's posting (server cvState). A tailored CV links to its PDF; the rest are warnings.
-const CV_WARN = {
-  shared: ['Shared CV', "Goes out with another application's CV. That file was written for another posting, not this one"],
-  untailored: ['CV not tailored', 'Its CV has no line naming this posting, or no PDF yet: it was not written for this job'],
-  missing: ['CV missing', 'No CV file is attached to this application, or the file is gone'],
-};
-const cvPill = (j) => {
-  const c = j.cvState; if (!c || c.state === 'none') return '';
-  if (c.state === 'tailored') return `<a class="chip cv-ok" href="/pdf/${esc(c.slug)}.pdf" target="_blank" rel="noopener" title="Written for this posting. Open its PDF">CV tailored</a>`;
-  const [label, why] = CV_WARN[c.state] || CV_WARN.missing;
-  return `<span class="chip cv-warn" title="${esc(why)}">${label}</span>`;
-};
-const badges = (j) => `${j.isNew ? '<span class="chip new" title="First seen in the last scan">new</span>' : ''}${j.kosovo ? '<span class="chip kosovo" title="This job is in Kosovo">Kosovo</span>' : ''}${j.elig ? eligChip(j) : (APPLY[j.apply] && !(j.apply === 'home' && j.kosovo) ? `<span class="chip apply-${j.apply}" title="${esc(j.applyWhy)}">${APPLY[j.apply]}</span>` : '')}${(j.applyFlags || []).includes('contractor') ? '<span class="chip apply-open" title="The posting names a contract, freelance or employer-of-record arrangement">contract</span>' : ''}${j.source === 'manual' ? '<span class="chip" title="Added by hand, not found by the scan">added</span>' : ''}${j.gone ? `<span class="chip gone" title="No longer listed by its board${typeof j.gone === 'string' ? `; last seen ${esc(j.gone)}` : ''}">gone</span>` : ''}${j.application ? `${statusPill(j.application.status)}${cvPill(j)}` : ''}`;
+const badges = (j) => `${j.isNew ? '<span class="chip new" title="First seen in the last scan">new</span>' : ''}${j.kosovo ? '<span class="chip kosovo" title="This job is in Kosovo">Kosovo</span>' : ''}${j.elig ? eligChip(j) : (APPLY[j.apply] && !(j.apply === 'home' && j.kosovo) ? `<span class="chip apply-${j.apply}" title="${esc(j.applyWhy)}">${APPLY[j.apply]}</span>` : '')}${(j.applyFlags || []).includes('contractor') ? '<span class="chip apply-open" title="The posting names a contract, freelance or employer-of-record arrangement">contract</span>' : ''}${j.source === 'manual' ? '<span class="chip" title="Added by hand, not found by the scan">added</span>' : ''}${j.gone ? `<span class="chip gone" title="No longer listed by its board${typeof j.gone === 'string' ? `; last seen ${esc(j.gone)}` : ''}">gone</span>` : ''}${j.application ? statusPill(j.application.status) : ''}`;
 const short = (s, n = 64) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 
 function rowJob(j, inCompany) {   // inCompany: on a company's own page, where its name need not repeat on every row
@@ -519,7 +506,7 @@ function inspector(j) {
     <p class="insp-co">${j.companyKey ? `<a href="#companies/${esc(j.companyKey)}" title="Everything about ${esc(j.company)}"><b>${esc(j.company)}</b></a>` : `<b>${esc(j.company)}</b>`}${j.location ? `<span>${esc(j.location)}</span>` : ''}</p>
     <div class="insp-tags">${badges(j)}</div>
     <div class="insp-actions">
-      ${app ? `${app.cv ? `<a class="btn${NEEDS_CV.includes(j.cvState?.state) ? '' : ' primary'}" href="#cvs/${esc(app.cv)}">Open CV</a>` : ''}${j.cvState?.state === 'tailored' ? `<a class="btn" href="/pdf/${esc(j.cvState.slug)}.pdf" target="_blank" rel="noopener">${I('external')}PDF</a>` : ''}<button class="btn${NEEDS_CV.includes(j.cvState?.state) ? ' primary' : ''}" data-act="tailor" data-key="${j.key}" data-force="1" title="${esc(CV_WARN[j.cvState?.state]?.[1] || 'Writes this application its CV from the posting')}">${app.cv === app.slug ? 'Regenerate CV' : app.cv ? 'Write its own CV' : 'Write a CV'}</button>` : `<button class="btn${j.score >= 70 ? ' primary' : ''}" data-act="tailor" data-key="${j.key}" title="Writes a CV for this posting from your profile, and starts the application">Tailor CV</button>`}
+      ${app ? `${app.cvPdf ? `<a class="btn primary" href="${esc(app.cvPdf)}" target="_blank" rel="noopener">${I('external')}Open ${app.cvSource === 'tailored' ? 'Tailored CV' : 'Master CV'}</a>` : ''}<button class="btn" data-act="tailor" data-key="${j.key}" data-force="1" title="Writes cv/applications/${esc(app.slug)}.tex from the posting; this application then goes out with it">${j.tailored ? 'Regenerate tailored CV' : 'Tailor a CV for this posting'}</button>` : `<button class="btn primary" data-act="apply-master" data-key="${j.key}" title="Starts the application with your master CV">Apply with master CV</button><button class="btn" data-act="tailor" data-key="${j.key}" title="Writes a CV for this posting from your profile, and starts the application">Tailor a CV for this posting</button>`}
       <button class="btn${j.wanted ? ' on' : ''}" data-act="want" data-key="${j.key}" aria-pressed="${j.wanted}">${I('star', j.wanted ? 'solid' : '')}${j.wanted ? 'Wanted' : 'Want this'}</button>
       ${j.muted ? `<a class="btn on" href="#companies/${esc(j.companyKey)}" title="Its company is muted; unmute it on the company's page">${I('eyeoff')}Company muted</a>` : `<button class="btn" data-act="hide" data-key="${j.key}" data-val="${j.hidden ? 0 : 1}">${I('eyeoff')}${j.hidden ? 'Unhide' : 'Hide'}</button>`}
     </div>
@@ -600,12 +587,31 @@ async function tailor(key, again) {
   const j = S.jobs.find((x) => x.key === key); if (!j) return;
   const app = j.application;
   if (!again || !app) return askSlug(j, (slug, cv) => act({ type: 'tailor', idx: j.idx, slug, ...(cv ? { cv } : {}) }));
-  // Writing <slug>.tex for an application that has one replaces it; for one that shares a CV or has none, it gives it its own.
+  // Writing <slug>.tex for an application that already has that tailored CV replaces it; otherwise it is a new tailored CV for this application.
   const slug = app.slug; const exists = S.files.some((f) => f.slug === slug);
-  const ask = app.cv === slug
-    ? { title: `Regenerate the CV for ${j.company}?`, note: `This writes cv/applications/${slug}.tex again from the posting. Anything you edited in that file is replaced.`, ok: 'Regenerate', danger: true }
-    : { title: app.cv ? `Write ${j.company} its own CV?` : `Write a CV for ${j.company}?`, note: `This application ${app.cv ? `goes out with ${app.cv}.tex. A new cv/applications/${slug}.tex is written from the posting and takes its place` : `has no CV. cv/applications/${slug}.tex is written from the posting`}${exists ? '. A file of that name exists and is replaced' : ''}.`, ok: 'Write it', danger: exists };
+  const ask = app.cvSlug === slug
+    ? { title: `Regenerate the tailored CV for ${j.company}?`, note: `This writes cv/applications/${slug}.tex again from the posting. Anything you edited in that file is replaced.`, ok: 'Regenerate', danger: true }
+    : { title: `Tailor a CV for ${j.company}?`, note: `This writes cv/applications/${slug}.tex from the posting. The application then goes out with that CV instead of the master CV${exists ? '. A file of that name exists and is replaced' : ''}.`, ok: 'Write it', danger: exists };
   if (await confirmSheet(ask)) act({ type: 'tailor', idx: j.idx, slug, force: exists });
+}
+// Starting an application with the master CV: no CV is written, so only a name is asked for.
+function applyMaster(key) {
+  const j = S.jobs.find((x) => x.key === key); if (!j) return;
+  const isApp = (n) => S.applications.some((a) => a.slug === n);
+  modal(`<form id="am-form"><h2>Apply to ${esc(j.company)}</h2>
+    <p class="sheet-note">${esc(j.title)}. It goes out with the master CV, which stays as it is.</p>
+    ${S.master?.exists ? '' : '<p class="sheet-note warn">No master CV uploaded yet. Upload one in CVs before you send it.</p>'}
+    <div class="field"><label for="am-slug">Name of the application</label><input type="text" id="am-slug" value="${esc(freeName(slugify(j.company), isApp))}" autocapitalize="off" spellcheck="false"></div>
+    ${SHEET_ERR}<div class="sheet-foot"><button class="btn" type="button" id="m-cancel">Cancel</button><button class="btn primary" type="submit">Apply</button></div></form>`, (box) => {
+    $('#m-cancel', box).onclick = closeModal;
+    $('#am-form', box).onsubmit = (e) => {
+      e.preventDefault(); const slug = $('#am-slug', box).value.trim();
+      if (!NAME.test(slug)) return sheetError(box, 'Lowercase letters, digits and dashes only.', '#am-slug');
+      if (isApp(slug)) return sheetError(box, `An application named ${slug} already exists. Give this one another name.`, '#am-slug');
+      closeModal(); act({ type: 'tailor', idx: j.idx, slug, master: true });
+    };
+    $('#am-slug', box).focus(); $('#am-slug', box).select();
+  });
 }
 
 // ───────────────────────────── companies ─────────────────────────────
@@ -691,7 +697,7 @@ function viewCompany(c) {
         ${jobs.map((j) => rowJob(j, true)).join('') || `<div class="empty" style="padding:22px 20px">No postings from ${esc(c.name)} on the desk. ${r.careers ? `Look through its <a href="${href(r.careers)}" target="_blank" rel="noopener noreferrer">careers page</a> and bring in what you find with Add posting.` : 'Save its careers page under About to keep it one click away, and bring in what you find there with Add posting.'}</div>`}
       </div>
       ${c.apps.length ? `<section class="card"><div class="card-head"><h2>Applications</h2><a class="small" href="#applications">All applications</a></div>
-        <ul class="rows">${c.apps.map((a) => `<li><span class="grow"><span class="title">${esc(a.title)}</span><span class="sub"> Created ${shortDate(a.created)}${a.sent ? `, sent ${shortDate(a.sent)}` : ''}${isDay(a.interview) ? `, interview ${until(a.interview)}` : ''}</span></span>${statusPill(a.status)}${a.file ? `<a class="btn small" href="#cvs/${esc(a.cv)}">${I('pencil')}CV</a>` : ''}</li>`).join('')}</ul></section>` : ''}
+        <ul class="rows">${c.apps.map((a) => `<li><span class="grow"><span class="title">${esc(a.title)}</span><span class="sub"> Created ${shortDate(a.created)}${a.sent ? `, sent ${shortDate(a.sent)}` : ''}${isDay(a.interview) ? `, interview ${until(a.interview)}` : ''}</span></span>${statusPill(a.status)}${a.cvSlug ? `<a class="btn small" href="#cvs/${esc(a.cvSlug)}">${I('pencil')}CV</a>` : ''}</li>`).join('')}</ul></section>` : ''}
     </div>
     <aside class="card co-about"><div class="card-head"><h2>About</h2>${r.updated ? `<span class="aside">edited ${ago(r.updated)}</span>` : ''}</div>
       ${link('website', 'Website')}
@@ -930,15 +936,15 @@ function viewApplications() {
   <header class="head"><div><h1>Applications</h1><p class="lede">Every application, the CV it goes out with, and where it stands. Set an interview date and brian-brennt starts counting down to it.</p></div></header>
   ${apps.length ? `<div class="list apps">
     <div class="list-head apps-head"><span>Company</span><span>Status</span><span>Interview</span><span>Match</span><span>Committed to learn</span><span></span></div>
-    ${apps.map((a) => { const shared = a.file ? usedBy(a.file, a.slug) : []; return `<div class="app-row">
+    ${apps.map((a) => `<div class="app-row">
       <div class="app-who">${a.companyKey ? `<a class="title" href="#companies/${esc(a.companyKey)}">${esc(a.company)}</a>` : `<div class="title">${esc(a.company)}</div>`}<a href="${href(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a><div class="sub">Created ${shortDate(a.created)}${a.sent ? `, sent ${shortDate(a.sent)}` : ''}</div>
-        <div class="sub">${a.file ? `CV <a href="#cvs/${esc(a.cv)}">${esc(a.cv)}.tex</a>` : '<span class="warn">No CV attached</span>'}${a.cvState?.state === 'shared' ? ' <span class="warn" title="That file was written for another posting">Shared, not written for this one</span>' : ''}${a.cvState?.state === 'untailored' ? ' <span class="warn">Not tailored to this posting yet</span>' : ''}${shared.length && a.cvState?.state !== 'shared' ? `, shared with ${esc(shared.join(', '))}` : ''}</div></div>
+        <div class="sub">${a.cvPdf ? `CV: <a href="${esc(a.cvPdf)}" target="_blank" rel="noopener">${a.cvSource === 'tailored' ? `tailored (${esc(a.cvSlug)})` : 'Master CV'}</a>` : 'CV: none yet'}</div></div>
       <div><div class="cell-label">Status</div><select class="st st-${esc(a.status)}" id="st-${esc(a.slug)}" data-status="${esc(a.slug)}" aria-label="Status of the ${esc(a.company)} application">${S.statuses.map((s) => `<option value="${esc(s)}"${a.status === s ? ' selected' : ''}>${esc(cap(s))}</option>`).join('')}</select></div>
       <div class="app-int"><div class="cell-label">Interview</div><input type="date" id="iv-${esc(a.slug)}" data-interview="${esc(a.slug)}" value="${esc(a.interview || '')}" aria-label="Interview date with ${esc(a.company)}">${isDay(a.interview) ? `<span class="sub">${cap(until(a.interview))}</span>` : ''}<div class="app-fu"><div class="cell-label">Follow up</div><input type="date" id="fu-${esc(a.slug)}" data-followup="${esc(a.slug)}" value="${esc(a.followUp || '')}" aria-label="Follow-up date for ${esc(a.company)}">${healthChips(a)}</div></div>
       <div class="app-match"><div class="cell-label">Match</div>${cov(a.coverage)}</div>
       <div class="app-skills"><div class="cell-label">Committed to learn</div><div class="chips">${a.committedSkills.map(packChip).join('') || '<span class="faint small">Nothing: you have it all</span>'}</div>${hearingCount(a)}${a.unlistedSkills.length ? `<div class="sub" title="The posting names these and you lack them, but the CV this application goes out with does not list them, so they are not commitments">Also asked for, not on this CV: ${esc(a.unlistedSkills.map((s) => nm(s.name)).join(', '))}</div>` : ''}</div>
-      <div class="app-actions">${a.file?.hasPdf ? `<a class="btn small" href="/pdf/${esc(a.cv)}.pdf" target="_blank">PDF</a>` : ''}${a.pdf ? `<a class="btn small" href="/pdf/${esc(a.pdf)}" target="_blank" title="The PDF as it was sent${a.sent ? ` on ${esc(a.sent)}` : ''}">Sent PDF</a>` : ''}${a.file ? `<a class="btn small" href="#cvs/${esc(a.cv)}">${I('pencil')}Edit CV</a>` : ''}<span class="brk"></span><button class="btn small" data-act="app-cv" data-slug="${esc(a.slug)}" title="Pick the CV this application goes out with">${a.file ? 'Change CV' : 'Choose a CV'}</button><button class="btn small icon danger" data-act="app-delete" data-slug="${esc(a.slug)}" aria-label="Delete the ${esc(a.company)} application" title="Delete this application">${I('trash')}</button></div>
-    </div>`; }).join('')}
+      <div class="app-actions">${a.cvPdf ? `<a class="btn small" href="${esc(a.cvPdf)}" target="_blank" rel="noopener">${I('external')}${a.cvSource === 'tailored' ? 'Tailored CV' : 'Master CV'}</a>` : ''}${a.pdf ? `<a class="btn small" href="/pdf/${esc(a.pdf)}" target="_blank" title="The CV as it was sent${a.sent ? ` on ${esc(a.sent)}` : ''}">Sent CV</a>` : ''}${a.cvSlug ? `<a class="btn small" href="#cvs/${esc(a.cvSlug)}">${I('pencil')}Edit CV</a>` : ''}<span class="brk"></span><button class="btn small" data-act="app-cv" data-slug="${esc(a.slug)}" title="Pick the CV this application goes out with">Change CV</button><button class="btn small icon danger" data-act="app-delete" data-slug="${esc(a.slug)}" aria-label="Delete the ${esc(a.company)} application" title="Delete this application">${I('trash')}</button></div>
+    </div>`).join('')}
   </div>${hearingNote()}` : '<div class="card"><div class="empty">No applications yet. Open a posting in Jobs and start one.</div></div>'}`;
 }
 
@@ -984,10 +990,10 @@ function askPromote(id) {
 // Which CV an application goes out with. Several applications can share one file.
 function askAppCv(slug) {
   const a = S.applications.find((x) => x.slug === slug); if (!a) return;
-  const cur = a.file ? a.cv : '';
+  const cur = a.cvSource === 'tailored' ? a.cvSlug : '';   // '' is the master CV
   modal(`<form id="ac-form"><h2>The CV for ${esc(a.company)}</h2>
     <p class="sheet-note">${esc(a.title)}. Pick the file this application goes out with; several applications can share one.</p>
-    <div class="field"><label for="ac-cv">CV</label><select id="ac-cv">${S.files.map((f) => `<option value="${esc(f.slug)}"${f.slug === cur ? ' selected' : ''}>${esc(cvLabel(f, a.slug))}</option>`).join('')}<option value=""${cur ? '' : ' selected'}>No CV</option></select></div>
+    <div class="field"><label for="ac-cv">CV</label><select id="ac-cv">${S.files.map((f) => `<option value="${esc(f.slug)}"${f.slug === cur ? ' selected' : ''}>${esc(cvLabel(f, a.slug))}</option>`).join('')}<option value=""${cur ? '' : ' selected'}>Master CV</option></select></div>
     <p class="sheet-note">Of the skills this posting names that you lack, only the ones the chosen CV lists count as commitments. For a CV written for this posting, open the posting in Jobs.</p>
     <div class="sheet-foot"><button class="btn" type="button" id="m-cancel">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`, (box) => {
     $('#m-cancel', box).onclick = closeModal;
@@ -998,16 +1004,17 @@ function askAppCv(slug) {
 
 function askDeleteApp(slug) {
   const a = S.applications.find((x) => x.slug === slug); if (!a) return;
-  const alone = !!a.file && a.file.usedBy.every((u) => u.slug === a.slug);   // its CV can go with it only when nothing else uses that file
+  const file = a.cvSource === 'tailored' ? S.files.find((f) => f.slug === a.cvSlug) : null;   // a tailored CV; the master CV is never deleted with an application
+  const alone = !!file && file.usedBy.every((u) => u.slug === a.slug);   // its CV can go with it only when nothing else uses that file
   modal(`<form id="ad-form"><h2>Delete the ${esc(a.company)} application?</h2>
-    <p class="sheet-note">${esc(a.title)}. It leaves this list and brian-brennt's countdown.${a.committedSkills.length ? ' The skills it committed stay as they are in Learning.' : ''}${a.pdf ? ' The PDF you sent stays in cv/sent.' : ''}${a.file && !alone ? ` ${esc(a.cv)}.tex stays: another application uses it.` : ''}</p>
-    ${alone ? `<label class="check"><input type="checkbox" id="ad-cv">Also delete its CV, ${esc(a.cv)}.tex</label>` : ''}
+    <p class="sheet-note">${esc(a.title)}. It leaves this list and brian-brennt's countdown.${a.committedSkills.length ? ' The skills it committed stay as they are in Learning.' : ''}${a.pdf ? ' The CV you sent stays in cv/sent.' : ''}${file && !alone ? ` ${esc(file.slug)}.tex stays: another application uses it.` : ''}</p>
+    ${alone ? `<label class="check"><input type="checkbox" id="ad-cv">Also delete its CV, ${esc(file.slug)}.tex</label>` : ''}
     <div class="sheet-foot"><button class="btn" type="button" id="m-cancel">Cancel</button><button class="btn primary danger" type="submit">Delete</button></div></form>`, (box) => {
     $('#m-cancel', box).onclick = closeModal;
     $('#ad-form', box).onsubmit = async (e) => {
       e.preventDefault(); const withCv = !!$('#ad-cv', box)?.checked; closeModal();
       const r = await act({ type: 'app-delete', slug, withCv });
-      if (r?.state) { if (withCv) docs.delete(a.cv); toast(`Deleted the ${a.company} application`); }
+      if (r?.state) { if (withCv) docs.delete(file.slug); toast(`Deleted the ${a.company} application`); }
     };
     $('#m-cancel', box).focus();   // Enter must not be the destructive answer
   });
@@ -1020,8 +1027,17 @@ function viewCvs(arg) {
   cvSel = has(arg) ? arg : has(cvSel) ? cvSel : (files[0]?.slug || null);
   const f = files.find((x) => x.slug === cvSel);
   return `
-  <header class="head"><div><h1>CVs</h1><p class="lede">The LaTeX files your applications go out with. Edit the summary, cut blocks, build, read the PDF.</p></div></header>
-  ${files.length ? `<nav class="doc-tabs" aria-label="Application files">${files.map((x) => `<a href="#cvs/${esc(x.slug)}" class="doc-tab${x.slug === cvSel ? ' active' : ''}" data-doc="${esc(x.slug)}" title="${x.hasPdf ? `PDF built ${ago(x.pdfUpdated)}` : 'No PDF yet'}"><span class="dot${cvDirty(x.slug) ? ' dirty' : x.hasPdf ? ' pdf' : ''}"></span>${esc(x.slug)}</a>`).join('')}</nav>` : '<div class="card"><div class="empty">No CVs yet. Start an application from a posting in Jobs and one is written for it.</div></div>'}
+  <header class="head"><div><h1>CVs</h1><p class="lede">The master CV every application goes out with, and the LaTeX files of tailored ones. Edit the summary, cut blocks, build, read the PDF.</p></div></header>
+  <section class="card master-cv">
+    <div class="card-head"><h2>Master CV</h2><span class="aside">${S.master?.exists ? 'Used by every application' : ''}</span></div>
+    <p class="sub">${S.master?.exists ? `master-cv.pdf, updated ${shortDate(S.master.updated)}, ${Math.max(1, Math.round(S.master.size / 1024))} KB` : 'No master CV uploaded yet'}</p>
+    <div class="insp-actions">
+      ${S.master?.exists ? `<a class="btn" href="/pdf/master.pdf" target="_blank" rel="noopener">${I('external')}View / download</a>` : ''}
+      <button class="btn primary" data-act="master-upload">Upload / replace PDF</button>
+      <input type="file" id="master-file" accept="application/pdf" hidden>
+    </div>
+  </section>
+  ${files.length ? `<nav class="doc-tabs" aria-label="Application files">${files.map((x) => `<a href="#cvs/${esc(x.slug)}" class="doc-tab${x.slug === cvSel ? ' active' : ''}" data-doc="${esc(x.slug)}" title="${x.hasPdf ? `PDF built ${ago(x.pdfUpdated)}` : 'No PDF yet'}"><span class="dot${cvDirty(x.slug) ? ' dirty' : x.hasPdf ? ' pdf' : ''}"></span>${esc(x.slug)}</a>`).join('')}</nav>` : '<div class="card"><div class="empty">No tailored CVs yet. Tailor one for a posting in Jobs, or apply with the master CV.</div></div>'}
   ${f ? `<section class="cv">
     <div class="cv-bar">
       <div class="cv-id"><span class="cv-name">${esc(f.slug)}.tex</span><span class="cv-state" id="cv-state"></span><span class="cv-used">${f.usedBy.length ? `Goes out to ${esc(usedBy(f).join(', '))}` : 'No application uses it'}</span></div>
@@ -1112,6 +1128,16 @@ function askCopy() {
   });
 }
 async function cvBuild() { try { if (!docs.get(cvSel)) return toast('This file has not loaded yet'); if (!cvDirty(cvSel) || await cvSave()) await act({ type: 'build', slug: cvSel }); } catch (e) { toast(e.message, { error: true }); } }
+// The master CV is a PDF the desk keeps as is: upload replaces it, and every application without a tailored CV goes out with it.
+async function uploadMaster(input) {
+  const file = input.files?.[0]; input.value = '';
+  if (!file) return;
+  if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) return toast('The master CV must be a PDF', { error: true });
+  try {
+    await api('/api/master-cv', { method: 'PUT', headers: { 'content-type': 'application/pdf' }, body: file });
+    toast('Master CV uploaded'); await load();
+  } catch (e) { toast(e.message, { error: true }); }
+}
 
 // ───────────────────────────── profile ─────────────────────────────
 const PF_ABOUT = {
@@ -1268,6 +1294,8 @@ const ACTS = {
   fetch: (d) => act({ type: 'fetch', idx: Number(d.idx) }),
   paste: (d) => pasteDescription(d.key),
   tailor: (d) => tailor(d.key, !!d.force),
+  'apply-master': (d) => applyMaster(d.key),
+  'master-upload': () => $('#master-file').click(),
   learn: (d) => act({ type: 'learn', id: d.id }),
   register: (d) => act({ type: 'register', id: d.id }),
   promote: (d) => askPromote(d.id),
@@ -1345,6 +1373,7 @@ document.addEventListener('change', (e) => {
   else if (d.interview) { clearTimeout(dateTimer); dateTimer = setTimeout(() => commitDate(t), 900); }
   else if (d.followup !== undefined) commitFollowUp(t);
   else if (d.note) act({ type: 'shortlist', key: d.note, note: t.value });
+  else if (t.id === 'master-file') uploadMaster(t);
   else if (t.id === 'co-sort') { coFilters.sort = t.value; render(); }
   else if (t.id === 'f-source') { filters.source = t.value; render(); }
   else if (t.id === 'f-cov') { filters.minCov = Number(t.value) || 0; render(); }

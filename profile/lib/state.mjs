@@ -1,7 +1,8 @@
 // The pipeline's runtime state as one bundle, so the PC and a desk in the cloud can exchange it.
 // The set of paths is deploy/state-paths.txt (shared with the container entrypoint). Text files
-// travel, plus the frozen PDFs in cv/sent: those exist only where an application was marked sent
-// and cannot be rebuilt. PDFs and LaTeX scratch in cv/out are rebuilt wherever they are needed.
+// travel, plus the frozen PDFs in cv/sent (those exist only where an application was marked sent
+// and cannot be rebuilt) and the master CV in cv/master (uploaded, not built). PDFs and LaTeX scratch
+// in cv/out are rebuilt wherever they are needed.
 // One deletion travels: an application CV removed on one side goes on the other (`deletable`).
 import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdirSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -10,7 +11,7 @@ import { ROOT } from './common.mjs';
 
 export const MONO = path.resolve(ROOT, '..');
 const TEXT = /\.(json|md|ya?ml|tex|txt)$/i;
-const BINARY = /^cv\/sent\/[^/]+\.pdf$/i;
+const BINARY = /^cv\/(sent\/[^/]+|master\/[^/]+)\.pdf$/i;
 const MAX_FILE = 4 * 1024 * 1024;
 
 /** [{ rel, dir, seedNew }] from deploy/state-paths.txt, rel with forward slashes and no trailing slash. */
