@@ -39,7 +39,7 @@ import { skillWeights, postingVocabulary, scoreBullet, rankBullets, refineBrief 
 import { safeText, roleTitle, postingLabel, yearsOfExperience, writeSummary, isCurrent, nearDuplicate, FIT_LEVELS, FIT_LEVELS_TWO_PAGES } from './lib/tailoring.mjs';
 import { editSkill } from './lib/skills-edit.mjs';
 import { hasPack, writeSkeleton, tierIdFor } from './lib/packs.mjs';
-import { upsertApplication, loadApplications, pushTargets, wantedIds as cvWantedIds } from './lib/applications.mjs';
+import { upsertApplication, loadApplications, pushTargets, extrasOf, wantedIds as cvWantedIds } from './lib/applications.mjs';
 
 const args = process.argv.slice(2);
 const sel = args.find((a) => !a.startsWith('--'));
@@ -317,8 +317,8 @@ if (!flag('--no-commit')) {
     }
   }
   upsertApplication({
-    slug, company: job.company, title: job.title, url: job.url, source: job.source, posting: job.idx,
-    created: before?.created ?? todayStr(), status: before?.status ?? 'drafted', interview: before?.interview ?? null, coverage: job.coverage,
+    slug, company: job.company, title: job.title, url: job.url, source: job.source, posting: job.idx, ...extrasOf(before),
+    created: before?.created ?? todayStr(), status: before?.status === 'saved' ? 'drafted' : (before?.status ?? 'drafted'), interview: before?.interview ?? null, coverage: job.coverage,
     ...(before?.sent ? { sent: before.sent, pdf: before.pdf } : {}),
     ...(before?.note ? { note: before.note } : {}),
     ...(useCv && useCv !== slug ? { cv: useCv } : {}),

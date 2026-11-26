@@ -9,7 +9,8 @@ import { hasPack, tierIdFor } from './packs.mjs';
 import { publishFeed } from './brennt.mjs';
 
 const FILE = path.join(ROOT, 'applications.yml');
-export const STATUSES = ['drafted', 'sent', 'interview', 'offer', 'rejected', 'withdrawn'];
+export const STATUSES = ['saved', 'drafted', 'sent', 'interview', 'offer', 'rejected', 'withdrawn'];
+export const CHANNELS = ['linkedin', 'email', 'referral', 'company-site', 'other'];
 export const STALE_DAYS = 21;       // a sent application with no change for this long is stale
 export const DRAFT_STALE_DAYS = 14; // a drafted one that was never sent
 export const FOLLOW_UP_DAYS = 7;    // default follow-up: this many days after sending
@@ -35,7 +36,8 @@ const addDays = (day, n) => new Date(Date.parse(day) + n * 86400000).toISOString
 export function appHealth(a, today = todayStr()) {
   const status = a.status;
   const explicit = dayOf(a.followUp);
-  const followUp = explicit ?? (status === 'sent' && dayOf(a.sent) ? addDays(dayOf(a.sent), FOLLOW_UP_DAYS) : null);
+  // A saved application is a posting Alp means to apply to: nothing to chase, never stale.
+  const followUp = status === 'saved' ? null : (explicit ?? (status === 'sent' && dayOf(a.sent) ? addDays(dayOf(a.sent), FOLLOW_UP_DAYS) : null));
   const followUpDue = Boolean(followUp && status === 'sent' && followUp <= today);
   const ref = dayOf(a.updated) ?? dayOf(a.sent) ?? dayOf(a.created);
   const daysSince = ref ? daysBetween(ref, today) : null;
@@ -44,8 +46,16 @@ export function appHealth(a, today = todayStr()) {
   const flags = [];
   if (followUpDue) flags.push('follow up due');
   if (stale) flags.push(`stale: no change in ${daysSince} days`);
-  if (cvOf(a) === null) flags.push('no CV');
+  if (cvOf(a) === null && !a.origin) flags.push('no CV');
   return { followUp, followUpDue, stale, daysSince, flags };
+}
+
+const EXTRA_KEYS = ['origin', 'channel', 'salary', 'terms', 'contact', 'followUp', 'updated'];
+/** The user-entered fields present on an application (none of the tailoring ones), for a record that is rewritten. */
+export function extrasOf(a) {
+  const out = {};
+  for (const k of EXTRA_KEYS) if (a?.[k] !== undefined) out[k] = a[k];
+  return out;
 }
 
 export function loadApplications() {
@@ -55,7 +65,7 @@ export function loadApplications() {
 }
 
 export function saveApplications(apps) {
-  const header = `# applications.yml — every application CV tailor.mjs produced, newest first.\n# status: ${STATUSES.join(' | ')}.  interview: YYYY-MM-DD once you have one; brian-brennt sprints toward the nearest.\n# committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.\n# cv: the file in cv/applications this one goes out with, when it is not its own <slug>.tex (two applications can share one); null once that file was deleted.\n# unlisted: skills the posting names that Alp lacks and a shared CV does not list, so nothing is claimed and nothing is owed.\n# updated: YYYY-MM-DD of the last status or interview change (staleness counts from it). followUp: YYYY-MM-DD to chase it (default: sent + 7 days).\n# note: free text, up to 300 characters, for yourself.\n# Edit by hand or with: node track.mjs <slug> --status sent --interview 2026-11-20\n`;
+  const header = `# applications.yml — every application CV tailor.mjs produced, newest first.\n# status: ${STATUSES.join(' | ')}.  interview: YYYY-MM-DD once you have one; brian-brennt sprints toward the nearest.\n# committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.\n# cv: the file in cv/applications this one goes out with, when it is not its own <slug>.tex (two applications can share one); null once that file was deleted.\n# unlisted: skills the posting names that Alp lacks and a shared CV does not list, so nothing is claimed and nothing is owed.\n# updated: YYYY-MM-DD of the last status or interview change (staleness counts from it). followUp: YYYY-MM-DD to chase it (default: sent + 7 days).\n# note: free text, up to 2000 characters, for yourself.\n# origin: 'job' or 'manual' when recorded without tailoring (no CV unless one is attached later); absent = tailored with tailor.mjs.\n# sent: YYYY-MM-DD the application went out (date applied). url: the posting or application link. channel: linkedin | email | referral | company-site | other.\n# salary, terms (location / remote terms), contact: { name, link } (link = email or LinkedIn URL). All optional.\n# Edit by hand or with: node track.mjs <slug> --status sent --interview 2026-11-20\n`;
   writeFileSync(FILE, header + yaml.dump({ applications: apps }, { lineWidth: 120, noRefs: true }));
 }
 

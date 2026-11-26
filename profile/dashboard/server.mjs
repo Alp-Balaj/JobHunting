@@ -20,9 +20,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import * as yaml from 'js-yaml';
-import { ROOT, OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, urlKey, hasEvidence, evidenceShape, companyKey, inKosovo, todayStr } from '../lib/common.mjs';
+import { ROOT, OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, urlKey, hasEvidence, evidenceShape, companyKey, inKosovo, slugify, todayStr } from '../lib/common.mjs';
 import { fetchHearings } from '../lib/brennt.mjs';
-import { loadApplications, saveApplications, removeApplication, pushTargets, freezePdf, cvOf, attachCv, deleteCv, touchStatus, appHealth, STATUSES } from '../lib/applications.mjs';
+import { loadApplications, saveApplications, upsertApplication, removeApplication, pushTargets, freezePdf, cvOf, attachCv, deleteCv, touchStatus, appHealth, STATUSES, CHANNELS } from '../lib/applications.mjs';
 import { eligibilityOf, jobScore } from '../lib/eligibility.mjs';
 import { hasPack, packPath, readManifest, teaches } from '../lib/packs.mjs';
 import { bundle, unbundle } from '../lib/state.mjs';
@@ -161,7 +161,7 @@ function state() {
       jd: d ? { status: d.status, chars: d.chars || 0, fetchedAt: d.fetchedAt, method: d.method ?? null } : null,
       coverage: g?.coverage ?? null, requirements: g?.requirements ?? null,
       skills: g ? g.skills : null,
-      application: a ? { slug: a.slug, status: a.status, interview: a.interview ?? null, cv: fileBySlug.has(cvOf(a)) ? cvOf(a) : null } : null,
+      application: a ? { slug: a.slug, status: a.status, interview: a.interview ?? null, cv: fileBySlug.has(cvOf(a)) ? cvOf(a) : null, origin: a.origin ?? null, sent: a.sent ? String(a.sent instanceof Date ? a.sent.toISOString() : a.sent).slice(0, 10) : null } : null,
       wanted: !!s.wanted, hidden: !!s.hidden || muted, muted, note: s.note || '',
       elig: { level: elig.level, reason: elig.reason, signals: elig.signals },
       score: jobScore({ level: elig.level, coverage: g?.coverage ?? null, postedAt: j.postedAt, firstSeen: j.firstSeen }),
@@ -274,6 +274,44 @@ function sourceChange(change, base) {
 const findSource = (name) => { const { doc } = readPortals(); const hit = listEntries(doc).find((x) => x.entry?.name === name); if (!hit) throw fail(404, `no source named ${name}`); return hit; };
 
 // ───────────────────────────── actions ─────────────────────────────
+// Fields Alp types into an application: one line each (the note keeps its lines), trimmed and capped. A key sent
+// empty comes back as '' so the caller can clear it.
+const FIELD_CAPS = { company: 120, title: 200, salary: 80, terms: 120, contactName: 120, contactLink: 200, note: 2000 };
+const FIELD_LABELS = { company: 'Company', title: 'Job title', salary: 'Salary', terms: 'Terms', contactName: 'Contact name', contactLink: 'Contact link', note: 'Note' };
+function fieldsOf(body, keys) {
+  const out = {};
+  for (const k of keys) {
+    if (body[k] === undefined) continue;
+    const v = k === 'note' ? String(body[k] ?? '').trim() : String(body[k] ?? '').replace(/\s+/g, ' ').trim();
+    if (v.length > FIELD_CAPS[k]) throw fail(400, `${FIELD_LABELS[k]} is longer than ${FIELD_CAPS[k]} characters`);
+    out[k] = v;
+  }
+  return out;
+}
+// A link Alp typed: http(s), at most 2000 characters, kept as typed (matching is by the exact string the scan stored). '' for none.
+function linkOf(v) {
+  const s = String(v ?? '').trim(); if (!s) return '';
+  let u; try { u = new URL(s); } catch { throw fail(400, 'the link must be http(s)'); }
+  if (!/^https?:$/.test(u.protocol) || s.length > 2000) throw fail(400, 'the link must be http(s)');
+  return s;
+}
+// A day Alp typed (YYYY-MM-DD), or today when none was given.
+function dayOrToday(v) {
+  if (v === undefined || v === null || v === '') return todayStr();
+  const s = String(v); if (!DATE.test(s) || Number.isNaN(Date.parse(s))) throw fail(400, 'the date is a day, YYYY-MM-DD');
+  return s;
+}
+const jobRows = () => readJson(path.join(P.jobscan, 'data', 'jobs.json'), { jobs: [] }).jobs || [];
+// A new application's name: the company's, then -2, -3 ... while another application or a CV file has it.
+function freeSlug(company, apps) {
+  const base = slugify(company).slice(0, 40).replace(/-+$/, '') || 'application';
+  const taken = (s) => apps.some((a) => a.slug === s) || existsSync(path.join(P.cv, 'applications', `${s}.tex`));
+  let s = base;
+  for (let n = 2; taken(s); n++) s = `${base}-${n}`;
+  return s;
+}
+const contactOf = (f) => { const c = {}; if (f.contactName) c.name = f.contactName; if (f.contactLink) c.link = f.contactLink; return Object.keys(c).length ? { contact: c } : {}; };
+
 async function action(body) {
   const t = body?.type;
   const st = () => state();
@@ -364,7 +402,8 @@ async function action(body) {
       if (body.status !== undefined) {
         if (!STATUSES.includes(body.status)) throw Object.assign(new Error('bad status'), { code: 400 });
         // Marking it sent keeps the PDF that went out (cv/sent/); no PDF, or one with a placeholder, is not sent.
-        if (body.status === 'sent' && a.status !== 'sent') { try { freezePdf(pipeline, a); } catch (e) { throw Object.assign(e, { code: 409 }); } }
+        // A recorded application (origin, no CV) has no PDF to keep: it goes out as the posting was applied to.
+        if (body.status === 'sent' && a.status !== 'sent' && !(a.origin && cvOf(a) === null)) { try { freezePdf(pipeline, a); } catch (e) { throw Object.assign(e, { code: 409 }); } }
         touchStatus(a, body.status);
       }
       if (body.interview !== undefined) { if (body.interview !== null && !DATE.test(body.interview)) throw Object.assign(new Error('bad date'), { code: 400 }); a.interview = body.interview; if (body.interview && body.status === undefined) touchStatus(a, 'interview'); }
@@ -392,6 +431,97 @@ async function action(body) {
       const apps = loadApplications(); const a = apps.find((x) => x.slug === slug); if (!a) throw fail(404, 'no such application');
       try { attachCv(pipeline, a, cv); } catch (e) { throw Object.assign(e, { code: 404 }); }
       saveApplications(apps); await pushTargets(pipeline);
+      return { sync: true, state: st() };
+    }
+    case 'app-record': {
+      // One click on a posting: Alp applied to it (sent) or means to (saved). Recorded with no CV; app-cv gives it one later.
+      const idx = body.idx; if (!Number.isInteger(idx) || idx < 1) throw fail(400, 'bad idx');
+      const status = body.status; if (status !== 'sent' && status !== 'saved') throw fail(400, 'status is sent or saved');
+      const date = dayOrToday(body.date);
+      const row = jobRows()[idx - 1]; if (!row?.url) throw fail(404, `no posting #${idx}`);
+      const apps = loadApplications();
+      const hit = apps.find((a) => a.url === row.url);
+      if (hit) {
+        const prevStatus = hit.status;
+        // Saving never moves an application that exists, and sending never moves one that is past sent back.
+        if (status === 'saved' || ['interview', 'offer', 'rejected', 'withdrawn'].includes(prevStatus)) return { sync: true, state: st(), created: false, unchanged: true, slug: hit.slug, prevStatus };
+        const sentDay = hit.sent;
+        touchStatus(hit, 'sent');
+        if (!sentDay) hit.sent = date;
+        saveApplications(apps); await pushTargets(pipeline);
+        return { sync: true, state: st(), created: false, slug: hit.slug, prevStatus };
+      }
+      const today = todayStr();
+      const entry = {
+        slug: freeSlug(String(row.company || row.title || ''), apps), company: String(row.company ?? ''), title: String(row.title ?? ''), url: row.url,
+        source: row.source ?? null, posting: idx, origin: 'job', created: today, status, updated: today,
+        ...(status === 'sent' ? { sent: date } : {}), cv: null, have: [], committed: [],
+      };
+      upsertApplication(entry); await pushTargets(pipeline);
+      return { sync: true, state: st(), created: true, slug: entry.slug };
+    }
+    case 'app-add': {
+      // An application Alp made that is not one of the desk's postings, or one typed in. Recorded with no CV.
+      const f = fieldsOf(body, ['company', 'title', 'salary', 'terms', 'contactName', 'contactLink', 'note']);
+      if (!f.company) throw fail(400, 'Company is required');
+      if (!f.title) throw fail(400, 'Job title is required');
+      const url = linkOf(body.url);
+      const channel = body.channel === undefined || body.channel === null ? '' : String(body.channel);
+      if (channel && !CHANNELS.includes(channel)) throw fail(400, `channel is one of ${CHANNELS.join(', ')}`);
+      const status = body.status === undefined ? 'sent' : body.status;
+      if (status !== 'sent' && status !== 'saved') throw fail(400, 'status is sent or saved');
+      const date = dayOrToday(body.date);
+      const apps = loadApplications();
+      if (url) { const hit = apps.find((a) => a.url === url); if (hit) throw fail(409, `already recorded as ${hit.slug}`); }
+      const rows = jobRows(); const i = url ? rows.findIndex((r) => r?.url === url) : -1;
+      const today = todayStr();
+      const entry = {
+        slug: freeSlug(f.company, apps), company: f.company, title: f.title,
+        ...(url ? { url } : {}), ...(i >= 0 ? { source: rows[i].source ?? null, posting: i + 1 } : {}),
+        origin: 'manual', created: today, status, updated: today, ...(status === 'sent' ? { sent: date } : {}),
+        ...(channel ? { channel } : {}), ...(f.salary ? { salary: f.salary } : {}), ...(f.terms ? { terms: f.terms } : {}),
+        ...contactOf(f), ...(f.note ? { note: f.note } : {}), cv: null, have: [], committed: [],
+      };
+      upsertApplication(entry); await pushTargets(pipeline);
+      return { sync: true, state: st(), created: true, slug: entry.slug };
+    }
+    case 'app-edit': {
+      // Any application, recorded or tailored. An empty optional field is cleared; company and title cannot be emptied.
+      const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw fail(400, 'bad slug');
+      const apps = loadApplications(); const a = apps.find((x) => x.slug === slug); if (!a) throw fail(404, 'no such application');
+      const f = fieldsOf(body, ['company', 'title', 'salary', 'terms', 'contactName', 'contactLink', 'note']);
+      if (f.company !== undefined) { if (!f.company) throw fail(400, 'Company is required'); a.company = f.company; }
+      if (f.title !== undefined) { if (!f.title) throw fail(400, 'Job title is required'); a.title = f.title; }
+      if (body.url !== undefined) {
+        const url = linkOf(body.url);
+        if (url) {
+          const hit = apps.find((x) => x !== a && x.url === url); if (hit) throw fail(409, `already recorded as ${hit.slug}`);
+          a.url = url;
+        } else delete a.url;
+      }
+      if (body.channel !== undefined) {
+        const channel = body.channel === null ? '' : String(body.channel);
+        if (channel && !CHANNELS.includes(channel)) throw fail(400, `channel is one of ${CHANNELS.join(', ')}`);
+        if (channel) a.channel = channel; else delete a.channel;
+      }
+      if (body.sent !== undefined) { if (body.sent === null || body.sent === '') delete a.sent; else a.sent = dayOrToday(body.sent); }
+      for (const k of ['salary', 'terms', 'note']) if (f[k] !== undefined) { if (f[k]) a[k] = f[k]; else delete a[k]; }
+      if (f.contactName !== undefined || f.contactLink !== undefined) {
+        const c = { ...(a.contact ?? {}) };
+        if (f.contactName !== undefined) { if (f.contactName) c.name = f.contactName; else delete c.name; }
+        if (f.contactLink !== undefined) { if (f.contactLink) c.link = f.contactLink; else delete c.link; }
+        if (c.name || c.link) a.contact = c; else delete a.contact;
+      }
+      a.updated = todayStr();
+      saveApplications(apps); await pushTargets(pipeline);
+      return { sync: true, state: st() };
+    }
+    case 'app-unrecord': {
+      // Undo a recording: only one with no CV of its own and nothing committed. Anything else is deleted from Applications.
+      const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw fail(400, 'bad slug');
+      const a = loadApplications().find((x) => x.slug === slug); if (!a) throw fail(404, 'no such application');
+      if (!a.origin || existsSync(path.join(P.cv, 'applications', `${slug}.tex`)) || (a.committed ?? []).length) throw fail(409, 'This application has its own CV or commitments; delete it from Applications instead');
+      removeApplication(slug); await pushTargets(pipeline);
       return { sync: true, state: st() };
     }
     case 'app-delete': {
