@@ -73,7 +73,7 @@ addEventListener('pagehide', stampVisit);
 let S = null;                 // server state
 let sel = null;               // the posting open in the inspector (job key)
 let visible = [];             // job keys in the order the list shows them
-let filters = { q: '', scope: 'all', source: '', minCov: 0, showHidden: false, showBlocked: false, elig: '', sort: 'fit', hideApplied: (() => { try { return localStorage.getItem('desk-hide-applied') === '1'; } catch { return false; } })() };
+let filters = { q: '', scope: 'all', source: '', minCov: 0, showHidden: false, showBlocked: false, elig: '', sort: 'fit' };
 const jobBusy = new Set();    // job keys with an application request in flight: their buttons are off until it answers
 let coFilters = { q: '', scope: 'all', sort: 'jobs' };
 let skillQ = '';
@@ -87,7 +87,32 @@ let lastTab = null; let inspKey = null; let dateTimer = null;
 
 // Eligibility from the scan (lib/eligibility.mjs): workable is eligible or likely from Kosovo.
 const workable = (j) => j.elig?.level === 'eligible' || j.elig?.level === 'likely';
-const SCOPES = { all: () => true, new: (j) => j.isNew, wanted: (j) => j.wanted, kosovo: (j) => j.kosovo, apply: workable, tracked: (j) => !!S.companies[j.companyKey]?.tracked, nojd: (j) => j.jd?.status !== 'ok' };
+// ── Triage queue ──
+// Fresh: first seen since the last time this browser left the desk (the scan's own "new" stands in on a first visit).
+const LAST_DAY = LAST_VISIT ? new Date(LAST_VISIT.getTime() - LAST_VISIT.getTimezoneOffset() * 6e4).toISOString().slice(0, 10) : '';
+const isFresh = (j) => { if (!LAST_VISIT) return !!j.isNew; const f = String(j.firstSeen || ''); if (!f) return !!j.isNew; if (f.length > 10) return new Date(f) > LAST_VISIT; return f.slice(0, 10) > LAST_DAY || (f.slice(0, 10) === LAST_DAY && !!j.isNew); };
+// Applied: an application has gone out or been answered, matched to the posting by url in the server's state (j.application). Saved ones are still to do.
+const TRI_APPLIED = ['applied', 'screening', 'technical', 'final', 'offer', 'accepted', 'declined', 'rejected', 'withdrawn', 'ghosted'];
+const isApplied = (j) => TRI_APPLIED.includes(j.application?.status);
+const isSaved = (j) => j.application?.status === 'saved';
+// Same localStorage key as the Applications branch's toggle ('1' hides applied postings from All). The queue always hides them.
+const triage = { view: 'queue', hideApplied: (() => { try { return localStorage.getItem('desk-hide-applied') === '1'; } catch { return false; } })() };
+const VIEWS = {
+  queue: (j) => !j.hidden && !j.gone && workable(j) && !isApplied(j) && !isSaved(j),
+  saved: (j) => !j.hidden && isSaved(j),
+  applied: (j) => isApplied(j),
+  hidden: (j) => j.hidden,
+  all: (j) => (filters.showHidden || !j.hidden) && (filters.showBlocked || j.elig?.level !== 'blocked') && (!triage.hideApplied || !isApplied(j)),
+};
+const VIEW_LABEL = { queue: 'Queue', saved: 'Saved', applied: 'Applied', hidden: 'Hidden', all: 'All' };
+filters.sort = 'triage';
+const undoStack = [];
+function offerUndo(msg, fn) {
+  const e = { fn }; undoStack.push(e); if (undoStack.length > 20) undoStack.shift();
+  toast(msg, { action: ['Undo', () => { const i = undoStack.indexOf(e); if (i >= 0) undoStack.splice(i, 1); fn(); }] });
+}
+function undoLast() { const e = undoStack.pop(); if (!e) return toast('Nothing to undo'); $('#toast').hidden = true; e.fn(); }
+const SCOPES = { all: () => true, new: isFresh, wanted: (j) => j.wanted, kosovo: (j) => j.kosovo, apply: workable, tracked: (j) => !!S.companies[j.companyKey]?.tracked, nojd: (j) => j.jd?.status !== 'ok' };
 const ELIG_LABEL = { eligible: 'Eligible', likely: 'Likely', unclear: 'Unclear', blocked: 'Blocked' };
 const IN_INTERVIEW = ['screening', 'technical', 'final'];
 const isOpen = (a) => !['offer', 'accepted', 'declined', 'rejected', 'ghosted', 'withdrawn'].includes(a.status) && !archivedOf(a);
@@ -357,7 +382,7 @@ function render() {
 }
 function paintNav(tab) {
   const counts = {
-    jobs: [S.jobs.filter((j) => j.isNew && !j.hidden).length, 'new in the last scan'],
+    jobs: [S.jobs.filter((j) => isFresh(j) && VIEWS.queue(j)).length, LAST_VISIT ? 'new since your last visit' : 'new in the last scan'],
     applications: [S.applications.filter(isOpen).length, 'open applications'],
     learning: [lessonsToWrite().length, 'lessons still to write'],
     sources: [S.sources.entries.filter((x) => srcHealth(x) === 'bad').length, 'sources failing'],
@@ -462,13 +487,12 @@ function viewOverview() {
 
 // ───────────────────────────── jobs ─────────────────────────────
 // Postings with an application that has gone out (or been answered). Saved ones stay: they are still to do.
-const APPLIED = ['applied', 'screening', 'technical', 'final', 'offer', 'accepted', 'declined', 'rejected', 'withdrawn', 'ghosted'];
-const appliedDone = (j) => APPLIED.includes(j.application?.status);
-const setHideApplied = (on) => { filters.hideApplied = on; try { localStorage.setItem('desk-hide-applied', on ? '1' : '0'); } catch { /* private window */ } };
-function jobRows(showApplied = !filters.hideApplied) {
+function jobRows() {
   const words = filters.q.toLowerCase().split(/\s+/).filter(Boolean);   // every word, anywhere in title, company or place
   const eligOk = (j) => !filters.elig || (filters.elig === 'workable' ? workable(j) : filters.elig === 'eligible' ? j.elig?.level === 'eligible' : j.elig?.level === 'unclear');
-  const rows = S.jobs.filter((j) => { const hay = `${j.title} ${j.company} ${j.location}`.toLowerCase(); return (filters.showHidden || !j.hidden) && (filters.showBlocked || j.elig?.level !== 'blocked') && (showApplied || !appliedDone(j)) && eligOk(j) && SCOPES[filters.scope](j) && (!filters.source || (j.via || j.source) === filters.source) && (j.coverage ?? 0) >= filters.minCov && words.every((w) => hay.includes(w)); });
+  const rows = S.jobs.filter((j) => { const hay = `${j.title} ${j.company} ${j.location}`.toLowerCase(); return VIEWS[triage.view](j) && eligOk(j) && SCOPES[filters.scope](j) && (!filters.source || (j.via || j.source) === filters.source) && (j.coverage ?? 0) >= filters.minCov && words.every((w) => hay.includes(w)); });
+  const when = (j) => j.postedAt || j.firstSeen || '';
+  if (filters.sort === 'triage') rows.sort((a, b) => (b.coverage ?? -1) - (a.coverage ?? -1) || (when(b) < when(a) ? -1 : when(b) > when(a) ? 1 : 0) || a.idx - b.idx);   // fit to the master CV, then recency
   if (filters.sort === 'fit') rows.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || (b.coverage ?? -1) - (a.coverage ?? -1));
   if (filters.sort === 'cov') rows.sort((a, b) => (b.coverage ?? -1) - (a.coverage ?? -1) || (b.requirements ?? 0) - (a.requirements ?? 0));
   if (filters.sort === 'new') rows.sort((a, b) => ((b.postedAt || b.firstSeen || '') < (a.postedAt || a.firstSeen || '') ? -1 : 1));
@@ -478,40 +502,42 @@ function jobRows(showApplied = !filters.hideApplied) {
 
 const JOB_PAGE = 250; let jobShow = JOB_PAGE; let jobShowSig = '';
 function viewJobs() {
-  const base = S.jobs.filter((j) => (filters.showHidden || !j.hidden) && (filters.showBlocked || j.elig?.level !== 'blocked'));
+  const base = S.jobs.filter(VIEWS[triage.view]);
   const hiddenN = S.jobs.filter((j) => j.hidden).length;
   const blockedN = S.jobs.filter((j) => j.elig?.level === 'blocked' && (filters.showHidden || !j.hidden)).length;
+  const inAll = triage.view === 'all'; const freshN = S.jobs.filter((j) => isFresh(j) && VIEWS.queue(j)).length;
+  const vseg = (id) => `<button class="${triage.view === id ? 'active' : ''}" data-act="view" data-view="${id}" aria-pressed="${triage.view === id}">${VIEW_LABEL[id]}<span class="n num">${id === 'all' ? S.jobs.length : S.jobs.filter(VIEWS[id]).length}</span></button>`;
   const sources = [...new Set(S.jobs.map((j) => j.via || j.source))].sort((a, b) => a.localeCompare(b));
   const rows = jobRows(); visible = rows.map((j) => j.key);
   // Only the first page of rows is put in the DOM (thousands of rows make every render slow); `visible` still lists them all,
   // so stepping through postings works, and the selected one is always rendered.
-  const fsig = JSON.stringify([filters.q, filters.scope, filters.source, filters.minCov, filters.showHidden, filters.showBlocked, filters.elig, filters.sort, filters.hideApplied]);
+  const fsig = JSON.stringify([filters.q, filters.scope, filters.source, filters.minCov, filters.showHidden, filters.showBlocked, filters.elig, filters.sort, triage.view, triage.hideApplied]);
   if (fsig !== jobShowSig) { jobShowSig = fsig; jobShow = JOB_PAGE; }
   const selAt = sel ? visible.indexOf(sel) : -1; if (selAt >= jobShow) jobShow = selAt + 1;
   const shown = Math.min(rows.length, jobShow);
-  const appliedHidden = filters.hideApplied ? jobRows(true).filter(appliedDone).length : 0;   // the postings the toggle takes out of this list
-  const appliedAny = base.some(appliedDone);
   // Everything left on the desk is blocked from Kosovo: say so, and offer the blocked ones.
-  const onlyBlocked = !rows.length && blockedN > 0 && !filters.showBlocked && !S.jobs.some((j) => (filters.showHidden || !j.hidden) && j.elig?.level !== 'blocked');
+  const onlyBlocked = inAll && !rows.length && blockedN > 0 && !filters.showBlocked && !S.jobs.some((j) => (filters.showHidden || !j.hidden) && j.elig?.level !== 'blocked');
+  const EMPTY = { queue: S.jobs.length ? `Queue clear. Nothing eligible and unseen is left. <button class="btn small" data-act="view" data-view="all">See all ${S.jobs.length}</button>` : 'No postings on the desk yet. Scan the boards to fill the queue.', saved: 'Nothing saved. Press <kbd>S</kbd> on a posting to keep it for later.', applied: 'No postings you applied to yet. Press <kbd>A</kbd> on one when you send it.', hidden: 'Nothing hidden.', all: '' };
   const narrowed = filters.q || filters.source || filters.minCov || filters.scope !== 'all' || filters.elig;
   const seg = (id, label) => `<button class="${filters.scope === id ? 'active' : ''}" data-act="scope" data-scope="${id}" aria-pressed="${filters.scope === id}">${label}${id === 'all' ? '' : `<span class="n num">${base.filter(SCOPES[id]).length}</span>`}</button>`;
   const opt = (v, label, cur) => `<option value="${esc(v)}"${String(cur) === String(v) ? ' selected' : ''}>${esc(label)}</option>`;
   return `
-  <header class="head"><div><h1>Jobs</h1><p class="lede">${plural(S.jobs.length, 'posting')} from the last scan. Star the ones you want; start an application when you are ready.</p></div><button class="btn" data-act="add-posting">${I('plus')}Add posting</button></header>
+  <header class="head"><div><h1>Jobs</h1><p class="lede">${plural(S.jobs.filter(VIEWS.queue).length, 'posting')} to triage${freshN ? `, ${freshN} new ${LAST_VISIT ? 'since your last visit' : 'in the last scan'}` : ''}. <kbd>J</kbd> <kbd>K</kbd> move, <kbd>S</kbd> save, <kbd>H</kbd> hide, <kbd>A</kbd> applied, <kbd>?</kbd> all keys.</p></div><button class="btn" data-act="add-posting">${I('plus')}Add posting</button></header>
   <div class="toolbar">
+    <div class="seg" role="group" aria-label="Queue">${['queue', 'saved', 'applied', 'hidden', 'all'].map(vseg).join('')}</div>
     <label class="search">${I('search')}<input type="search" id="f-q" placeholder="Search title, company, place" value="${esc(filters.q)}" aria-label="Search postings"><kbd>/</kbd></label>
     <div class="seg" role="group" aria-label="Show">${seg('all', 'All')}${seg('new', 'New')}${seg('wanted', 'Wanted')}${base.some(SCOPES.apply) || filters.scope === 'apply' ? seg('apply', 'Can apply') : ''}${base.some(SCOPES.kosovo) || filters.scope === 'kosovo' ? seg('kosovo', 'Kosovo') : ''}${base.some(SCOPES.tracked) || filters.scope === 'tracked' ? seg('tracked', 'Tracked') : ''}${seg('nojd', 'No description')}</div>
     <div class="filters">
     <select id="f-source" aria-label="Source">${opt('', 'All sources', filters.source)}${sources.map((s) => opt(s, s, filters.source)).join('')}</select>
     <select id="f-cov" aria-label="Minimum match">${[[0, 'Any match'], [50, '50% and up'], [75, '75% and up'], [90, '90% and up']].map(([v, l]) => opt(v, l, filters.minCov)).join('')}</select>
     <select id="f-elig" aria-label="Eligibility from Kosovo">${[['', 'Any eligibility'], ['workable', 'Eligible + likely'], ['eligible', 'Eligible only'], ['unclear', 'Unclear']].map(([v, l]) => opt(v, l, filters.elig)).join('')}</select>
-    <select id="f-sort" aria-label="Sort">${[['fit', 'Best fit first'], ['cov', 'Best match first'], ['new', 'Newest first'], ['idx', 'Scan order']].map(([v, l]) => opt(v, l, filters.sort)).join('')}</select>
-    ${blockedN ? `<button class="btn${filters.showBlocked ? ' on' : ''}" data-act="toggle-blocked" aria-pressed="${filters.showBlocked}" title="Postings you cannot do from Kosovo, out of the list unless shown">Blocked <span class="num">${blockedN}</span></button>` : ''}${hiddenN ? `<button class="btn${filters.showHidden ? ' on' : ''}" data-act="toggle-hidden" aria-pressed="${filters.showHidden}" title="Show the postings you hid">${I('eyeoff')}Hidden <span class="num">${hiddenN}</span></button>` : ''}${appliedAny || filters.hideApplied ? `<button class="btn${filters.hideApplied ? ' on' : ''}" data-act="toggle-applied" aria-pressed="${filters.hideApplied}" title="Postings you applied to, or that were answered, are out of the list unless shown">Hide applied${filters.hideApplied ? ` <span class="num">(${appliedHidden} hidden)</span>` : ''}</button>` : ''}
+    <select id="f-sort" aria-label="Sort">${[['triage', 'Fit, then newest'], ['fit', 'Best fit first'], ['cov', 'Best match first'], ['new', 'Newest first'], ['idx', 'Scan order']].map(([v, l]) => opt(v, l, filters.sort)).join('')}</select>
+    ${inAll && S.jobs.some(isApplied) ? `<button class="btn${triage.hideApplied ? ' on' : ''}" data-act="toggle-applied" aria-pressed="${triage.hideApplied}" title="Take the postings you applied to out of this list">Hide applied</button>` : ''}${!inAll ? '' : blockedN ? `<button class="btn${filters.showBlocked ? ' on' : ''}" data-act="toggle-blocked" aria-pressed="${filters.showBlocked}" title="Postings you cannot do from Kosovo, out of the list unless shown">Blocked <span class="num">${blockedN}</span></button>` : ''}${inAll && hiddenN ? `<button class="btn${filters.showHidden ? ' on' : ''}" data-act="toggle-hidden" aria-pressed="${filters.showHidden}" title="Show the postings you hid">${I('eyeoff')}Hidden <span class="num">${hiddenN}</span></button>` : ''}
     </div>
   </div>
   <div class="list">
     <div class="list-head"><span></span><span>Role</span><span class="h-posted">Posted</span><span>Match</span><span class="h-gaps">To learn</span><span></span></div>
-    ${rows.slice(0, shown).map((j) => rowJob(j)).join('') || (onlyBlocked ? `<div class="empty" style="padding:28px 20px">Everything on the desk is blocked from Kosovo: ${plural(blockedN, 'posting')} the scan cannot make workable here. <button class="btn small" data-act="toggle-blocked">Show blocked</button></div>` : appliedHidden ? `<div class="empty" style="padding:28px 20px">Nothing else matches. ${plural(appliedHidden, 'applied posting')} hidden. <button class="btn small" data-act="toggle-applied">Show applied</button></div>` : `<div class="empty" style="padding:28px 20px">${filters.scope === 'wanted' && !filters.q && !filters.source && !filters.minCov ? 'Nothing starred yet. Star a posting to keep it here. <button class="btn small" data-act="clear-filters">Show all</button>' : `Nothing matches. ${narrowed ? '<button class="btn small" data-act="clear-filters">Clear filters</button>' : ''}`}</div>`)}
+    ${rows.slice(0, shown).map((j) => rowJob(j)).join('') || (onlyBlocked ? `<div class="empty" style="padding:28px 20px">Everything on the desk is blocked from Kosovo: ${plural(blockedN, 'posting')} the scan cannot make workable here. <button class="btn small" data-act="toggle-blocked">Show blocked</button></div>` : EMPTY[triage.view] && !narrowed ? `<div class="empty" style="padding:28px 20px">${EMPTY[triage.view]}</div>` : `<div class="empty" style="padding:28px 20px">${filters.scope === 'wanted' && !filters.q && !filters.source && !filters.minCov ? 'Nothing starred yet. Star a posting to keep it here. <button class="btn small" data-act="clear-filters">Show all</button>' : `Nothing matches. ${narrowed ? '<button class="btn small" data-act="clear-filters">Clear filters</button>' : ''}`}</div>`)}
     ${rows.length > shown ? `<div class="empty" style="padding:16px 20px">Showing the first ${shown} of ${rows.length}. <button class="btn small" data-act="more-jobs">Show ${Math.min(JOB_PAGE, rows.length - shown)} more</button></div>` : ''}
   </div>
   <p class="small faint num" style="margin-top:10px">${rows.length} of ${base.length} shown</p>`;
@@ -531,15 +557,30 @@ const appBadge = (j) => {
   }
   return statusPill(a.status);
 };
-const badges = (j) => `${j.isNew ? '<span class="chip new" title="First seen in the last scan">new</span>' : ''}${j.kosovo ? '<span class="chip kosovo" title="This job is in Kosovo">Kosovo</span>' : ''}${j.apply === 'home-onsite' ? '<span class="chip apply-relocate" title="In Kosovo but not remote: not a fit, Alp works remotely">On-site in Kosovo</span>' : ''}${j.elig ? eligChip(j) : (APPLY[j.apply] && !(j.apply === 'home' && j.kosovo) ? `<span class="chip apply-${j.apply}" title="${esc(j.applyWhy)}">${APPLY[j.apply]}</span>` : '')}${(j.applyFlags || []).includes('contractor') ? '<span class="chip apply-open" title="The posting names a contract, freelance or employer-of-record arrangement">contract</span>' : ''}${j.source === 'manual' ? '<span class="chip" title="Added by hand, not found by the scan">added</span>' : ''}${j.gone ? `<span class="chip gone" title="No longer listed by its board${typeof j.gone === 'string' ? `; last seen ${esc(j.gone)}` : ''}">gone</span>` : ''}${appBadge(j)}`;
+const badges = (j) => `${isFresh(j) ? `<span class="chip new" title="${LAST_VISIT ? 'First seen since your last visit' : 'First seen in the last scan'}">new</span>` : ''}${j.kosovo ? '<span class="chip kosovo" title="This job is in Kosovo">Kosovo</span>' : ''}${j.apply === 'home-onsite' ? '<span class="chip apply-relocate" title="In Kosovo but not remote: not a fit, Alp works remotely">On-site in Kosovo</span>' : ''}${j.elig ? eligChip(j) : (APPLY[j.apply] && !(j.apply === 'home' && j.kosovo) ? `<span class="chip apply-${j.apply}" title="${esc(j.applyWhy)}">${APPLY[j.apply]}</span>` : '')}${(j.applyFlags || []).includes('contractor') ? '<span class="chip apply-open" title="The posting names a contract, freelance or employer-of-record arrangement">contract</span>' : ''}${j.source === 'manual' ? '<span class="chip" title="Added by hand, not found by the scan">added</span>' : ''}${j.gone ? `<span class="chip gone" title="No longer listed by its board${typeof j.gone === 'string' ? `; last seen ${esc(j.gone)}` : ''}">gone</span>` : ''}${appBadge(j)}`;
 const short = (s, n = 64) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 
+// Beside the title: what the posting says about pay, hours and remote terms, only when the scan or the description does.
+function jobFacts(j) {
+  const f = [];
+  if (j.apply === 'home-remote') f.push(['Remote from Kosovo', 'Remote terms the scan read from the posting']);
+  if (j.salary) f.push([j.salary, 'Salary, as the posting states it']);
+  if (j.tz) f.push([j.tz, 'Time zone the posting names']);
+  return f.length ? `<div class="job-facts">${f.map(([t, tip]) => `<span title="${esc(tip)}">${esc(t)}</span>`).join('')}</div>` : '';
+}
+// Why it matched: the posting's skills that are on the master CV (have), and the ones that are not (missing).
+function jobWhy(j) {
+  const have = (j.skills?.have || []).map((s) => nm(s.name)); const miss = [...(j.skills?.['not-yet'] || []), ...(j.skills?.learning || [])].map((s) => nm(s.name));
+  if (!have.length && !miss.length) return '';
+  const part = (arr, n) => `${esc(arr.slice(0, n).join(', '))}${arr.length > n ? ` +${arr.length - n}` : ''}`;
+  return `<div class="job-why" title="Stack overlap with the skills on your master CV">${have.length ? `<span class="why-have">${part(have, 5)}</span>` : '<span class="why-none">No skill from your CV</span>'}${miss.length ? `<span class="why-miss">missing: ${part(miss, 3)}</span>` : ''}</div>`;
+}
 function rowJob(j, inCompany) {   // inCompany: on a company's own page, where its name need not repeat on every row
   const gaps = [...(j.skills?.['not-yet'] || []).map((s) => chip(s, 'not-yet')), ...(j.skills?.learning || []).map((s) => chip(s, 'learning'))];
-  return `<div class="job${sel === j.key ? ' sel' : ''}${j.hidden ? ' dim' : ''}${j.gone ? ' gone' : ''}" data-row="${j.key}" tabindex="0">
+  return `<div class="job${isFresh(j) ? ' fresh' : ''}${sel === j.key ? ' sel' : ''}${j.hidden ? ' dim' : ''}${j.gone ? ' gone' : ''}" data-row="${j.key}" tabindex="0">
     <button class="star${j.wanted ? ' on' : ''}" data-act="want" data-key="${j.key}" aria-pressed="${j.wanted}" aria-label="Want this" title="${j.wanted ? 'Wanted' : 'Want this'}">${I('star')}</button>
     <div class="job-main"><div class="job-title">${breakable(j.title)} ${badges(j)}</div>
-      <div class="job-sub">${inCompany ? '' : j.companyKey ? `<a href="#companies/${esc(j.companyKey)}" title="Everything about ${esc(j.company)}">${esc(j.company)}</a>` : `<span>${esc(j.company)}</span>`}${j.location ? `<span class="loc">${esc(j.location)}</span>` : ''}${j.elig?.reason ? `<span class="elig-why" title="${esc(j.elig.reason)}">${esc(short(j.elig.reason))}</span>` : ''}${j.postedAt ? `<span class="when">${posted(j.postedAt)}</span>` : ''}<span class="idx num">#${j.idx}</span></div></div>
+      <div class="job-sub">${inCompany ? '' : j.companyKey ? `<a href="#companies/${esc(j.companyKey)}" title="Everything about ${esc(j.company)}">${esc(j.company)}</a>` : `<span>${esc(j.company)}</span>`}${j.location ? `<span class="loc">${esc(j.location)}</span>` : ''}${j.elig?.reason ? `<span class="elig-why" title="${esc(j.elig.reason)}">${esc(short(j.elig.reason))}</span>` : ''}${j.postedAt ? `<span class="when">${posted(j.postedAt)}</span>` : ''}<span class="idx num">#${j.idx}</span></div>${jobFacts(j)}${jobWhy(j)}</div>
     <div class="job-posted" title="${esc(j.postedAt || '')}">${posted(j.postedAt)}</div>
     <div class="job-match">${cov(j.coverage)}${j.jd?.status === 'ok' ? '' : `<span class="sub">${j.jd ? esc(j.jd.status === 'thin' ? 'no readable text' : j.jd.status) : 'title only'}</span>`}</div>
     <div class="job-gaps chips">${gaps.slice(0, 3).join('')}${gaps.length > 3 ? `<span class="chip more">+${gaps.length - 3}</span>` : ''}</div>
@@ -572,7 +613,10 @@ function inspector(j) {
   <div class="insp-body">
     <h2 class="insp-title">${breakable(j.title)}</h2>
     <p class="insp-co">${j.companyKey ? `<a href="#companies/${esc(j.companyKey)}" title="Everything about ${esc(j.company)}"><b>${esc(j.company)}</b></a>` : `<b>${esc(j.company)}</b>`}${j.location ? `<span>${esc(j.location)}</span>` : ''}</p>
-    <div class="insp-tags">${badges(j)}</div>
+    <div class="insp-tags">${badges(j)}</div>${jobFacts(j)}${jobWhy(j)}
+    <div class="insp-actions insp-triage">
+      ${!app ? `<button class="btn" data-act="tri-record" data-key="${j.key}" data-status="saved">${I('star')}Save <kbd>S</kbd></button>` : ''}${!app || app.status === 'saved' ? `<button class="btn" data-act="tri-record" data-key="${j.key}" data-status="applied">${I('check')}Applied <kbd>A</kbd></button>` : ''}${!j.muted && !j.hidden && j.companyKey ? `<button class="btn" data-act="tri-hide-co" data-key="${j.key}" title="Hide every posting from ${esc(j.company)}">${I('eyeoff')}Hide all from ${esc(short(j.company, 22))}</button>` : ''}
+    </div>
     <div class="insp-actions">
       ${applyBlock(j)}
       ${app ? `${app.cvPdf ? `<a class="btn primary" href="${esc(app.cvPdf)}" target="_blank" rel="noopener">${I('external')}Open ${app.cvSource === 'tailored' ? 'Tailored CV' : 'Master CV'}</a>` : ''}<button class="btn" data-act="tailor" data-key="${j.key}" data-force="1" title="Writes cv/applications/${esc(app.slug)}.tex from the posting; this application then goes out with it">${j.tailored ? 'Regenerate tailored CV' : 'Tailor a CV for this posting'}</button>` : `<button class="btn primary" data-act="apply-master" data-key="${j.key}" title="Starts the application with your master CV">Apply with master CV</button><button class="btn" data-act="tailor" data-key="${j.key}" title="Writes a CV for this posting from your profile, and starts the application">Tailor a CV for this posting</button>`}
@@ -599,7 +643,7 @@ function inspector(j) {
       <dt>Row</dt><dd class="num">#${j.idx}</dd>
     </dl></section>
   </div>
-  <footer class="keys"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>S</kbd> want</span><span><kbd>/</kbd> search</span><span><kbd>Esc</kbd> close</span></footer>`;
+  <footer class="keys"><span><kbd>J</kbd> <kbd>K</kbd> move</span><span><kbd>S</kbd> save</span><span><kbd>H</kbd> hide</span><span><kbd>A</kbd> applied</span><span><kbd>U</kbd> undo</span><span><kbd>?</kbd> keys</span><span><kbd>Esc</kbd> close</span></footer>`;
 }
 
 // The posting the inspector shows: the selected one, on Jobs or on the page of its own company.
@@ -650,7 +694,38 @@ function setHidden(key, hidden) {
   if (hidden && !filters.showHidden && sel === key && route()[0] === 'jobs') sel = visible[i + 1] ?? visible[i - 1] ?? null;
   render();
   act({ type: 'shortlist', key, hidden });
-  if (hidden) toast(`Hid the ${j.company} posting`, { action: ['Undo', () => setHidden(key, false)] });
+  if (hidden) offerUndo(`Hid the ${j.company} posting`, () => { sel = key; setHidden(key, false); });
+}
+// Save for later / mark applied through the Applications contract: action app-record { idx, status }, undone by app-unrecord or by restoring the previous status.
+async function triageRecord(key, status) {
+  const j = S.jobs.find((x) => x.key === key); if (!j) return;
+  if (isApplied(j)) return toast(`Already applied to ${j.company}`);
+  if (status === 'saved' && j.application) return toast(`Already saved: ${j.company}`);
+  const i = visible.indexOf(key); const next = visible[i + 1] ?? visible[i - 1] ?? null;
+  const r = await act({ type: 'app-record', idx: j.idx, status }); if (!r) return;
+  if (sel === key && !visible.includes(key) && route()[0] === 'jobs') { sel = next; render(); }
+  const undo = r.created ? () => act({ type: 'app-unrecord', slug: r.slug }) : (!r.unchanged && r.prevStatus ? () => act({ type: 'track', slug: r.slug, status: r.prevStatus }) : null);
+  const msg = `${status === 'applied' ? 'Marked applied' : 'Saved'}: ${j.company}`;
+  if (undo) offerUndo(msg, async () => { await undo(); sel = key; render(); }); else toast(msg);
+}
+// Every posting of one company, in one action; the undo restores exactly those.
+function hideCompany(key) {
+  const j = S.jobs.find((x) => x.key === key); if (!j) return;
+  if (!j.companyKey) return setHidden(key, true);
+  const keys = S.jobs.filter((x) => x.companyKey === j.companyKey && !x.hidden && !isApplied(x)).map((x) => x.key); if (!keys.length) return;
+  const i = visible.indexOf(key); const next = visible.slice(i + 1).concat(visible.slice(0, i).reverse()).find((k) => !keys.includes(k)) ?? null;
+  S.jobs.forEach((x) => { if (keys.includes(x.key)) x.hidden = true; });
+  if (sel && keys.includes(sel) && route()[0] === 'jobs') sel = next;
+  render();
+  act({ type: 'shortlist-bulk', keys, hidden: true });
+  offerUndo(`Hid ${plural(keys.length, 'posting')} from ${j.company}`, async () => { await act({ type: 'shortlist-bulk', keys, hidden: false }); sel = key; render(); });
+}
+function keyHelp() {
+  const row = (k, t) => `<div class="kh-row"><span>${t}</span><span>${k.map((x) => `<kbd>${x}</kbd>`).join(' ')}</span></div>`;
+  modal(`<h2>Keyboard shortcuts</h2><div class="kh">
+    <div><h3>Move</h3>${row(['J', '↓'], 'Next posting')}${row(['K', '↑'], 'Previous posting')}${row(['/'], 'Search')}${row(['Esc'], 'Close the posting')}</div>
+    <div><h3>Triage</h3>${row(['S'], 'Save for later')}${row(['H', 'X'], 'Hide')}${row(['Shift', 'H'], 'Hide all from this company')}${row(['A'], 'Mark applied')}${row(['W'], 'Star as wanted')}${row(['U'], 'Undo the last action')}${row(['?'], 'This list')}</div>
+  </div><div class="sheet-foot"><button class="btn" type="button" id="m-cancel">Close</button></div>`, (box) => { $('#m-cancel', box).onclick = closeModal; });
 }
 async function tailor(key, again) {
   const j = S.jobs.find((x) => x.key === key); if (!j) return;
@@ -704,7 +779,7 @@ async function recordJob(key, status) {
   let r;
   try { r = await act({ type: 'app-record', idx: j.idx, status }); } finally { jobBusy.delete(key); render(); }
   if (!r) return;   // act() has shown the error
-  if (status === 'applied' && filters.hideApplied && sel === key) { sel = next; render(); }
+  if (status === 'applied' && triage.hideApplied && sel === key) { sel = next; render(); }
   const undo = r.created ? () => act({ type: 'app-unrecord', slug: r.slug }) : (!r.unchanged && r.prevStatus ? () => act({ type: 'track', slug: r.slug, status: r.prevStatus }) : null);
   toast(`${status === 'applied' ? 'Marked applied' : 'Saved for later'}: ${j.company}`, undo ? { action: ['Undo', undo] } : {});
 }
@@ -1877,11 +1952,14 @@ const ACTS = {
   'cv-copy': () => askCopy(),
   'cv-delete': () => cvDelete(),
   scope: (d) => { filters.scope = d.scope; render(); },
+  view: (d) => { triage.view = d.view; render(); },
+  'toggle-applied': () => { triage.hideApplied = !triage.hideApplied; try { localStorage.setItem('desk-hide-applied', triage.hideApplied ? '1' : '0'); } catch { /* private window */ } render(); },
+  'tri-record': (d) => triageRecord(d.key, d.status),
+  'tri-hide-co': (d) => hideCompany(d.key),
   'toggle-hidden': () => { filters.showHidden = !filters.showHidden; render(); },
   'more-jobs': () => { jobShow += JOB_PAGE; render(); },
   'clear-filters': () => { filters = { ...filters, q: '', source: '', minCov: 0, scope: 'all', elig: '' }; render(); },
   'toggle-blocked': () => { filters.showBlocked = !filters.showBlocked; render(); },
-  'toggle-applied': () => { setHideApplied(!filters.hideApplied); render(); },
   'job-record': (d) => recordJob(d.key, d.status),
   'job-unrecord': (d) => unrecordJob(d.key),
   'app-add': () => askApplication(),
@@ -2000,10 +2078,18 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Enter' && e.target.dataset?.src) location.hash = srcUrl(e.target.dataset.src);
   else if (e.key === 'Enter' && e.target.classList.contains('job')) select(e.target.dataset.row, false, true);
   else if (e.key === '/' && q) { e.preventDefault(); if (open && getComputedStyle($('#scrim')).display !== 'none') select(null); q.focus(); }   // a posting over a scrim is closed first: the list behind it is about to change
+  else if (e.key === '?') { e.preventDefault(); keyHelp(); }
+  else if (e.key.toLowerCase() === 'u' && tab === 'jobs') undoLast();
   else if (!visible.length) return;
-  else if (e.key === 'j' || (e.key === 'ArrowDown' && open)) { e.preventDefault(); step(1); }
-  else if (e.key === 'k' || (e.key === 'ArrowUp' && open)) { e.preventDefault(); step(-1); }
-  else if (e.key === 's' && open) toggleWant(sel);
+  else if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); step(1); }
+  else if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); step(-1); }
+  else if (e.key === 'w' && open) toggleWant(sel);
+  else if (tab === 'jobs' && sel && visible.includes(sel)) {
+    if (e.key === 's') triageRecord(sel, 'saved');
+    else if (e.key === 'a') triageRecord(sel, 'applied');
+    else if (e.key === 'H') hideCompany(sel);
+    else if (e.key === 'h' || e.key === 'x') setHidden(sel, true);
+  }
 });
 window.addEventListener('hashchange', render);
 window.addEventListener('beforeunload', (e) => { if ([...docs.keys()].some(cvDirty) || [...srcDrafts.keys()].some((k) => k !== 'add' && srcDirty(k, S.sources.entries.find((x) => `e:${x.name}` === k)))) e.preventDefault(); });
