@@ -139,9 +139,20 @@ function apList(ap) {
 }
 const apActive = (ap) => [ap.status, ap.source, ap.from, ap.to].filter(Boolean).length;
 
+const apHead = (action = '') => `<header class="head"><div><h1>Applications</h1><p class="lede">Each application with the stage it is at, the CV it goes out with and what it asks of you. Move one along the board, open it for dates, contacts and notes. Closed ones wait in Archived.</p></div>${action}</header>`;
+
+// Shown while the state loads: the real header over the board's shape. Decor only, so it is hidden from screen readers and takes no clicks.
+const apLoading = () => {
+  const col = (c, n, on = false) => `<section class="ap-col${on ? ' on' : ''}${c === 'archived' ? ' ap-col-arch' : ''}"><header class="ap-col-head"><span class="skeleton ap-sk-h"></span></header><div class="ap-col-body">${Array.from({ length: n }, () => '<div class="ap-card ap-sk-card"><span class="skeleton ap-sk-co"></span><span class="skeleton ap-sk-line"></span><span class="skeleton ap-sk-line short"></span></div>').join('')}</div></section>`;
+  return `${apHead()}<div class="ap-board ap-sk" aria-hidden="true">${col('saved', 3, true)}${col('applied', 2)}${col('screening', 1)}${col('technical', 2)}${col('final', 1)}${col('offer', 0)}${col('archived', 0)}</div>`;
+};
+// The first load failed: one line, the message small, and Retry (data-act="retry" reloads the state and shows loading again).
+const apError = (message) => `${apHead()}<div class="ap-state" role="alert"><span class="todo-ic gap">${I('alert')}</span><div><h2>Couldn't load your applications.</h2><p class="sub">${esc(message)}</p></div><button class="btn primary small" data-act="retry">Retry</button></div>`;
+window.DeskStates.applications = { loading: apLoading, error: apError };
+
 function viewApplications() {
   const ap = AP();
-  const head = '<header class="head"><div><h1>Applications</h1><p class="lede">Each application with the stage it is at, the CV it goes out with and what it asks of you. Move one along the board, open it for dates, contacts and notes. Closed ones wait in Archived.</p></div><button class="btn primary" data-act="app-add">' + I('plus') + 'Add application</button></header>';
+  const head = apHead(`<button class="btn primary" data-act="app-add">${I('plus')}Add application</button>`);
   if (!S.applications.length) return `${head}<div class="card ap-first"><div class="empty"><h2>No applications yet</h2><p class="sub">An application starts from a posting. Open one in Jobs and choose Tailor CV: that writes its CV and puts the application here, with its own countdown and notes.</p><div class="ap-go"><a class="btn primary" href="#jobs">Go to Jobs</a></div></div></div>`;
   const list = apList(ap);
   const sources = [...new Set(S.applications.map((a) => a.source).filter(Boolean))].sort();

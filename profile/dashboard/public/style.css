@@ -541,6 +541,7 @@ a.chip { text-decoration: none; }
   .insp-body > * { max-width: 600px; margin-inline: auto; }
   .activity, .has-inspector .activity { right: 12px; left: 12px; width: auto; bottom: calc(66px + env(safe-area-inset-bottom)); }
   .has-inspector .activity { bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .has-inspector .activity { bottom: calc(84px + env(safe-area-inset-bottom)); }   /* clears the tab bar; was in pages/jobs.css */
   .toast { bottom: calc(72px + env(safe-area-inset-bottom)); }
   .activity:not([hidden]) ~ .toast { bottom: calc(140px + env(safe-area-inset-bottom)); }
   .modal { align-items: flex-end; padding: 0; }
