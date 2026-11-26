@@ -106,8 +106,21 @@ test('stack names match whole words only', () => {
   assert.deepEqual(scoreFit({ title: 'Developer', description: 'MCP servers and LLM agents.' }).stackHits, ['llm', 'mcp']);
 });
 
-test('a low-fit niche takes a large penalty off a stack match', () => {
+test('a low-fit niche in the title takes a large penalty off a stack match', () => {
   const clean = scoreFit({ title: 'Software Engineer', description: '.NET and Angular' });
-  const niche = scoreFit({ title: 'Software Engineer', description: '.NET and Angular with SAP integration' });
+  const niche = scoreFit({ title: 'SAP Software Engineer', description: '.NET and Angular' });
   assert.ok(niche.score < clean.score);
+  assert.equal(niche.lowFit, true);
+});
+
+test('a C# role that mentions SAP or Dynamics in passing stays out of low-fit', () => {
+  const r = scoreFit({ title: 'Software Engineer', description: 'Build C# services. You will integrate with SAP and Dynamics 365 via REST.' });
+  assert.equal(r.lowFit, false);
+  assert.deepEqual(r.signals, []);
+  assert.equal(r.score, scoreFit({ title: 'Software Engineer', description: 'Build C# services.' }).score);
+});
+
+test('a niche in the description is low-fit when no home stack is named or it is the main subject', () => {
+  assert.equal(scoreFit({ title: 'Software Engineer', description: 'Maintain our SAP landscape.' }).lowFit, true);
+  assert.equal(scoreFit({ title: 'Software Engineer', description: 'C# role. SAP, SAP, SAP: SAP modules all day.' }).lowFit, true);
 });

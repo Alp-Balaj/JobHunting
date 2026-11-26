@@ -182,6 +182,7 @@ const GO_TITLE_RE = /\bgolang\b|\bgo\b(?=\s+(?:developer|engineer|programmer|dev
 const GO_TEXT_RE = /\bgolang\b|\bgo\s+(?:developers?|engineers?|services?|microservices?|codebase|backend|language|stack|applications?|apps?|code|modules?)\b|\b(?:in|with|written in) go\b/gi;
 const GO_TEXT_MIN = 3;
 
+const NICHE_MAIN_MENTIONS = 3;
 const BASE_SCORE = 50;
 const PER_STACK_HIT = 10;
 const MAX_STACK_HITS = 5;
@@ -199,9 +200,12 @@ export function scoreFit(job = {}, extraText = '') {
   const stackHits = HOME_STACK.filter(([, res]) => res.some((re) => re.test(both))).map(([name]) => name);
 
   const signals = [];
+  // A niche in the title always counts. From the description alone it counts only when no home-stack
+  // skill is named, or when the niche is the main subject (3+ mentions): "integrate with SAP" in a C# role is not low-fit.
   for (const n of LOW_FIT) {
-    const hit = n.title?.some((re) => re.test(title)) || n.text.some((re) => re.test(both));
-    if (hit) signals.push(`low-fit:${n.name}`);
+    const inTitle = n.title?.some((re) => re.test(title)) || n.text.some((re) => re.test(title));
+    const bodyMentions = n.text.reduce((sum, re) => sum + (body.match(new RegExp(re.source, 'gi')) ?? []).length, 0);
+    if (inTitle || (bodyMentions > 0 && (stackHits.length === 0 || bodyMentions >= NICHE_MAIN_MENTIONS))) signals.push(`low-fit:${n.name}`);
   }
   const goCount = (body.match(GO_TEXT_RE) ?? []).length;
   if (GO_TITLE_RE.test(title) || (goCount >= GO_TEXT_MIN && stackHits.length === 0)) signals.push('low-fit:go-only');
