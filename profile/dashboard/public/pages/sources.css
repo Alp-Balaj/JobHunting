@@ -6,8 +6,9 @@
 .src-row { position: relative; padding-block: 10px; cursor: pointer; }
 .src-row + .src-row::before { content: ""; position: absolute; left: 66px; right: 0; top: 0; border-top: 1px solid var(--line); }
 .src-row:hover { background: var(--well); }
-.src-row:focus-visible { outline-offset: -2px; border-radius: 10px; }
-.src-row.dim .src-who, .src-row.dim .src-yield, .src-row.dim .src-drops, .src-row.dim .src-posts { opacity: 0.55; }
+.src-row:focus-visible { outline-offset: -2px; border-radius: var(--r-ctl); }
+.src-row:active { background: var(--fill); }
+.src-row.dim .src-who, .src-row.dim .src-yield, .src-row.dim .src-drops, .src-row.dim .src-posts { opacity: 0.6; transition: opacity var(--dur) var(--ease-out); }
 .src-who { min-width: 0; }
 .src-yield { display: flex; flex-direction: column; gap: 5px; font-size: 0.875rem; white-space: nowrap; }
 .src-yield b { font-weight: 600; }
@@ -26,13 +27,35 @@
 }
 
 /* an on/off switch over a real checkbox, so the keyboard and a screen reader get a checkbox */
-.switch { position: relative; display: inline-flex; width: 34px; height: 20px; flex: none; cursor: pointer; }
-.switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
-.switch span { width: 100%; height: 100%; border-radius: 99px; background: var(--fill-2); transition: background-color 0.15s; }
-.switch span::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); transition: transform 0.15s; }
-.switch input:checked + span { background: var(--have-fill); }
-.switch input:checked + span::after { transform: translateX(14px); }
+.switch { position: relative; display: inline-flex; width: 36px; height: 22px; flex: none; cursor: pointer; }
+.switch::before { content: ""; position: absolute; inset: -11px -4px; } /* a 44px tap target */
+.switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
+.switch span { width: 100%; height: 100%; border-radius: 99px; background: var(--fill-2); box-shadow: inset 0 0 0 1px var(--line-2); transition: background-color var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out); }
+.switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); box-shadow: var(--shadow-card); transition: transform var(--dur) var(--ease-spring), width var(--dur-fast) var(--ease-out); }
+.switch:hover span { background: var(--line-2); }
+.switch input:active + span::after { width: 19px; }
+.switch input:checked + span { background: var(--have-fill); box-shadow: none; }
+.switch input:checked:active + span::after { transform: translateX(11px); }
+.switch input:checked + span::after { transform: translateX(14px); background: #fff; }
 .switch input:focus-visible + span { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+/* per-source status: a dot and a word, never colour alone */
+.src-state { display: inline-flex; align-items: baseline; gap: 7px; }
+.src-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); transform: translateY(-1px); }
+.src-dot.ok { background: var(--have-fill); }
+.src-dot.bad { background: var(--gap-fill); }
+.src-dot.quiet { background: var(--learn-fill); }
+.src-dot.off { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-3); }
+.src-row.bad { background: var(--gap-soft); }
+.src-row.bad:hover { background: var(--gap-soft); box-shadow: inset 0 0 0 1px var(--line-2); }
+.src-yield .track i { transition: width var(--dur-slow) var(--ease-out); }
+.src-empty { padding: 20px; }
+.src-none { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 36px 24px; border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-card); animation: m-fade var(--dur) var(--ease-out) both; }
+.src-none b { font-family: var(--display); font-size: 1.1rem; font-weight: 650; color: var(--ink); }
+.src-none p { margin: 0 0 8px; max-width: 46ch; }
+.src-row { transition: background-color var(--dur-fast) var(--ease-out); }
+.src-row .co-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+@media (prefers-reduced-motion: reduce) { .switch span, .switch span::after, .src-yield .track i { transition: none; } }
 .src-nums { display: flex; flex-wrap: wrap; gap: 8px 28px; margin-bottom: 12px; }
 .src-nums div { display: flex; flex-direction: column; }
 .src-nums b { font-family: var(--display); font-size: 1.4rem; font-weight: 650; line-height: 1.2; }
@@ -44,3 +67,13 @@
 
 .src-foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .src-probe h3 { margin: 12px 0 2px; }
+
+/* phones: the switch beside the name, the status under it */
+@container view (max-width: 480px) {
+  .list-head.src-head, .src-row { grid-template-columns: 44px minmax(0, 1fr); row-gap: 4px; padding-right: 12px; }
+  .src-row .src-yield { grid-column: 2; flex-direction: row; align-items: center; gap: 10px; }
+  .src-row .src-yield .track { width: 56px; flex: none; }
+  .src-head > span:nth-child(3) { display: none; }
+  .src-row .src-who { padding-top: 2px; }
+  .src-foot .btn { flex: 1; }
+}
