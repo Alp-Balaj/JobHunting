@@ -3,13 +3,17 @@
 #
 # After each build the PDF is checked the way a recipient would read it:
 #   - the text layer extracts, with the sections in order (what an ATS parses)
-#   - no placeholder survived (TODO, YOURHANDLE, YOURREPO, YOURAPP): a CV with one is not sendable
+#   - no placeholder survived (the tokens in placeholders.txt): a CV with one is not sendable
 #   - one page (two for a \roomylayout CV); when it is over, how many lines spilled
 # Placeholders make the script exit 1 after building everything, so nothing with
 # a TODO on it can pass as finished. Overflow is reported, not fatal.
 set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p out
+
+# Placeholder tokens (see placeholders.txt) joined into one grep -E alternation.
+phpat=$(tr -d '\r' < placeholders.txt | grep -v -E '^[[:space:]]*(#|$)' | paste -sd'|' -)
+[ -n "$phpat" ] || { echo "cv/placeholders.txt has no tokens"; exit 1; }
 
 targets=()
 if [ $# -gt 0 ]; then
@@ -61,8 +65,8 @@ for f in "${targets[@]}"; do
     done
 
     # Placeholders: anything that must be filled in before this can be sent.
-    # Keep in sync with the placeholder list in profile/lib/applications.mjs (freezePdf): TODO, YOURHANDLE, YOURREPO, YOURAPP (bare YOURAPP also covers YOURAPP.example).
-    ph=$(grep -o -E "TODO[^.]*|YOURHANDLE|YOURREPO|YOURAPP" <<<"$txt" | sort | uniq -c | sort -rn || true)
+    # The token list is cv/placeholders.txt, shared with freezePdf in profile/lib/applications.mjs.
+    ph=$(grep -o -E "$phpat" <<<"$txt" | sort | uniq -c | sort -rn || true)
     if [ -n "$ph" ]; then
       blocked=1
       echo "  NOT SENDABLE: placeholders in the PDF:"

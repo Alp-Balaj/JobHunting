@@ -1,0 +1,8 @@
+# Placeholder tokens: a built CV PDF containing any of these is not sendable.
+# One token per line, matched case-sensitively as a plain substring (no word boundaries).
+# Blank lines and lines starting with # are ignored.
+# Read by cv/build.sh and by freezePdf in profile/lib/applications.mjs.
+TODO
+YOURHANDLE
+YOURREPO
+YOURAPP
