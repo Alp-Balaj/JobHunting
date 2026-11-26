@@ -20,6 +20,7 @@ export const FOLLOW_UP_DAYS = 7;    // default follow-up: this many days after a
 export const FOLLOW_UP_NONE = 'none'; // followUp value: dismissed. Suppresses the applied + FOLLOW_UP_DAYS default.
 const LIVE_STATES = ['applied', 'saved'];
 const LEGACY_STATUS = { drafted: 'saved', sent: 'applied', interview: 'screening' };
+export const CHANNELS = ['linkedin', 'email', 'referral', 'company-site', 'other'];
 
 /** A status as it is today: old values (drafted, sent, interview) map to the new ones; anything else passes through. */
 export const normalizeStatus = (s) => LEGACY_STATUS[s] ?? s;
@@ -98,7 +99,8 @@ export function appHealth(a, today = todayStr()) {
   const status = a.status;
   const dismissed = a.followUp === FOLLOW_UP_NONE;
   const explicit = dayOf(a.followUp);
-  const followUp = dismissed ? null : (explicit ?? (status === 'applied' && dayOf(a.sent) ? addDays(dayOf(a.sent), FOLLOW_UP_DAYS) : null));
+  // A saved application is a posting Alp means to apply to: nothing to chase.
+  const followUp = dismissed || status === 'saved' ? null : (explicit ?? (status === 'applied' && dayOf(a.sent) ? addDays(dayOf(a.sent), FOLLOW_UP_DAYS) : null));
   const followUpDue = Boolean(followUp && status === 'applied' && followUp <= today);
   const ref = dayOf(a.updated) ?? dayOf(a.sent) ?? dayOf(a.created);
   const daysSince = ref ? daysBetween(ref, today) : null;
@@ -107,6 +109,7 @@ export function appHealth(a, today = todayStr()) {
   const flags = [];
   if (followUpDue) flags.push('follow up due');
   if (stale) flags.push(`stale: no change in ${daysSince} days`);
+  if (cvOf(a) === null && !a.origin) flags.push('no CV');
   return { followUp, dismissed, followUpDue, stale, daysSince, flags };
 }
 
@@ -130,6 +133,14 @@ export function postingKey(url) {
   }
 }
 
+const EXTRA_KEYS = ['origin', 'channel', 'salary', 'terms', 'contact', 'followUp', 'updated'];
+/** The user-entered fields present on an application (none of the tailoring ones), for a record that is rewritten. */
+export function extrasOf(a) {
+  const out = {};
+  for (const k of EXTRA_KEYS) if (a?.[k] !== undefined) out[k] = a[k];
+  return out;
+}
+
 export function loadApplications() {
   if (!existsSync(FILE)) return [];
   const doc = yaml.load(readFileSync(FILE, 'utf8'));
@@ -149,7 +160,7 @@ export function migrateApplicationsFile() {
 }
 
 export function saveApplications(apps) {
-  const header = `# applications.yml — every application CV tailor.mjs produced, newest first.\n# status: ${STATUSES.join(' | ')}.  history: [{status, at, note?}], one entry per status change, oldest first.  rejectionReason: why, when rejected.  interview: YYYY-MM-DD once you have one; brian-brennt sprints toward the nearest.\n# committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.\n# cv: the tailored file in cv/applications this one goes out with, when it is not its own <slug>.tex (two applications can share one). null: the master CV (cv/master), the default.\n# unlisted: skills the posting names that Alp lacks and a shared CV does not list, so nothing is claimed and nothing is owed.\n# updated: YYYY-MM-DD of the last status or interview change (staleness counts from it). followUp: YYYY-MM-DD to chase it (default: sent + 7 days); none: dismissed, no follow-up.\n# note: free text, up to 300 characters, for yourself.\n# Edit by hand or with: node track.mjs <slug> --status applied --interview 2026-11-20\n`;
+  const header = `# applications.yml — every application CV tailor.mjs produced, newest first.\n# status: ${STATUSES.join(' | ')}.  history: [{status, at, note?}], one entry per status change, oldest first.  rejectionReason: why, when rejected.  interview: YYYY-MM-DD once you have one; brian-brennt sprints toward the nearest.\n# committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.\n# cv: the tailored file in cv/applications this one goes out with, when it is not its own <slug>.tex (two applications can share one). null: the master CV (cv/master), the default.\n# unlisted: skills the posting names that Alp lacks and a shared CV does not list, so nothing is claimed and nothing is owed.\n# updated: YYYY-MM-DD of the last status or interview change (staleness counts from it). followUp: YYYY-MM-DD to chase it (default: applied + 7 days); none: dismissed, no follow-up.\n# note: free text, up to 2000 characters, for yourself.\n# origin: 'job' or 'manual' when recorded without tailoring (no CV unless one is attached later); absent = tailored with tailor.mjs.\n# sent: YYYY-MM-DD the application went out (date applied). url: the posting or application link. channel: linkedin | email | referral | company-site | other.\n# salary, terms (location / remote terms), contact: { name, link } (link = email or LinkedIn URL). All optional.\n# Edit by hand or with: node track.mjs <slug> --status applied --interview 2026-11-20\n`;
   writeFileSync(FILE, header + yaml.dump({ applications: apps }, { lineWidth: 120, noRefs: true }));
 }
 
