@@ -11,6 +11,8 @@
  * Edits in place: applications.yml (status, CV, removal), shortlist.json, companies.json, the files in cv/applications,
  * and the profile (profile.yml and the cv/content blocks, through lib/desk-files.mjs, which checks every write).
  * /mcp is the same desk for Claude Code (dashboard/mcp.mjs), behind `Authorization: Bearer <MCP_TOKEN or PASSPHRASE>`.
+ * /calendar.ics is the interviews and follow-ups as an iCal feed (lib/ical.mjs). It opens with a logged-in session, the
+ * feed token (`?token=`, from ICS_TOKEN or derived from PASSPHRASE; the link is state.icsPath) or the MCP bearer.
  * No dependencies beyond js-yaml, which this repo already has.
  */
 import http from 'node:http';
@@ -18,11 +20,12 @@ import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdirSy
 import { spawn, execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual, createHmac } from 'node:crypto';
 import * as yaml from 'js-yaml';
 import { ROOT, OUT_DIR, loadPipeline, loadProfile, loadSkills, repoPath, urlKey, hasEvidence, evidenceShape, companyKey, inKosovo, todayStr } from '../lib/common.mjs';
 import { fetchHearings } from '../lib/brennt.mjs';
-import { loadApplications, saveApplications, removeApplication, pushTargets, freezePdf, cvOf, attachCv, deleteCv, touchStatus, appHealth, isDay, postingKey, FOLLOW_UP_NONE, STATUSES } from '../lib/applications.mjs';
+import { loadApplications, saveApplications, removeApplication, pushTargets, freezePdf, cvOf, attachCv, deleteCv, touchStatus, setInterview, setFollowUp, markFollowedUp, recordOutcome, historyOf, appHealth, buildAgenda, isDay, postingKey, GHOST_DAYS, FOLLOW_UP_NONE, STATUSES } from '../lib/applications.mjs';
+import { buildIcs } from '../lib/ical.mjs';
 import { eligibilityOf, jobScore } from '../lib/eligibility.mjs';
 import { hasPack, packPath, readManifest, teaches } from '../lib/packs.mjs';
 import { bundle, unbundle } from '../lib/state.mjs';
@@ -37,6 +40,8 @@ const HOST = process.env.HOST || '127.0.0.1';
 const PASSPHRASE = process.env.PASSPHRASE || '';
 // The bearer token /mcp wants. Without MCP_TOKEN it is the desk passphrase; with neither (a desk on localhost) /mcp is open.
 const MCP_TOKEN = process.env.MCP_TOKEN || PASSPHRASE;
+// The calendar feed's token: ICS_TOKEN, or an HMAC of the passphrase, so the passphrase itself never goes in a URL.
+const FEED_TOKEN = process.env.ICS_TOKEN || (PASSPHRASE ? createHmac('sha256', PASSPHRASE).update('desk-ics-feed').digest('hex').slice(0, 32) : '');
 // 'local': everything runs here. 'cloud' (the container): pack authoring is refused, since packs are
 // content that reaches the game through git, and the PC exchanges state with this desk via /api/sync.
 const DESK_MODE = process.env.DESK_MODE === 'cloud' ? 'cloud' : 'local';
@@ -175,6 +180,7 @@ function state() {
 
   const applications = apps.map((a) => ({
     ...a,
+    history: historyOf(a),
     companyKey: companyKey(a.company),
     cv: cvOf(a),
     file: fileBySlug.get(cvOf(a)) || null,
@@ -196,6 +202,8 @@ function state() {
     skills: skills.map((s) => ({ id: s.id, name: s.name, category: s.category, state: s.state, evidence: s.evidence, tier: s.tier ?? null, confirm: s.confirm ?? null, proven: hasEvidence(s), hasPack: hasPack(pipeline, s), pending: pendingPacks.includes(s.id) })),
     profileFiles: profileFiles(),
     pendingPacks, statuses: STATUSES, mode: DESK_MODE, version: VERSION,
+    ghostDays: GHOST_DAYS, agenda: buildAgenda(apps, today),
+    icsPath: FEED_TOKEN ? `/calendar.ics?token=${FEED_TOKEN}` : '/calendar.ics',
     running: running ? { id: running.id, label: running.label, done: running.done, ok: running.ok } : null,
   };
 }
@@ -366,9 +374,10 @@ async function action(body) {
         if (!STATUSES.includes(body.status)) throw Object.assign(new Error('bad status'), { code: 400 });
         // Marking it sent keeps the PDF that went out (cv/sent/); no PDF, or one with a placeholder, is not sent.
         if (body.status === 'sent' && a.status !== 'sent') { try { freezePdf(pipeline, a); } catch (e) { throw Object.assign(e, { code: 409 }); } }
-        touchStatus(a, body.status);
+        // historyNote: the reason written into the history entry (a ghosting, say), not the application's note.
+        touchStatus(a, body.status, body.historyNote === undefined || body.historyNote === null ? undefined : String(body.historyNote).slice(0, 200));
       }
-      if (body.interview !== undefined) { if (body.interview !== null && !isDay(body.interview)) throw Object.assign(new Error('bad date'), { code: 400 }); a.interview = body.interview; if (body.interview && body.status === undefined && ['drafted', 'sent'].includes(a.status)) touchStatus(a, 'interview'); }
+      if (body.interview !== undefined) { if (body.interview !== null && !isDay(body.interview)) throw Object.assign(new Error('bad date'), { code: 400 }); setInterview(a, body.interview); if (body.interview && body.status === undefined && ['drafted', 'sent'].includes(a.status)) touchStatus(a, 'interview'); }
       if (body.note !== undefined) a.note = String(body.note).slice(0, 2000);
       saveApplications(apps); await pushTargets(pipeline);
       return { sync: true, state: st() };
@@ -381,11 +390,33 @@ async function action(body) {
       if (body.followUp !== undefined) {
         const v = body.followUp === null || body.followUp === '' ? FOLLOW_UP_NONE : String(body.followUp);
         if (v !== FOLLOW_UP_NONE && !isDay(v)) throw fail(400, 'the follow-up date is a real day, YYYY-MM-DD, or none to dismiss it');
-        a.followUp = v;
-        if (v === FOLLOW_UP_NONE) a.updated = todayStr();
+        setFollowUp(a, v);
       }
       if (body.note !== undefined) a.note = String(body.note).slice(0, 2000);
       saveApplications(apps);
+      return { sync: true, state: st() };
+    }
+    case 'followedUp': {
+      // The chase is done: the next follow-up (YYYY-MM-DD, a week on when absent) and an optional note for the history.
+      const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw fail(400, 'bad slug');
+      const apps = loadApplications(); const a = apps.find((x) => x.slug === slug); if (!a) throw fail(404, 'no such application');
+      const next = body.next === undefined || body.next === null || body.next === '' ? undefined : String(body.next);
+      if (next !== undefined && (!DATE.test(next) || Number.isNaN(Date.parse(next)))) throw fail(400, 'next is a day, YYYY-MM-DD');
+      markFollowedUp(a, { next, note: body.note === undefined || body.note === null ? undefined : String(body.note).slice(0, 200) });
+      saveApplications(apps);
+      return { sync: true, state: st() };
+    }
+    case 'outcome': {
+      // How an interview ended (offer, rejected, ghosted), or another round on `date` (next-round).
+      const slug = String(body.slug || ''); if (!SLUG.test(slug)) throw fail(400, 'bad slug');
+      const apps = loadApplications(); const a = apps.find((x) => x.slug === slug); if (!a) throw fail(404, 'no such application');
+      const outcome = String(body.outcome || '');
+      if (!['offer', 'rejected', 'ghosted', 'next-round'].includes(outcome)) throw fail(400, 'outcome is offer, rejected, ghosted or next-round');
+      const date = body.date === undefined || body.date === null || body.date === '' ? undefined : String(body.date);
+      if (outcome === 'next-round' && (!date || !DATE.test(date) || Number.isNaN(Date.parse(date)))) throw fail(400, 'next-round needs the date of the next round, YYYY-MM-DD');
+      const note = body.note === undefined || body.note === null ? undefined : String(body.note).slice(0, 200);
+      try { recordOutcome(a, outcome, { date, note }); } catch (e) { throw fail(400, e.message); }
+      saveApplications(apps); await pushTargets(pipeline);
       return { sync: true, state: st() };
     }
     case 'app-cv': {
@@ -562,6 +593,14 @@ const server = http.createServer(async (req, res) => {
     // No login: a commit hash is all it says, and `sync.mjs status` and a plain curl can ask after a deploy.
     if (url.pathname === '/api/version') return json(res, 200, VERSION);
     if (url.pathname === '/mcp') return mcpRoute(req, res, url);
+    // The calendar feed: a session, the feed token, or the MCP bearer. Open when there is no passphrase (authed says so).
+    if (url.pathname === '/calendar.ics') {
+      const bearer = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '');
+      const ok = authed(req) || (FEED_TOKEN && safeEq(url.searchParams.get('token') || '', FEED_TOKEN)) || (MCP_TOKEN && bearer && safeEq(bearer[1].trim(), MCP_TOKEN));
+      if (!ok) return text(res, 401, 'Open the calendar link from the desk (state.icsPath).');
+      res.writeHead(200, { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'no-store' });
+      return res.end(buildIcs(loadApplications(), { today: todayStr(), host: req.headers.host || '' }));
+    }
     if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/pdf/')) {
       if (!authed(req)) return json(res, 401, { error: 'login required', needsPassphrase: true });
     }

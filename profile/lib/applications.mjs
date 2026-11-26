@@ -9,24 +9,76 @@ import { hasPack, tierIdFor } from './packs.mjs';
 import { publishFeed } from './brennt.mjs';
 
 const FILE = path.join(ROOT, 'applications.yml');
-export const STATUSES = ['drafted', 'sent', 'interview', 'offer', 'rejected', 'withdrawn'];
+export const STATUSES = ['drafted', 'sent', 'interview', 'offer', 'rejected', 'withdrawn', 'ghosted'];
 export const STALE_DAYS = 21;       // a sent application with no change for this long is stale
 export const DRAFT_STALE_DAYS = 14; // a drafted one that was never sent
 export const FOLLOW_UP_DAYS = 7;    // default follow-up: this many days after sending
 export const FOLLOW_UP_NONE = 'none'; // followUp value: dismissed. Suppresses the sent + FOLLOW_UP_DAYS default.
+// No reply this many days after sending: the desk suggests marking it ghosted. Env GHOST_DAYS, default 21.
+export const GHOST_DAYS = Number(process.env.GHOST_DAYS) || 21;
 const LIVE_STATES = ['sent', 'drafted'];
+const CLOSED = ['rejected', 'withdrawn', 'offer', 'ghosted'];
+const BUCKET_RANK = { overdue: 0, today: 1, week: 2 };
 
-/** Set a status and stamp `updated`; `sent` also stamps `sent` the first time. Keeps every other field. */
-export function touchStatus(a, status) {
+const dayOf = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : (v ? String(v).slice(0, 10) : null));
+const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
+const addDays = (day, n) => new Date(Date.parse(day) + n * 86400000).toISOString().slice(0, 10);
+const sentDayOf = (a) => dayOf(a.sent) ?? dayOf(a.updated) ?? dayOf(a.created);
+
+/** Append one entry to `history` (oldest first). A missing history is seeded first (see historyOf). Mutates; does not save. */
+export function logHistory(a, entry, day = todayStr()) {
+  const row = Object.fromEntries(Object.entries({ date: day, ...entry }).filter(([, v]) => v !== undefined));
+  if (!Array.isArray(a.history) || !a.history.length) a.history = historyOf(a);
+  a.history.push(row);
+  return a;
+}
+
+/**
+ * What happened to an application, oldest first. Stored `history` when there is one; otherwise a seed from
+ * created ('drafted') and sent ('sent'), which is shown but not stored (logHistory stores it on the first change).
+ */
+export function historyOf(a) {
+  if (Array.isArray(a.history) && a.history.length) return a.history.map((h) => ({ ...h, date: dayOf(h.date) }));
+  const seed = [];
+  if (dayOf(a.created)) seed.push({ date: dayOf(a.created), status: 'drafted' });
+  if (dayOf(a.sent)) seed.push({ date: dayOf(a.sent), status: 'sent' });
+  return seed;
+}
+
+/** Set a status and stamp `updated`; `sent` also stamps `sent` the first time. Logs a history entry only when the status changes. Keeps every other field. */
+export function touchStatus(a, status, note) {
+  if (a.status !== status) logHistory(a, { status, note: note || undefined });
   a.status = status;
   a.updated = todayStr();
   if (status === 'sent' && !a.sent) a.sent = todayStr();
   return a;
 }
 
-const dayOf = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : (v ? String(v).slice(0, 10) : null));
-const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
-const addDays = (day, n) => new Date(Date.parse(day) + n * 86400000).toISOString().slice(0, 10);
+/** Set (YYYY-MM-DD) or clear (null) the interview date, and log it. Does not change status or `updated`. */
+export function setInterview(a, day) {
+  const d = dayOf(day);
+  if (d) { a.interview = d; logHistory(a, { event: 'interview-set', note: d }); }
+  else { delete a.interview; logHistory(a, { event: 'interview-cleared' }); }
+  return a;
+}
+
+/** Set (YYYY-MM-DD) or dismiss (null / 'none') the follow-up, and log it. Dismissed stores FOLLOW_UP_NONE and stamps `updated`. */
+export function setFollowUp(a, day) {
+  const d = day === FOLLOW_UP_NONE ? null : dayOf(day);
+  if (d) { a.followUp = d; logHistory(a, { event: 'follow-up-set', note: d }); }
+  else { a.followUp = FOLLOW_UP_NONE; a.updated = todayStr(); logHistory(a, { event: 'follow-up-cleared' }); }
+  return a;
+}
+
+/** Chased today: the next follow-up is `next` (YYYY-MM-DD) or a week from today. Stamps `updated`, so staleness resets. */
+export function markFollowedUp(a, { next, note } = {}) {
+  const day = todayStr();
+  const to = dayOf(next) ?? addDays(day, FOLLOW_UP_DAYS);
+  a.followUp = to;
+  a.updated = day;
+  logHistory(a, { event: 'followed-up', note: note || `next follow-up ${to}` }, day);
+  return a;
+}
 
 /** A real calendar day as YYYY-MM-DD (2026-02-30 and 2026-13-01 are not). */
 export function isDay(s) {
@@ -34,9 +86,29 @@ export function isDay(s) {
 }
 
 /**
- * Follow-up and staleness of one application as of `today`. Dates are YYYY-MM-DD strings.
+ * How an interview ended: offer | rejected | ghosted go through touchStatus. next-round needs `date` (the next
+ * round's day): it becomes the interview date, the status stays 'interview', and the round is logged.
+ */
+export function recordOutcome(a, outcome, { date, note } = {}) {
+  if (outcome === 'next-round') {
+    const d = dayOf(date);
+    if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d))) throw new Error('next-round needs the date of the next round (YYYY-MM-DD)');
+    if (a.status !== 'interview') touchStatus(a, 'interview');
+    a.interview = d;
+    logHistory(a, { event: 'next-round', note: note ? `${d}: ${note}` : d });
+    a.updated = todayStr();
+    return a;
+  }
+  if (!['offer', 'rejected', 'ghosted'].includes(outcome)) throw new Error('outcome must be offer, rejected, ghosted or next-round');
+  return touchStatus(a, outcome, note);
+}
+
+/**
+ * Follow-up, staleness, ghosting and outcome of one application as of `today`. Dates are YYYY-MM-DD strings.
  * followUp: the explicit `followUp` if set; 'none' (dismissed) gives none; a missing one gives sent + FOLLOW_UP_DAYS for a sent application.
  * stale: drafted or sent, with no change for STALE_DAYS (DRAFT_STALE_DAYS for drafts). Never for interview/offer/rejected/withdrawn.
+ * ghostSuggested: sent, and GHOST_DAYS or more since it was sent (daysSinceSent: from sent, else updated/created).
+ * outcomeDue: interview status and the interview date has passed (outcomeDays: days since that date).
  */
 export function appHealth(a, today = todayStr()) {
   const status = a.status;
@@ -48,11 +120,19 @@ export function appHealth(a, today = todayStr()) {
   const daysSince = ref ? daysBetween(ref, today) : null;
   const limit = status === 'drafted' ? DRAFT_STALE_DAYS : STALE_DAYS;
   const stale = LIVE_STATES.includes(status) && daysSince !== null && daysSince >= limit;
+  const sentDay = sentDayOf(a);
+  const daysSinceSent = sentDay ? daysBetween(sentDay, today) : null;
+  const ghostSuggested = status === 'sent' && daysSinceSent !== null && daysSinceSent >= GHOST_DAYS;
+  const iv = dayOf(a.interview);
+  const outcomeDue = status === 'interview' && Boolean(iv) && iv < today;
+  const outcomeDays = iv ? daysBetween(iv, today) : null;
   const flags = [];
   if (followUpDue) flags.push('follow up due');
   if (stale) flags.push(`stale: no change in ${daysSince} days`);
+  if (ghostSuggested) flags.push('ghosted?');
+  if (outcomeDue) flags.push('interview outcome needed');
   if (cvOf(a) === null) flags.push('no CV');
-  return { followUp, dismissed, followUpDue, stale, daysSince, flags };
+  return { followUp, dismissed, followUpDue, stale, daysSince, daysSinceSent, ghostSuggested, outcomeDue, outcomeDays, flags };
 }
 
 // Tracking parameters name the click that led to a posting, not the posting itself.
@@ -75,6 +155,32 @@ export function postingKey(url) {
   }
 }
 
+/**
+ * What needs doing on the open applications as of `today`: follow-ups and interviews due within a week, interview
+ * outcomes to record, and sent applications to mark ghosted. Overdue first, then today, then this week; by date within.
+ */
+export function buildAgenda(apps, today = todayStr()) {
+  const near = (d) => (d < today ? 'overdue' : d === today ? 'today' : d <= addDays(today, 7) ? 'week' : null);
+  const items = [];
+  for (const a of apps) {
+    if (CLOSED.includes(a.status)) continue;
+    const h = appHealth(a, today);
+    const base = { slug: a.slug, company: a.company, title: a.title };
+    const iv = dayOf(a.interview);
+    if (a.status === 'sent' && h.followUp) {
+      const bucket = near(h.followUp);
+      if (bucket) items.push({ ...base, kind: 'follow-up', date: h.followUp, bucket });
+    }
+    if (a.status === 'interview' && iv && iv >= today) {
+      const bucket = near(iv);
+      if (bucket) items.push({ ...base, kind: 'interview', date: iv, bucket });
+    }
+    if (h.outcomeDue) items.push({ ...base, kind: 'outcome', date: iv, bucket: 'overdue' });
+    if (h.ghostSuggested) items.push({ ...base, kind: 'ghost', date: addDays(sentDayOf(a), GHOST_DAYS), bucket: 'overdue' });
+  }
+  return items.sort((x, y) => BUCKET_RANK[x.bucket] - BUCKET_RANK[y.bucket] || (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
+}
+
 export function loadApplications() {
   if (!existsSync(FILE)) return [];
   const doc = yaml.load(readFileSync(FILE, 'utf8'));
@@ -82,7 +188,7 @@ export function loadApplications() {
 }
 
 export function saveApplications(apps) {
-  const header = `# applications.yml — every application CV tailor.mjs produced, newest first.\n# status: ${STATUSES.join(' | ')}.  interview: YYYY-MM-DD once you have one; brian-brennt sprints toward the nearest.\n# committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.\n# cv: the file in cv/applications this one goes out with, when it is not its own <slug>.tex (two applications can share one); null once that file was deleted.\n# unlisted: skills the posting names that Alp lacks and a shared CV does not list, so nothing is claimed and nothing is owed.\n# updated: YYYY-MM-DD of the last status or interview change (staleness counts from it). followUp: YYYY-MM-DD to chase it (default: sent + 7 days); none: dismissed, no follow-up.\n# note: free text, up to 300 characters, for yourself.\n# Edit by hand or with: node track.mjs <slug> --status sent --interview 2026-11-20\n`;
+  const header = `# applications.yml — every application CV tailor.mjs produced, newest first.\n# status: ${STATUSES.join(' | ')}.  interview: YYYY-MM-DD once you have one; brian-brennt sprints toward the nearest.\n# committed: skills the posting named that were NOT 'have' when the CV was made. Each has a brian-brennt tier to beat before the interview.\n# cv: the file in cv/applications this one goes out with, when it is not its own <slug>.tex (two applications can share one); null once that file was deleted.\n# unlisted: skills the posting names that Alp lacks and a shared CV does not list, so nothing is claimed and nothing is owed.\n# updated: YYYY-MM-DD of the last status or interview change (staleness counts from it). followUp: YYYY-MM-DD to chase it (default: sent + 7 days); none: dismissed, no follow-up.\n# ghosted: no reply GHOST_DAYS (env, default 21) after sending; the desk suggests it, a status change makes it so.\n# history: [{date, status | event, note}] oldest first: every status change, interview, follow-up, follow-up done, next round and outcome. Missing = derived from created/sent.\n# note: free text, up to 300 characters, for yourself.\n# Edit by hand or with: node track.mjs <slug> --status sent --interview 2026-11-20\n`;
   writeFileSync(FILE, header + yaml.dump({ applications: apps }, { lineWidth: 120, noRefs: true }));
 }
 
@@ -176,7 +282,7 @@ export function freezePdf(pipeline, a) {
 export function buildTargets(pipeline) {
   const skills = loadSkills();
   const byId = new Map(skills.map((s) => [s.id, s]));
-  const open = loadApplications().filter((a) => !['rejected', 'withdrawn', 'offer'].includes(a.status));
+  const open = loadApplications().filter((a) => !['rejected', 'withdrawn', 'offer', 'ghosted'].includes(a.status));
   return {
     generatedAt: new Date().toISOString(),
     applications: open.map((a) => ({
