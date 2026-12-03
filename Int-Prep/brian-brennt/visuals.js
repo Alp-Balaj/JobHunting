@@ -73,7 +73,7 @@ function heatmap(days, { cell = 14, gap = 3, levels = [1, 6, 15, 30] } = {}) {
     const m = +d.date.slice(5, 7); if (r === 0 && m !== lastM) { lastM = m; out += `<text x="${x}" y="8">${['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m]}</text>`; }
   });
   out += ['M', 'W', 'F'].map((l, k) => `<text x="0" y="${top + k * 2 * (cell + gap) + cell - 3 + (cell + gap)}">${l}</text>`).join('');
-  return `<svg class="hm" viewBox="0 0 ${W} ${H}" role="img" aria-label="Answers per day, last ${days.length} days">${out}</svg>
+  return `<svg class="hm" style="max-width:${Math.round(W * 22 / cell)}px" viewBox="0 0 ${W} ${H}" role="img" aria-label="Answers per day, last ${days.length} days">${out}</svg>
     <div class="hm-scale"><span>less</span><i></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i><span>more</span></div>`;
 }
 
@@ -136,8 +136,12 @@ const KINDS = {
   },
   bars(v) {
     const it = list(v.items, 14).filter(x => Number.isFinite(+x.value)); if (!it.length) return '';
-    const max = Math.max(...it.map(x => Math.abs(+x.value)), 1e-9); const unit = v.unit ? ` <small>${esc(v.unit)}</small>` : '';
-    return wrap(v, 'Chart', 'bars', `<div class="vbars">${it.map((x, i) => `<div class="vbar"><span class="vl">${txt(x.label)}</span><span class="vt"><i style="width:${Math.max(2, Math.abs(+x.value) / max * 100)}%;--i:${i};--tc:${hue(i)}"></i></span><span class="vv">${+x.value}${unit}</span></div>`).join('')}</div>`);
+    const abs = it.map(x => Math.abs(+x.value)); const max = Math.max(...abs, 1e-9);
+    const pos = abs.filter(a => a > 0); const min = pos.length ? Math.min(...pos) : 1;
+    const log = pos.length > 1 && max / min > 50; const unit = v.unit ? ` <small>${esc(v.unit)}</small>` : '';
+    const frac = (a) => { if (!(a > 0)) return 0; if (!log) return a / max; const lm = Math.log10(max / min) + 0.35; return (Math.log10(a / min) + 0.35) / lm; };
+    const mult = (a) => { if (!log || !(a > 0)) return ''; const m = a / min; return `<small class="vx">×${m >= 10 ? Math.round(m).toLocaleString('en') : +m.toFixed(1)}</small>`; };
+    return wrap(v, 'Chart', 'bars', `<div class="vbars">${it.map((x, i) => `<div class="vbar${x.highlight === true ? ' hi' : ''}"><span class="vl">${txt(x.label)}</span><span class="vt"><i style="width:max(6px, ${(frac(abs[i]) * 100).toFixed(2)}%);--i:${i}"></i></span><span class="vv">${+x.value}${unit}${mult(abs[i])}</span></div>`).join('')}</div>${log ? '<p class="vnote">Log scale: bar length grows slower than the value, so small values stay visible.</p>' : ''}`);
   },
   cycle(v) {
     const st = list(v.steps, 8); const n = st.length; if (n < 3) return '';

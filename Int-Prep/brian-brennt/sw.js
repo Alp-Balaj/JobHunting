@@ -1,7 +1,7 @@
 /* Service worker for the installed app (Railway only). Network first, so a deploy shows up on the
    next open; falls back to the cache offline. /api is never cached: sync.js treats a failed call
    as "stay local", and app.js keeps progress in the browser until it can sync again. */
-const CACHE = 'bb-v4';
+const CACHE = 'bb-v5';
 // The shell, then every pack content/packs.json lists, so the game opens offline after one visit.
 const SHELL = ['/', 'app.js', 'visuals.js', 'styles.css', 'sync.js', 'manifest.webmanifest', 'icons/icon-192.png', 'content/packs.json', 'content/stories.json'];
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
