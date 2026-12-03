@@ -35,6 +35,7 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const fmtMs = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/(^|[\s(])\*([^*\n]+?)\*(?=[\s).,;:!?]|$)/g, '$1<em>$2</em>').replace(/`([^`]+)`/g, '<code>$1</code>');
 const paras = (s) => String(s || '').split(/\n\s*\n/).map(p => `<p>${inline(p.trim())}</p>`).join('');
+const V = window.BBViz;   // visuals.js: icons, charts and the node.visual renderer
 const lsGet = (k) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage unavailable */ } };
 
@@ -153,7 +154,7 @@ async function loadContent() {
     const tid = p.tier.id;
     tiers[tid] = tiers[tid] || { id: tid, name: p.tier.name, tease: p.tier.tease, nodes: [] };
     for (const n of p.nodes) {
-      const node = { id: n.id, tier: tid, title: n.title, tease: n.tease, primer: n.primer, lesson: n.lesson, cards: [], explain: [], scenarios: [] };
+      const node = { id: n.id, tier: tid, title: n.title, tease: n.tease, primer: n.primer, lesson: n.lesson, visual: n.visual, cards: [], explain: [], scenarios: [] };
       for (const c of n.cards || []) { items[c.id] = { ...c, kind: 'recall', node: n.id, tier: tid }; node.cards.push(c.id); }
       for (const e of n.explain || []) { items[e.id] = { ...e, kind: 'explain', node: n.id, tier: tid }; node.explain.push(e.id); }
       for (const s of n.scenarios || []) { items[s.id] = { ...s, kind: 'scenario', node: n.id, tier: tid }; node.scenarios.push(s.id); }
@@ -277,7 +278,7 @@ function minimumStatus() {
 }
 function checkMinimum() {
   const d = today(); if (d.min) return;
-  if (minimumStatus().all) { d.min = true; addXp(XP.dailyMin); toast(`Docket cleared. +${XP.dailyMin} XP. Streak ${streak()}.`); }
+  if (minimumStatus().all) { d.min = true; addXp(XP.dailyMin); if (!session) toast(`Docket cleared. +${XP.dailyMin} XP. Streak ${streak()}.`); }
 }
 function addXp(n) { S.xp += n; renderTop(); }
 
@@ -398,11 +399,12 @@ function skipItem(id) {
 }
 
 // ---------------------------------------------------------------- rendering helpers
-function ring(f, stableF, size = 36) {
+const tierColor = (tid) => V.hue(Math.max(0, C.tierList.findIndex(t => t.id === tid)));
+function ring(f, stableF, size = 36, tid = null) {
   const r = (size - 4) / 2, c = 2 * Math.PI * r;
-  return `<svg class="ring-svg${stableF >= 1 ? ' stable' : ''}" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
+  return `<svg class="ring-svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true" ${tid ? `style="--tc:${tierColor(tid)}"` : ''}>
     <circle class="bg" cx="${size / 2}" cy="${size / 2}" r="${r}"/>
-    <circle class="fg" cx="${size / 2}" cy="${size / 2}" r="${r}" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}"/>
+    <circle class="fg" cx="${size / 2}" cy="${size / 2}" r="${r}" style="--c:${c.toFixed(1)}" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}"/>
     ${stableF > 0 ? `<circle cx="${size / 2}" cy="${size / 2}" r="${r - 6}" fill="none" stroke="var(--good)" stroke-width="3" stroke-linecap="round" stroke-dasharray="${(2 * Math.PI * (r - 6) * stableF).toFixed(1)} ${(2 * Math.PI * (r - 6)).toFixed(1)}"/>` : ''}
   </svg>`;
 }
@@ -427,10 +429,10 @@ const hearingOf = (tid) => S.bosses[tid] || {};
 
 // ---------------------------------------------------------------- screens
 const TABS = [
-  { id: 'home', label: 'Today', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v14H4z"/><path d="M8 9h8M8 13h5"/></svg>' },
-  { id: 'library', label: 'Library', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 4h4v16H5zM10 4h4v16h-4z"/><path d="m15.5 5 3.5-1 3 15.5-3.5 1z"/></svg>' },
-  { id: 'stories', label: 'Stories', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a4 4 0 0 1 4 4v5a4 4 0 0 1-8 0V7a4 4 0 0 1 4-4z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>' },
-  { id: 'stats', label: 'Trends', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19 10 12l4 4 6-8"/></svg>' },
+  { id: 'home', label: 'Today', icon: V.icon('today') },
+  { id: 'library', label: 'Library', icon: V.icon('library') },
+  { id: 'stories', label: 'Stories', icon: V.icon('mic') },
+  { id: 'stats', label: 'Trends', icon: V.icon('trends') },
 ];
 const TAB_ALIAS = { tree: 'library', quests: 'home' };   // hashes from before the Library
 
@@ -441,7 +443,7 @@ function renderTop() {
 function renderTabs() {
   const due = C ? dueItems().length : 0;
   const tab = { topic: 'library', lesson: 'library', boss: 'library', storyEdit: 'stories', storyDrill: 'stories', settings: 'home', summary: 'home', session: 'home' }[route.screen] || route.screen;
-  $('#tabs').innerHTML = TABS.map(t => `<div class="tab-wrap"><button class="tab${tab === t.id ? ' active' : ''}" data-tab="${t.id}" aria-label="${t.label}">${t.icon}<span>${t.label}</span></button>${t.id === 'home' && due ? `<span class="tab-badge num">${due}</span>` : ''}</div>`).join('');
+  $('#tabs').innerHTML = TABS.map(t => `<div class="tab-wrap"><button class="tab${tab === t.id ? ' active' : ''}" data-tab="${t.id}" aria-label="${t.label}"${tab === t.id ? ' aria-current="page"' : ''}>${t.icon}<span>${t.label}</span></button>${t.id === 'home' && due ? `<span class="tab-badge num">${due}</span>` : ''}</div>`).join('');
   $('#tabs').querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => go(b.dataset.tab)));
 }
 function go(screen, extra = {}) {
@@ -455,19 +457,60 @@ function render() {
   renderTop(); renderTabs();
   const main = $('#main');
   const fn = { home: renderHome, library: renderLibrary, topic: renderTopic, lesson: renderLesson, session: renderSession, summary: renderSummary, boss: renderBoss, stories: renderStories, storyEdit: renderStoryEdit, storyDrill: renderStoryDrill, stats: renderStats, settings: renderSettings }[route.screen] || renderHome;
-  main.innerHTML = fn();
+  const wide = route.screen === 'home' || route.screen === 'stats';
+  main.innerHTML = `<div class="${wide ? 'shell-in' : 'page-narrow'}">${fn()}</div>`; main.setAttribute('aria-busy', 'false');
   bind(main);
 }
 
+// ---- chart data: everything below is computed from what the app already stores
+const lastDays = (n) => { const out = []; const d = new Date(); for (let i = n - 1; i >= 0; i--) { const x = new Date(d); x.setDate(d.getDate() - i); out.push(todayStr(x)); } return out; };
+const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+// Reviews due per day, today first (today also holds anything overdue). Only topics that are on.
+function forecast(n) {
+  const t0 = endOfToday(); const out = Array(n).fill(0);
+  for (const id of activeItems()) { const r = S.cards[id]; if (!r || !r.reps) continue; const k = r.due <= t0 ? 0 : Math.floor((r.due - t0 - 1) / DAY) + 1; if (k < n) out[k]++; }
+  return out;
+}
+function forecastChart(n) {
+  const f = forecast(n); const total = f.reduce((a, b) => a + b, 0); const d0 = new Date();
+  const items = f.map((v, i) => { const d = new Date(d0); d.setDate(d0.getDate() + i); return { label: i === 0 ? 'Now' : n > 8 ? String(d.getDate()) : WD[d.getDay()], value: v, hl: i === 0 }; });
+  return { total, html: V.columns(items, { ghost: total === 0 }) };
+}
+function weekStrip() {
+  const now = new Date(); const mon = new Date(now); mon.setDate(now.getDate() - ((now.getDay() + 6) % 7)); const t = todayStr();
+  return Array.from({ length: 7 }, (_, i) => { const d = new Date(mon); d.setDate(mon.getDate() + i); const k = todayStr(d); const day = S.days[k];
+    return { label: 'MTWTFSS'[i], today: k === t, full: !!day?.min, part: !day?.min && (day?.answered || 0) > 0 }; });
+}
+function tierMastery(t) {
+  const all = t.nodes.flatMap(n => { const nd = C.nodeById[n]; return [...nd.cards, ...nd.explain, ...nd.scenarios]; });
+  const sn = all.filter(seen).length, st = all.filter(stable).length;
+  return { total: all.length, seenF: all.length ? sn / all.length : 0, stableF: all.length ? st / all.length : 0 };
+}
+function seenSeries(n) { const days = lastDays(n); let cur = seenCount(); const out = Array(n); for (let i = n - 1; i >= 0; i--) { out[i] = Math.max(0, cur); cur -= S.days[days[i]]?.newSeen || 0; } return out; }
+function masteryPanel(tiers) {
+  const rows = tiers.map(t => { const m = tierMastery(t); return V.masteryRow({ name: t.name, seen: m.seenF, stable: m.stableF, color: tierColor(t.id), attrs: `data-topic="${esc(t.id)}"` }); }).join('');
+  return `<section class="panel"><div class="panel-head"><h2>Mastery by topic</h2><span class="small muted num">${tiers.length} on</span></div>
+    ${tiers.length ? `<div class="stack" style="gap:2px">${rows}</div>
+    <div class="legend"><span><i style="background:var(--good)"></i>stable: right on two days</span><span><i style="background:var(--c1);opacity:.7"></i>seen once</span><span><i style="background:var(--surface-2)"></i>not yet</span></div>`
+    : `<div class="stack" style="gap:2px" aria-hidden="true">${['', '', ''].map(() => V.masteryRow({ name: '—', seen: 0, stable: 0, tag: 'div' })).join('')}</div><p class="small muted" style="margin-top:10px">Each topic you start gets a bar here. It fills as cards become stable.</p>`}
+  </section>`;
+}
+function interviewTimeline() {
+  const apps = (C.targets?.applications || []).filter(a => a.interview && daysTo(a.interview) >= 0).sort((a, b) => a.interview < b.interview ? -1 : 1);
+  if (!apps.length) return '';
+  const span = Math.max(ROLLING_HORIZON_DAYS, ...apps.map(a => daysTo(a.interview)));
+  return `<div class="timeline" style="margin-bottom:12px">${apps.map(a => { const n = daysTo(a.interview); const x = clamp(n / span, 0, 1) * 100;
+    return `<div class="tl"><b>${esc(a.company)}</b><span class="when num">${n === 0 ? 'today' : n + ' d'} · ${esc(a.interview)}</span><div class="tt" role="img" aria-label="${esc(a.company)} interview ${inDays(a.interview)}"><i style="width:${x}%"></i><b style="left:${x}%"></b></div></div>`; }).join('')}</div>`;
+}
+
 // ---- Home
-// What to do today: the docket, the topics on the go, what an interview needs, and a way into the Library.
+// What to do today: the countdown, the docket, what is coming due, how each topic stands.
 function topicRow(t, { action = true } = {}) {
-  const s = tierStable(t.id); const all = t.nodes.flatMap(n => { const nd = C.nodeById[n]; return [...nd.cards, ...nd.explain, ...nd.scenarios]; });
-  const seenF = all.length ? all.filter(seen).length / all.length : 0; const b = hearingOf(t.id);
+  const s = tierStable(t.id); const m = tierMastery(t); const seenF = m.seenF; const b = hearingOf(t.id);
   const ready = !b.beaten && s.f >= BOSS_UNLOCK_STABLE && !(b.lockedUntil > Date.now());
-  const state = b.beaten ? `<span class="chip up">hearing beaten</span>` : ready ? `<span class="chip hot">hearing ready</span>` : seenF === 0 ? `<span class="small muted">not started</span>` : `<span class="small muted num">${pct(seenF)}% seen · ${pct(s.f)}% stable</span>`;
+  const state = b.beaten ? `<span class="chip up">${V.icon('check', 'sm')} hearing beaten</span>` : ready ? `<span class="chip hot">hearing ready</span>` : seenF === 0 ? `<span class="small muted">not started</span>` : `<span class="small muted num">${pct(seenF)}% seen · ${pct(s.f)}% stable</span>`;
   return `<div class="topic-row">
-    <button class="topic-open" data-topic="${esc(t.id)}"><div class="ring">${ring(seenF, s.f)}</div><div class="body"><div class="t">${esc(t.name)} ${topicPill(t.id)}</div><div class="d">${state}</div></div></button>
+    <button class="topic-open" data-topic="${esc(t.id)}"><div class="ring">${ring(seenF, s.f, 40, t.id)}</div><div class="body"><div class="t">${esc(t.name)} ${topicPill(t.id)}</div><div class="d">${state}</div></div></button>
     ${action ? `<button class="btn small${seenF === 0 ? ' primary' : ''}" data-learn="${esc(t.id)}">${seenF === 0 ? 'Start' : 'Continue'}</button>` : ''}
   </div>`;
 }
@@ -480,43 +523,39 @@ function renderHome() {
   const focus = C.today?.focus || [];
   const committed = beforeInterview(); const noPack = new Set(committed.flatMap(a => a.skills.filter(packless).map(s => s.id))).size;
   const sprint = !rolling(); const left = daysLeft();
-  const hero = sprint
-    ? `<div class="eyebrow">${left === 0 ? 'Interview day' : 'Until the interview'} · ${esc(nt.company)}</div>
-        <div class="days num">${left === 0 ? 'Today' : left}<small>${left === 0 ? '' : left === 1 ? 'day' : 'days'}</small></div>
+  const fc = forecastChart(7);
+  const week = weekStrip();
+  const ringHtml = sprint
+    ? V.ring({ value: left / Math.max(ROLLING_HORIZON_DAYS, left), size: 132, stroke: 12, color: 'var(--accent)', label: left === 0 ? 'Today' : String(left), sub: left === 0 ? 'interview' : left === 1 ? 'day left' : 'days left', title: `${left} days until the interview` })
+    : V.ring({ value: Math.min(sk, 7) / 7, size: 132, stroke: 12, color: 'var(--flame)', label: String(sk), sub: sk === 1 ? 'day streak' : 'day streak', title: `${sk} day streak` });
+  const heroCopy = sprint
+    ? `<div class="eyebrow">${left === 0 ? 'Interview day' : 'Until the interview'}</div><h1>${esc(nt.company)}</h1>
         <div class="sub">${esc(nt.title || '')}${nt.title ? ' · ' : ''}${esc(nt.interview)}. Reviews are planned so every card comes back before then.</div>`
-    : `<div class="eyebrow">Daily practice</div>
-        <div class="days num">${sk}<small>day streak</small></div>
+    : `<div class="eyebrow">Daily practice</div><h1>${sk ? 'Keep the streak going' : 'Start your streak today'}</h1>
         <div class="sub">${nt ? `<b>Interview with ${esc(nt.company)} ${inDays(nt.interview)}</b> (${esc(nt.interview)}). Rolling mode is on in settings, so the plan does not sprint toward it.` : 'No interview on the calendar. Learn whatever you like; the desk adds interview dates.'}</div>`;
   const nothingOn = !active.length;
-  return `
-  <section class="panel">
-    <div class="hero">
-      <div>${hero}</div>
-      <div class="stack" style="align-items:flex-end">
-        <div class="streak-pill ${sk ? 'hot' : ''}"><span aria-hidden="true">🔥</span> <b class="num">${sk}</b>&nbsp;day streak</div>
-        <div class="small muted">${dbStatus === 'synced' ? 'Synced across devices' : 'Saved in this browser'}</div>
-        <button class="btn ghost small" data-go="settings" style="min-height:28px;padding:2px 8px">settings</button>
-      </div>
+  const docketRows = [
+    { done: ms.reviews.done, label: 'Clear due reviews', count: `${ms.reviews.count} due` },
+    ...(ms.scenario.needed ? [{ done: ms.scenario.done, label: 'Decide one scenario', count: `${Math.min(d.scenario, 1)}/1` }] : []),
+    ...(ms.story.needed ? [{ done: ms.story.done, label: 'Drill one story', count: `${Math.min(d.story, 1)}/1` }] : []),
+    { done: d.newSeen >= newPerDay() && newPerDay() > 0, label: 'New material', count: `${d.newSeen}/${newPerDay()}` },
+  ];
+  const left1 = `
+  ${!C.tierList.length ? `<section class="panel"><div class="notice">${V.icon('alert')}<div><b>No topics loaded.</b><br>content/packs.json did not load. Reload once you are online.</div></div><div class="row" style="margin-top:12px"><button class="btn" data-reload="1">Try again</button></div></section>` : ''}
+  ${nothingOn ? `<section class="panel welcome">
+    <div class="eyebrow">First run</div>
+    <h1>Learn it before the interview asks.</h1>
+    <div class="steps3">
+      <div><span class="n">1</span><p><b>Pick a topic</b><span>Each has a short primer with a picture, then cards, scenarios and out-loud questions.</span></p></div>
+      <div><span class="n">2</span><p><b>Clear a small docket daily</b><span>Due reviews, one scenario, a few new cards. The charts on this page fill in as you go.</span></p></div>
+      <div><span class="n">3</span><p><b>Beat the hearing</b><span>Answer out loud against a timer. Pass, and the skill can go on your CV.</span></p></div>
     </div>
-  </section>
-
-  ${!C.tierList.length ? `<section class="panel empty">No topics loaded. content/packs.json did not load; reload once you are online.</section>` : ''}
-
-  ${nothingOn ? `<section class="panel">
-    <h2>What do you want to learn?</h2>
-    <p class="small muted" style="margin:6px 0 12px">Pick a topic in the Library and start. Each one teaches a short primer, then cards, scenarios and out-loud questions, and ends in a hearing.</p>
     <button class="btn primary big block" data-go="library">Open the Library</button>
   </section>` : `<section class="panel">
-    <div class="panel-head"><h2>Today's docket</h2><span class="small muted">${d.min ? 'Cleared' : 'Not yet cleared'}</span></div>
-    <div class="docket">
-      <div class="docket-item ${ms.reviews.done ? 'done' : ''}"><span class="check">${ms.reviews.done ? '✓' : ''}</span><span class="label">Clear due reviews</span><span class="count num">${ms.reviews.count} due</span></div>
-      ${ms.scenario.needed ? `<div class="docket-item ${ms.scenario.done ? 'done' : ''}"><span class="check">${ms.scenario.done ? '✓' : ''}</span><span class="label">Decide one scenario</span><span class="count num">${Math.min(d.scenario, 1)}/1</span></div>` : ''}
-      ${ms.story.needed ? `<div class="docket-item ${ms.story.done ? 'done' : ''}"><span class="check">${ms.story.done ? '✓' : ''}</span><span class="label">Drill one story</span><span class="count num">${Math.min(d.story, 1)}/1</span></div>` : ''}
-      <div class="docket-item ${d.newSeen >= newPerDay() && newPerDay() > 0 ? 'done' : ''}"><span class="check">${d.newSeen >= newPerDay() && newPerDay() > 0 ? '✓' : ''}</span><span class="label">New material</span><span class="count num">${d.newSeen}/${newPerDay()}</span></div>
-    </div>
-    <div class="row" style="margin-top:14px">
-      <button class="btn primary big" data-start="daily" style="flex:1">${d.min ? 'Keep going' : 'Start the docket'}</button>
-    </div>
+    <div class="panel-head"><h2>Today's docket</h2><span class="small ${d.min ? 'up' : 'muted'}">${d.min ? 'Cleared' : 'Not yet cleared'}</span></div>
+    <div class="docket">${docketRows.map(r => `<div class="docket-item ${r.done ? 'done' : ''}"><span class="check">${V.icon('check')}</span><span class="label">${r.label}</span><span class="count num">${r.count}</span></div>`).join('')}</div>
+    <div class="seg" aria-hidden="true">${docketRows.map(r => `<i class="${r.done ? 'on' : ''}"></i>`).join('')}</div>
+    <div class="row" style="margin-top:14px"><button class="btn primary big" data-start="daily" style="flex:1">${d.min ? 'Keep going' : 'Start the docket'}</button></div>
     ${d.answered ? `<div class="hint" style="margin-top:8px">Today: ${d.answered} answered, ${pct(d.correct / d.answered)}% right, ${d.cleanHits} clean hits, ${fmtMs(d.ms)} on task.</div>` : ''}
   </section>`}
 
@@ -524,27 +563,37 @@ function renderHome() {
 
   ${active.length ? `<section class="panel">
     <div class="panel-head"><h2>On the go</h2><span class="small muted num">${active.length} ${active.length === 1 ? 'topic' : 'topics'}</span></div>
-    <div class="stack">${active.map(t => topicRow(t)).join('')}</div>
+    <div>${active.map(t => topicRow(t)).join('')}</div>
     <div class="row" style="margin-top:12px"><button class="btn block" data-go="library">Learn something new</button></div>
   </section>` : ''}
 
   ${committed.length ? `<section class="panel">
     <div class="panel-head"><h2>Before the interview</h2><span class="small muted num">${C.targets.applications.length} open</span></div>
+    ${interviewTimeline()}
     <p class="small muted" style="margin-bottom:10px">Skills you put on an application CV before having them. Beat each hearing before that interview; the desk then lets you promote the skill.</p>
     ${noPack ? `<p class="small" style="margin-bottom:10px"><b class="num">${noPack}</b> committed ${noPack === 1 ? 'skill has' : 'skills have'} no pack yet, listed first. Nothing to learn from until one is written.</p>` : ''}
-    <div class="stack">${committed.map(a => `<div class="docket-item" style="flex-wrap:wrap;gap:6px"><span class="label" style="flex:1 1 100%"><b>${esc(a.company)}</b> <span class="small muted">· ${esc(a.title)}${a.interview ? ` · interview ${esc(a.interview)}${daysTo(a.interview) >= 0 ? `, <b class="num">${inDays(a.interview)}</b>` : ''}` : ' · no date yet'}</span></span>${a.skills.map(s => { const t = s.tier && C.tiers[s.tier]; const beaten = t && hearingOf(t.id).beaten; return t ? `<button class="btn small${beaten ? '' : ' primary'}" data-topic="${esc(t.id)}" style="min-height:30px">${esc(s.name)}${beaten ? ' ✓' : ''}</button>` : `<span class="chip">${esc(s.name)} · no pack yet</span>`; }).join('')}</div>`).join('')}</div>
+    <div class="stack">${committed.map(a => `<div class="docket-item" style="flex-wrap:wrap;gap:6px"><span class="label" style="flex:1 1 100%"><b>${esc(a.company)}</b> <span class="small muted">· ${esc(a.title)}${a.interview ? ` · interview ${esc(a.interview)}${daysTo(a.interview) >= 0 ? `, <b class="num">${inDays(a.interview)}</b>` : ''}` : ' · no date yet'}</span></span>${a.skills.map(s => { const t = s.tier && C.tiers[s.tier]; const beaten = t && hearingOf(t.id).beaten; return t ? `<button class="btn small${beaten ? '' : ' primary'}" data-topic="${esc(t.id)}">${esc(s.name)}${beaten ? ' ' + V.icon('check', 'sm') : ''}</button>` : `<span class="chip">${esc(s.name)} · no pack yet</span>`; }).join('')}</div>`).join('')}</div>
   </section>` : ''}
 
   ${focus.length ? `<section class="panel">
     <div class="panel-head"><h2>What the market wants</h2><span class="small muted num">${C.today.postings} postings · ${esc(C.today.date)}</span></div>
     <p class="small muted" style="margin-bottom:10px">Skills the last scan asked for that are not on your CV yet, by share of postings.</p>
-    <div class="stack">${focus.map(f => { const t = f.tier && C.tiers[f.tier]; return `<div class="docket-item"><span class="count num" style="min-width:3.2em">${f.share}%</span><span class="label">${esc(f.name)} <span class="small muted">· ${esc(f.state)}</span></span>${t ? `<button class="btn small" data-topic="${esc(f.tier)}" style="min-height:30px">${isActive(t.id) ? 'Open' : 'Learn'}</button>` : `<span class="small muted">no pack yet</span>`}</div>`; }).join('')}</div>
-  </section>` : ''}
+    <div class="stack">${focus.map(f => { const t = f.tier && C.tiers[f.tier]; return `<div class="docket-item"><span class="count num" style="min-width:3.2em">${f.share}%</span><span class="label">${esc(f.name)} <span class="small muted">· ${esc(f.state)}</span></span>${t ? `<button class="btn small" data-topic="${esc(f.tier)}">${isActive(t.id) ? 'Open' : 'Learn'}</button>` : `<span class="small muted">no pack yet</span>`}</div>`; }).join('')}</div>
+  </section>` : ''}`;
+
+  const right1 = `
+  <section class="panel">
+    <div class="panel-head"><h2>Reviews coming up</h2><span class="small muted num">${fc.total} in 7 days</span></div>
+    ${fc.html}
+    <p class="chart-cap">${fc.total ? 'Cards due each day. “Now” includes anything overdue.' : 'Nothing scheduled yet. Answer your first cards and their reviews appear here.'}</p>
+  </section>
+
+  ${masteryPanel(active)}
 
   ${active.length ? `<section class="panel">
     <div class="panel-head"><h2>Pace</h2><span class="small muted num">${p.seen}/${p.total} seen</span></div>
-    <div class="progress" style="height:8px"><i style="width:${p.total ? pct(p.seen / p.total) : 0}%"></i></div>
-    <p class="small muted" style="margin-top:10px">
+    ${V.area(seenSeries(14), { min: 0, max: Math.max(1, p.total), target: p.total, color: 'var(--c2)', ghost: new Set(seenSeries(14)).size < 2, xl: ['14 days ago', 'today'] })}
+    <p class="small muted" style="margin-top:28px">
       ${p.total === p.seen ? 'Everything in your topics has been seen. Reviews keep it fresh; start another topic for more.'
         : sprint ? (p.left > 0 ? `To see everything in your topics before the interview: <b class="num">${p.needPerDay}</b> new items a day (you set <span class="num">${newPerDay()}</span>).` : 'The interview is today. Review only.')
         : `<b class="num">${newPerDay()}</b> new items a day sees the rest in <b class="num">${Math.max(1, Math.ceil((p.total - p.seen) / Math.max(1, newPerDay())))}</b> days.`}
@@ -559,8 +608,21 @@ function renderHome() {
       ${tomorrowDue ? `<span><b class="num">${tomorrowDue}</b> reviews come due tomorrow</span>` : ''}
       ${nearBoss ? `<span><b class="num">${Math.max(0, Math.ceil(nearBoss.s.total * BOSS_UNLOCK_STABLE) - nearBoss.s.stable)}</b> stable cards from the ${esc(nearBoss.t.name)} hearing</span>` : ''}
     </div>
-  </section>` : ''}
-  `;
+  </section>` : ''}`;
+
+  return `
+  <section class="panel">
+    <div class="hero">
+      ${ringHtml}
+      <div class="hero-copy">${heroCopy}</div>
+      <div class="hero-side">
+        <div class="week" style="flex:1 1 100%" role="img" aria-label="This week: ${week.filter(w => w.full).length} days cleared">${week.map(w => `<div class="week-day${w.full ? ' full' : w.part ? ' part' : ''}${w.today ? ' today' : ''}"><span class="dotc">${w.full ? V.icon('flame', 'fill') : w.part ? V.icon('check') : ''}</span>${w.label}</div>`).join('')}</div>
+        <span class="small muted">${dbStatus === 'synced' ? 'Synced across devices' : 'Saved in this browser'}</span>
+        <button class="btn ghost small" data-go="settings">${V.icon('gear', 'sm')} Settings</button>
+      </div>
+    </div>
+  </section>
+  <div class="dash"><div class="col">${left1}</div><div class="col">${right1}</div></div>`;
 }
 const prevNode = (n) => { const ids = C.tiers[n.tier].nodes; return C.nodeById[ids[ids.indexOf(n.id) - 1]]; };
 const dueTomorrow = () => activeItems().filter(id => { const r = S.cards[id]; return r && r.reps > 0 && r.due > endOfToday() && r.due <= endOfToday() + DAY; }).length;
@@ -599,29 +661,35 @@ function renderTopic() {
   const canBoss = s.f >= BOSS_UNLOCK_STABLE && !lockedOut && !b.beaten && (C.bossQ[t.id] || []).length >= 1;
   const apps = committedBy()[t.id]; const started = t.nodes.some(n => nodeProgress(C.nodeById[n]).seen > 0);
   const counts = t.nodes.reduce((a, n) => { const nd = C.nodeById[n]; a.c += nd.cards.length; a.s += nd.scenarios.length; a.e += nd.explain.length; return a; }, { c: 0, s: 0, e: 0 });
+  const tc = tierColor(t.id);
   return `
   <section class="panel">
-    <div class="row" style="justify-content:space-between"><button class="btn ghost" data-go="library">← Library</button>${topicPill(t.id)}</div>
-    <h1 style="margin-top:12px">${esc(t.name)}</h1>
-    <p class="muted" style="margin-top:4px">${esc(t.tease)}</p>
-    <div class="small muted num" style="margin-top:6px">${t.nodes.length} lessons · ${counts.c} cards · ${counts.s} scenarios · ${counts.e} out-loud questions · ${(C.bossQ[t.id] || []).length ? 'a hearing' : 'no hearing yet'}</div>
+    <div class="row" style="justify-content:space-between"><button class="btn ghost small" data-go="library">${V.icon('back', 'sm')} Library</button>${topicPill(t.id)}</div>
+    <div class="row" style="margin-top:12px;gap:16px;flex-wrap:nowrap;align-items:center">
+      ${V.ring({ value: s.f, size: 76, stroke: 8, color: 'var(--good)', label: pct(s.f) + '%', sub: 'stable', cls: 'sm', title: pct(s.f) + '% of cards stable' })}
+      <div style="min-width:0"><h1>${esc(t.name)}</h1><p class="muted small" style="margin-top:4px">${esc(t.tease)}</p></div>
+    </div>
+    <div class="small muted num" style="margin-top:10px">${t.nodes.length} lessons · ${counts.c} cards · ${counts.s} scenarios · ${counts.e} out-loud questions · ${(C.bossQ[t.id] || []).length ? 'a hearing' : 'no hearing yet'}</div>
     <div class="row" style="margin-top:14px">
       <button class="btn primary big" data-learn="${esc(t.id)}" style="flex:1">${started ? 'Continue' : 'Start learning'}</button>
       ${apps ? '' : isChosen(t.id) ? `<button class="btn" data-unlearn="${esc(t.id)}">Stop learning</button>` : ''}
     </div>
     <p class="hint" style="margin-top:8px">${apps ? `On because ${esc(apps.map(a => a.company).join(', '))} ${apps.length === 1 ? 'commits' : 'commit'} you to it.` : isChosen(t.id) ? `On since ${esc(S.learning[t.id])}. Stopping keeps your progress and takes it out of the docket.` : 'Starting puts it in the daily docket. You can stop any time and keep your progress.'}</p>
   </section>
-  <section class="tier">
-    <div class="nodes">
-      ${t.nodes.map(nid => { const n = C.nodeById[nid]; const u = nodeUnlocked(n); const p = nodeProgress(n);
-        return `<button class="node${u ? '' : ' locked'}" data-node="${n.id}" ${u ? '' : 'aria-disabled="true"'}>
-          <div class="ring">${ring(p.seenF, p.stableF)}</div>
+  <section class="panel" style="--tc:${tc}">
+    <div class="panel-head"><h2>Lessons</h2><span class="small muted num">${t.nodes.filter(n => S.lessons[n]).length}/${t.nodes.length} read</span></div>
+    <div class="path nodes">
+      ${t.nodes.map(nid => { const n = C.nodeById[nid]; const u = nodeUnlocked(n); const p = nodeProgress(n); const done = p.total > 0 && p.seen === p.total;
+        return `<button class="node${u ? '' : ' locked'}${done ? ' done' : ''}" data-node="${n.id}" ${u ? '' : 'aria-disabled="true"'}>
+          <div class="ring">${ring(p.seenF, p.stableF, 44, t.id)}${!u ? V.icon('lock') : done ? V.icon('check') : ''}</div>
           <div class="body"><div class="t">${u ? esc(n.title) : esc(n.tease)}</div>
-          ${u ? `<div class="d num">${p.seen}/${p.total} seen · ${p.stable} stable${S.lessons[n.id] ? ' · lesson read' : ''}</div>` : `<div class="lock">🔒 ${esc(n.title)}</div>`}</div>
+          ${u ? `<div class="d num">${p.seen}/${p.total} seen · ${p.stable} stable${S.lessons[n.id] ? ' · lesson read' : ''}</div>` : `<div class="lock">${V.icon('lock', 'sm')} ${esc(n.title)} · opens after ${esc(prevNode(n).title)}</div>`}</div>
         </button>`; }).join('')}
     </div>
-    <div class="row small muted" style="gap:14px;margin-top:10px"><span><i class="dot" style="background:var(--accent)"></i> seen</span><span><i class="dot ok"></i> stable (right on two days)</span></div>
-    <div class="boss-card${b.beaten ? ' beaten' : ''}${lockedOut ? ' locked-out' : ''}" style="margin-top:12px">
+    <div class="legend"><span><i style="background:var(--tc)"></i>seen</span><span><i style="background:var(--good)"></i>stable (right on two days)</span></div>
+  </section>
+  <section>
+    <div class="boss-card${b.beaten ? ' beaten' : ''}${lockedOut ? ' locked-out' : ''}" style="margin-top:0">
       <div><div class="eyebrow">Hearing</div><div class="small">${b.beaten ? `Beaten on ${esc(b.beatenAt)} with ${pct(b.attempts[b.attempts.length - 1].score)}%${apps ? '. The desk can now promote the skill.' : ''}` : lockedOut ? `Locked until ${new Date(b.lockedUntil).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : `Unlocks at ${pct(BOSS_UNLOCK_STABLE)}% stable · now <span class="num">${pct(s.f)}%</span>`}</div></div>
       <button class="btn ${canBoss ? 'primary' : ''}" data-boss="${t.id}" ${canBoss ? '' : 'disabled'}>${b.beaten ? 'Beaten' : 'Enter'}</button>
     </div>
@@ -629,11 +697,14 @@ function renderTopic() {
 }
 
 // ---- Lesson
-function primerBlock(n) {
+// The picture a node ships with (node.visual); '' when it has none or the kind is unknown.
+const visualBlock = (n) => V.visual(n.visual);
+function primerBlock(n, { visual = true } = {}) {
   const P = n.primer; if (!P) return '';
   return `<div class="primer">
     <div class="eyebrow">Primer</div>
     <div class="lesson">${paras(P.problem)}${paras(P.picture)}</div>
+    ${visual ? visualBlock(n) : ''}
     ${P.sketch ? `<pre><code>${esc(P.sketch)}</code></pre>` : ''}
     <dl class="terms">${P.terms.map(t => `<div><dt>${inline(t.term)}</dt><dd>${inline(t.def)}</dd></div>`).join('')}</dl>
   </div>`;
@@ -647,17 +718,18 @@ function renderLesson() {
   const idx = tier.nodes.indexOf(n.id); const next = tier.nodes[idx + 1] ? C.nodeById[tier.nodes[idx + 1]] : null;
   return `
   <section class="panel">
-    <div class="row" style="justify-content:space-between"><button class="btn ghost" data-topic="${esc(n.tier)}">← ${esc(tier.name)}</button>${topicPill(n.tier)}</div>
-        <h1>${esc(n.title)}</h1>
+    <div class="row" style="justify-content:space-between"><button class="btn ghost small" data-topic="${esc(n.tier)}">${V.icon('back', 'sm')} ${esc(tier.name)}</button>${topicPill(n.tier)}</div>
+    <h1 style="margin-top:12px">${esc(n.title)}</h1>
     <div class="small muted num" style="margin-top:4px">${p.seen}/${p.total} seen · ${p.stable} stable · ${n.cards.length} recall, ${n.scenarios.length} scenarios, ${n.explain.length} explain prompts</div>
     <hr>
-    ${primerBlock(n)}
-    ${n.primer ? '<div class="eyebrow" style="margin-top:18px">Lesson</div>' : ''}
+    ${primerBlock(n, { visual: false })}
+    ${visualBlock(n)}
+    <div class="eyebrow" style="margin-top:18px">Lesson</div>
     <div class="lesson">${paras(L.body)}</div>
     ${L.snippet ? `<pre><code>${esc(L.snippet)}</code></pre>` : ''}
-    <p class="small" style="margin-top:12px">Source: <a href="${esc(L.source.url)}" target="_blank" rel="noopener">${esc(L.source.title)}</a></p>
+    <p class="small src" style="margin-top:8px">Source: <a href="${esc(L.source.url)}" target="_blank" rel="noopener">${esc(L.source.title)}</a></p>
     <hr>
-    <div class="row"><button class="btn primary" data-drill="${n.id}">Drill this node</button>${next ? `<span class="small muted">Next: ${nodeUnlocked(next) ? esc(next.title) : '🔒 ' + esc(next.tease)}</span>` : ''}</div>
+    <div class="row"><button class="btn primary" data-drill="${n.id}">Drill this node</button>${next ? `<span class="small muted">Next: ${nodeUnlocked(next) ? esc(next.title) : V.icon('lock', 'sm') + ' ' + esc(next.tease)}</span>` : ''}</div>
   </section>`;
 }
 function startNodeDrill(nodeId) {
@@ -676,14 +748,14 @@ function renderSession() {
   while (session.idx < session.queue.length) { const x = session.queue[session.idx]; if (x.startsWith('story:') || C.items[x]) break; session.idx++; }
   if (session.idx >= session.queue.length) { finishSession(true); return renderSummary(); }
   const id = session.queue[session.idx]; const total = session.queue.length;
-  const head = `<div class="session-top"><button class="btn ghost" data-quit="1" style="min-height:34px">Quit</button><div class="progress"><i style="width:${pct(session.idx / total)}%"></i></div><span class="combo${session.combo >= 3 ? ' hot' : ''}">${session.combo >= 2 ? `×${session.combo} combo · ` : ''}<span class="num">${session.idx + 1}/${total}</span></span></div>`;
+  const head = `<div class="session-top"><button class="btn ghost" data-quit="1">Quit</button><div class="progress"><i style="width:${pct(session.idx / total)}%"></i></div><span class="combo${session.combo >= 3 ? ' hot' : ''}">${session.combo >= 2 ? `${session.combo >= 3 ? V.icon('flame', 'sm fill') : ''}×${session.combo} combo · ` : ''}<span class="num">${session.idx + 1}/${total}</span></span></div>`;
   if (id.startsWith('story:')) return head + renderStoryDrillCard(id.slice(6), true);
   const it = C.items[id];
   const node = C.nodeById[it.node]; const first = !seen(id);
   if (first && node.primer && !S.primers[node.id]) return head + `<section class="card">
     <div class="kind"><span class="eyebrow">New · ${esc(C.tiers[it.tier].name)} · ${esc(node.title)}</span>${topicPill(it.tier)}</div>
     ${primerBlock(node)}
-    <div class="row" style="justify-content:space-between;margin-top:14px"><button class="btn ghost small" data-lesson="${node.id}" style="min-height:32px">Read the full lesson</button><button class="btn primary" data-primer-ok="${node.id}">Got it → first card</button></div>
+    <div class="row" style="justify-content:space-between;margin-top:14px"><button class="btn ghost small" data-lesson="${node.id}">Read the full lesson</button><button class="btn primary" data-primer-ok="${node.id}">Got it → first card</button></div>
   </section>`;
   const kindLabel = { recall: first ? 'New card' : 'Review', explain: 'Explain out loud', scenario: 'Scenario' }[it.kind];
   let body = '';
@@ -705,7 +777,7 @@ function renderSession() {
     <div class="kind"><span class="eyebrow">${kindLabel} · ${esc(C.tiers[it.tier].name)} · ${esc(node.title)}</span>${topicPill(it.tier)}</div>
     ${body}
     <div id="feedback"></div>
-    <div class="row" style="justify-content:space-between;margin-top:14px"><button class="btn ghost small" data-skip="${id}" style="min-height:32px">Skip for now</button><button class="btn ghost small" data-lesson="${node.id}" style="min-height:32px">Read the lesson</button></div>
+    <div class="row" style="justify-content:space-between;margin-top:14px"><button class="btn ghost small" data-skip="${id}">Skip for now</button><button class="btn ghost small" data-lesson="${node.id}">Read the lesson</button></div>
   </section>`;
 }
 function mcOrder(it) {
@@ -831,7 +903,7 @@ function renderStories() {
   <section class="panel"><div class="stack">
     ${stories.map(s => { const st = storyStatus(s.id); const d = ST.items[s.id]; const due = d?.situation && (!d.due || d.due <= endOfToday());
       return `<div class="story"><div class="st"><div class="row" style="gap:8px"><i class="dot ${st.cls}"></i><b>${esc(s.title)}</b>${due ? '<span class="pill">due</span>' : ''}</div><div class="b">${esc(s.brief)}</div><div class="hint">${st.label}${d?.ratings?.length ? ` · drilled ${d.ratings.length}×` : ''}</div></div>
-        <div class="row" style="gap:6px"><button class="btn small" data-story-edit="${s.id}" style="min-height:34px">${d?.situation ? 'Edit' : 'Write'}</button>${d?.situation ? `<button class="btn primary small" data-story-drill="${s.id}" style="min-height:34px">Drill</button>` : ''}</div></div>`; }).join('')}
+        <div class="row" style="gap:6px"><button class="btn small" data-story-edit="${s.id}">${d?.situation ? 'Edit' : 'Write'}</button>${d?.situation ? `<button class="btn primary small" data-story-drill="${s.id}">Drill</button>` : ''}</div></div>`; }).join('')}
   </div></section>
   ${C.stories?.extra ? `<section class="panel"><div class="eyebrow">Also ready</div><h3>${esc(C.stories.extra.title)}</h3><p class="small muted" style="margin-top:4px">${esc(C.stories.extra.note)}</p></section>` : ''}`;
 }
@@ -839,7 +911,7 @@ function renderStoryEdit() {
   const s = (C.stories?.stories || []).find(x => x.id === route.story); if (!s) return renderStories();
   const d = ST.items[s.id] || {};
   return `<section class="panel">
-    <button class="btn ghost" data-go="stories">← Stories</button>
+    <button class="btn ghost small" data-go="stories">${V.icon('back', 'sm')} Stories</button>
     <h1 style="margin-top:12px">${esc(s.title)}</h1>
     <p class="muted small" style="margin-top:4px">${esc(s.brief)}</p>
     <p class="small" style="margin-top:6px">Answers: ${esc(s.answers)}</p>
@@ -865,7 +937,7 @@ function renderStoryDrillCard(id, inSession) {
     <div id="rec-area" class="row" style="justify-content:center;margin-top:12px"><button class="btn primary big" data-timer-start="120">Start speaking</button></div>
     <div class="row" style="margin-top:12px"><button class="btn block" data-story-reveal="${id}" id="done-speaking">Done speaking → compare</button></div>
     <div id="feedback"></div>
-    ${inSession ? `<div class="row" style="justify-content:space-between;margin-top:14px"><button class="btn ghost small" data-skip="story:${id}" style="min-height:32px">Skip for now</button></div>` : `<div class="row" style="margin-top:14px"><button class="btn ghost" data-go="stories">Cancel</button></div>`}
+    ${inSession ? `<div class="row" style="justify-content:space-between;margin-top:14px"><button class="btn ghost small" data-skip="story:${id}">Skip for now</button></div>` : `<div class="row" style="margin-top:14px"><button class="btn ghost" data-go="stories">Cancel</button></div>`}
   </section>`;
 }
 function storyReveal(id) {
@@ -889,67 +961,77 @@ function storyRate(id, grade) {
 // ---- Stats
 // Topics you have answered anything in, or have on.
 const playedTiers = () => C.tierList.filter(t => isActive(t.id) || (S.recent[t.id] || []).length);
+function bestStreak() {
+  const ds = Object.keys(S.days).filter(k => S.days[k].min).sort(); let best = 0, run = 0, prev = null;
+  for (const k of ds) { run = prev && Math.round((parseDate(k) - parseDate(prev)) / DAY) === 1 ? run + 1 : 1; best = Math.max(best, run); prev = k; }
+  return best;
+}
 function renderStats() {
-  const dates = []; const d = new Date(); for (let i = 13; i >= 0; i--) { const x = new Date(d); x.setDate(d.getDate() - i); dates.push(todayStr(x)); }
-  const totalMs = Object.values(S.days).reduce((a, x) => a + (x.ms || 0), 0);
-  const totalAns = Object.values(S.days).reduce((a, x) => a + (x.answered || 0), 0);
-  const totalClean = Object.values(S.days).reduce((a, x) => a + (x.cleanHits || 0), 0);
-  const activeDays = Object.values(S.days).filter(x => x.answered > 0).length;
-  const hours = T.hours || {};
+  const vals = Object.values(S.days);
+  const totalMs = vals.reduce((a, x) => a + (x.ms || 0), 0);
+  const totalAns = vals.reduce((a, x) => a + (x.answered || 0), 0);
+  const totalClean = vals.reduce((a, x) => a + (x.cleanHits || 0), 0);
+  const activeDays = vals.filter(x => x.answered > 0).length;
+  const hours = T.hours || {}; const hmax = Math.max(1, ...Object.values(hours));
+  const t = todayStr();
+  const heat = lastDays(119).map(k => ({ date: k, n: S.days[k]?.answered || 0, today: k === t, label: parseDate(k).toLocaleDateString([], { month: 'short', day: 'numeric' }) }));
+  const items = activeItems(); const nNew = items.filter(id => !seen(id)).length, nStable = items.filter(stable).length, nLearn = items.length - nNew - nStable;
+  const fc = forecastChart(14); const p = pace(); const tiers = playedTiers(); const days14 = lastDays(14);
+  const row = (name, tid, pts, val, o, need) => { const n = pts.filter(v => v != null).length; return `<div class="stat-row"><div class="sn">${esc(name)}</div>${n < 3 ? `<div class="trend-one"><span class="num big">${val}</span><span class="hint">${n ? `${n} so far. ` : ''}needs ${need} for a trend</span></div>` : `<div class="trend-line">${V.spark(pts, { ...o, color: tierColor(tid) })}<span class="num small">${val}</span></div>`}</div>`; };
   return `
   <section class="panel">
-    <div class="panel-head"><h2>Trends</h2><span class="small muted">last 14 days</span></div>
+    <div class="panel-head"><h2>Trends</h2><span class="small muted">all time</span></div>
     <div class="kpis">
       <div class="kpi"><div class="v num">${totalAns}</div><div class="k">answers</div></div>
       <div class="kpi"><div class="v num">${totalClean}</div><div class="k">clean hits</div></div>
       <div class="kpi"><div class="v num">${fmtMs(totalMs)}</div><div class="k">on task</div></div>
       <div class="kpi"><div class="v num">${activeDays}</div><div class="k">active days</div></div>
+      <div class="kpi"><div class="v num">${streak()} / ${bestStreak()}</div><div class="k">streak / best</div></div>
     </div>
   </section>
   <section class="panel">
-    <div class="eyebrow" style="margin-bottom:10px">Daily accuracy by topic</div>
-    <div class="stack">${playedTiers().map(t => { const a = recentAcc(t.id); return `<div class="stat-row"><div class="small" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.name)}</div><canvas class="spark" data-spark="${t.id}" width="400" height="56"></canvas><div class="num small" style="text-align:right">${a == null ? '—' : pct(a) + '%'}</div></div>`; }).join('')}</div>
-    <p class="hint" style="margin-top:8px">Each point is one day's accuracy in that tier. The endpoint is today.</p>
+    <div class="panel-head"><h2>Activity</h2><span class="small muted">last 17 weeks</span></div>
+    ${V.heatmap(heat)}
+    ${activeDays ? '' : '<p class="chart-cap">Every square is a day. Answer a card and today lights up.</p>'}
   </section>
-  <section class="panel">
-    <div class="eyebrow" style="margin-bottom:10px">Speed on correct recall</div>
-    <div class="stack">${playedTiers().map(t => { const rt = S.rt[t.id] || []; const med = rt.length ? [...rt].sort((a, b) => a - b)[Math.floor(rt.length / 2)] : null; return `<div class="stat-row"><div class="small" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.name)}</div><canvas class="spark" data-spark-rt="${t.id}" width="400" height="56"></canvas><div class="num small" style="text-align:right">${med == null ? '—' : (med / 1000).toFixed(1) + 's'}</div></div>`; }).join('')}</div>
-    <p class="hint" style="margin-top:8px">Last 20 correct answers per tier. Under ${CLEAN_HIT_MS / 1000}s is a clean hit.</p>
-  </section>
-  <section class="panel">
-    <div class="eyebrow" style="margin-bottom:10px">When you played today</div>
-    <div class="row" style="gap:3px;align-items:flex-end;height:50px">${Array.from({ length: 24 }, (_, h) => { const v = hours[h] || 0; const max = Math.max(1, ...Object.values(hours)); return `<div title="${h}:00 · ${v}" style="flex:1;height:${Math.max(3, v / max * 48)}px;background:${v ? 'var(--accent)' : 'var(--surface-2)'};border-radius:2px"></div>`; }).join('')}</div>
-    <div class="row small muted" style="justify-content:space-between"><span>0h</span><span>12h</span><span>23h</span></div>
-  </section>`;
-}
-function drawSparks() {
-  const dates = []; const d = new Date(); for (let i = 13; i >= 0; i--) { const x = new Date(d); x.setDate(d.getDate() - i); dates.push(todayStr(x)); }
-  const css = getComputedStyle(document.documentElement);
-  const accent = css.getPropertyValue('--accent').trim(), line = css.getPropertyValue('--line').trim(), good = css.getPropertyValue('--good').trim();
-  document.querySelectorAll('[data-spark]').forEach(cv => {
-    const tid = cv.dataset.spark; const pts = dates.map(dt => { const x = S.days[dt]?.tiers?.[tid]; return x && x.a ? x.c / x.a : null; });
-    spark(cv, pts, 0, 1, accent, line);
-  });
-  document.querySelectorAll('[data-spark-rt]').forEach(cv => {
-    const rt = (S.rt[cv.dataset.sparkRt] || []).map(x => x / 1000); const max = Math.max(10, ...rt);
-    spark(cv, rt.length ? rt : [], 0, max, good, line, true);
-  });
-}
-function spark(cv, pts, min, max, color, gridColor, invert) {
-  const ctx = cv.getContext('2d'); const W = cv.width, H = cv.height; ctx.clearRect(0, 0, W, H);
-  ctx.strokeStyle = gridColor; ctx.lineWidth = 1; [0.25, 0.5, 0.75].forEach(f => { ctx.beginPath(); ctx.moveTo(0, H * f); ctx.lineTo(W, H * f); ctx.stroke(); });
-  const valid = pts.map((v, i) => [i, v]).filter(p => p[1] != null); if (!valid.length) return;
-  const n = Math.max(2, pts.length); const x = (i) => 6 + i / (n - 1) * (W - 12); const y = (v) => 6 + (1 - (v - min) / (max - min || 1)) * (H - 12);
-  ctx.beginPath(); valid.forEach(([i, v], k) => { k ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v)); });
-  ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
-  ctx.lineTo(x(valid[valid.length - 1][0]), H); ctx.lineTo(x(valid[0][0]), H); ctx.closePath(); ctx.fillStyle = color + '22'; ctx.fill();
-  const last = valid[valid.length - 1]; ctx.beginPath(); ctx.arc(x(last[0]), y(last[1]), 3.5, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
+  <div class="dash even">
+    <section class="panel">
+      <div class="panel-head"><h2>Reviews coming up</h2><span class="small muted num">${fc.total} in 14 days</span></div>
+      ${fc.html}
+      <p class="chart-cap">${fc.total ? 'Cards due each day. “Now” includes anything overdue.' : 'Nothing scheduled yet. Reviews appear here after your first cards.'}</p>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>Card maturity</h2><span class="small muted num">${items.length} cards on</span></div>
+      ${V.donut([{ label: 'Stable', value: nStable, color: 'var(--good)' }, { label: 'Learning', value: nLearn, color: 'var(--c1)' }, { label: 'Not seen', value: nNew, color: 'var(--surface-2)' }], { center: items.length ? `<span class="num">${pct(nStable / items.length)}%</span>` : '' })}
+      <p class="chart-cap">${items.length ? 'Stable means right on two different days.' : 'Start a topic and its cards are counted here.'}</p>
+    </section>
+    <section class="panel span-2">
+      <div class="panel-head"><h2>Cards seen</h2><span class="small muted num">${p.seen}/${p.total}</span></div>
+      ${(() => { const sr = seenSeries(30); const flat = new Set(sr).size < 2; return `${flat ? `<div class="trend-one"><span class="num big">${p.seen}</span><span class="hint">cards seen so far. Needs a few days of activity for a trend</span></div>` : ''}${V.area(sr, { min: 0, max: Math.max(1, p.total), target: p.total, color: 'var(--c2)', ghost: flat, xl: ['30 days ago', 'today'] })}`; })()}
+      <p class="chart-cap" style="margin-top:28px">Dashed line: everything in the topics you have on.</p>
+    </section>
+    <section class="panel">
+      <div class="eyebrow" style="margin-bottom:10px">Accuracy by topic · 14 days</div>
+      <div class="stack">${tiers.length ? tiers.map(tt => { const a = recentAcc(tt.id); const pts = days14.map(dt => { const x = S.days[dt]?.tiers?.[tt.id]; return x && x.a ? x.c / x.a : null; }); return row(tt.name, tt.id, pts, a == null ? '—' : pct(a) + '%', { min: 0, max: 1 }, '3 days'); }).join('') : '<p class="small muted">No topics yet. Accuracy lines show up after your first answers.</p>'}</div>
+      <p class="hint" style="margin-top:8px">One point per day. The number is your last ${RECENT_WINDOW} answers.</p>
+    </section>
+    <section class="panel">
+      <div class="eyebrow" style="margin-bottom:10px">Speed on correct recall</div>
+      <div class="stack">${tiers.length ? tiers.map(tt => { const rt = (S.rt[tt.id] || []).map(x => x / 1000); const med = rt.length ? [...rt].sort((a, b) => a - b)[Math.floor(rt.length / 2)] : null; return row(tt.name, tt.id, rt, med == null ? '—' : med.toFixed(1) + 's', { min: 0, max: Math.max(10, ...rt) }, '3 answers'); }).join('') : '<p class="small muted">Nothing timed yet.</p>'}</div>
+      <p class="hint" style="margin-top:8px">Last 20 correct answers per topic. Under ${CLEAN_HIT_MS / 1000}s is a clean hit.</p>
+    </section>
+    <section class="panel span-2">
+      <div class="eyebrow" style="margin-bottom:10px">When you played today</div>
+      <div class="hours" role="img" aria-label="Answers by hour today">${Array.from({ length: 24 }, (_, h) => { const v = hours[h] || 0; return `<i class="${v ? 'on' : ''}" title="${h}:00 · ${v}" style="height:${Math.max(6, v / hmax * 100)}%"></i>`; }).join('')}</div>
+      <div class="row small muted" style="justify-content:space-between;gap:0;margin-top:4px"><span>0h</span><span>12h</span><span>23h</span></div>
+    </section>
+  </div>`;
 }
 
 // ---- Settings
 function renderSettings() {
   const nt = nextTarget();
-  return `<section class="panel"><button class="btn ghost" data-go="home">← Today</button><h2 style="margin-top:12px">Pace</h2>
+  return `<section class="panel"><button class="btn ghost small" data-go="home">${V.icon('back', 'sm')} Today</button><h2 style="margin-top:12px">Pace</h2>
     <div class="grid-2" style="margin-top:12px"><div><label for="set-mode">Mode</label><select id="set-mode"><option value="auto" ${!S.settings.mode ? 'selected' : ''}>Auto: sprint toward the next interview, else rolling</option><option value="rolling" ${S.settings.mode === 'rolling' ? 'selected' : ''}>Always rolling</option></select></div><div><label for="set-new">New items per day</label><input type="number" id="set-new" min="0" max="60" value="${esc(newPerDay())}"></div></div>
     <p class="hint" style="margin-top:8px">Now: <b>${rolling() ? 'rolling' : 'sprint'}</b>. ${nt ? `Next interview: ${esc(nt.company)}, ${esc(nt.interview)}.` : 'No interview date on any open application.'} Interview dates come from the desk. Sprinting caps review intervals so every card comes back before the interview; rolling lets them grow to ${ROLLING_MAX_IV} days.</p>
     <div class="row" style="margin-top:14px"><button class="btn primary" data-save-settings="1">Save</button><button class="btn" data-export="1">Export progress</button></div>
@@ -1050,7 +1132,7 @@ function bind(root) {
       }));
     }));
   }
-  if (route.screen === 'stats') requestAnimationFrame(drawSparks);
+  root.querySelectorAll('[data-reload]').forEach(b => b.addEventListener('click', () => location.reload()));
 }
 // Delegated handlers for controls inserted after render (feedback panels). Bound once.
 function bindDelegated(main) {
@@ -1078,6 +1160,7 @@ async function boot(hot) {
     if (document.hidden) { T.timeOnPage += Date.now() - pageShownAt; if (session && !session.done) sessionTele({ hiddenAt: session.idx }); persist('tele'); }
     else { pageShownAt = Date.now(); teleHour(); if (T.date !== todayStr()) { T = defaultTele(todayStr()); T.opens++; persist('tele'); render(); } }
   });
+  const net = () => document.body.classList.toggle('offline', navigator.onLine === false); net(); addEventListener('online', net); addEventListener('offline', net);
   window.addEventListener('hashchange', () => { const x = tabFromHash(); if (x && x !== route.screen) go(x); });
   if (window.claude?.hot?.snapshot) window.claude.hot.snapshot(() => ({ route: TABS.some(t => t.id === route.screen) ? route : { screen: 'home' } }));
 }
