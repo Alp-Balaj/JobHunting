@@ -3,15 +3,8 @@
   "tiers": [
     "cv",
     "agentic",
-    "aws",
     "react-python",
-    "security",
-    "observability",
-    "kubernetes",
-    "go",
-    "java",
-    "sre",
-    "ediscovery"
+    "observability"
   ],
   "packs": [
     "content/packs/cv.dotnet.json",
@@ -19,17 +12,10 @@
     "content/packs/cv.distributed.json",
     "content/packs/cv.angular.json",
     "content/packs/cv.senior-ai.json",
+    "content/packs/cv.ai-engineer.json",
     "content/packs/agentic.orchestration.json",
     "content/packs/agentic.rag-evals.json",
-    "content/packs/aws.services.json",
-    "content/packs/aws.terraform-iam.json",
     "content/packs/react-python.json",
-    "content/packs/security.json",
-    "content/packs/observability.json",
-    "content/packs/kubernetes.json",
-    "content/packs/go.json",
-    "content/packs/java.json",
-    "content/packs/sre.json",
-    "content/packs/ediscovery.json"
+    "content/packs/observability.json"
   ]
 }

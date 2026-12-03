@@ -1,0 +1,676 @@
+{
+  "tier": {
+    "id": "cv",
+    "name": "Your CV, line by line",
+    "tease": "You wrote 'built the full RAG pipeline'. The interviewer asks which stage fails first. Go."
+  },
+  "nodes": [
+    {
+      "id": "cv.ai-pitch",
+      "title": "The pitch for an AI engineer role",
+      "tease": "Your CV says Full-Stack Engineer. The ad says AI Engineer. What do you say in the first 90 seconds?",
+      "primer": {
+        "problem": "BE Associates wants two years of professional applied AI. Your paid work is Angular and .NET; your AI work is personal. If the pitch hides that gap the interviewer finds it in minute three, and you lose their trust for the rest of the hour.",
+        "picture": "Think of the pitch as a **pull request description**: what changed, why it is safe to merge, and what is still open. The paid work is the **proven foundation** (ownership, delivery, clients). The personal projects are the **new feature, with tests**. You name the gap yourself, then show the evidence that closes most of it.",
+        "sketch": "paid work (InterAdria)      personal AI work            this role\nowned a gov system   ──▶    RAG, agents, MCP, vision ──▶ client LLM systems\nclients, SQL, CI/CD         tests + citations + quotas   that survive handover",
+        "terms": [
+          {
+            "term": "Arc",
+            "def": "The through-line that makes each step on your CV a logical reason for the next one."
+          },
+          {
+            "term": "Hook",
+            "def": "One concrete detail in the pitch that invites the follow-up question you most want."
+          },
+          {
+            "term": "Professional AI experience",
+            "def": "AI work done for an employer or client, with real users and accountability. Personal projects do not count as this."
+          },
+          {
+            "term": "Handover",
+            "def": "Giving a finished system to a client with docs, tests and a runbook, so it works without you."
+          }
+        ]
+      },
+      "lesson": {
+        "body": "A strong answer to \"walk me through your CV\" runs about 90 seconds and follows past, present, future, but for this role the middle has to carry the AI story honestly.\n\nStart with identity: a full-stack engineer who owns systems end to end and builds LLM tools in the evenings. Past and present are InterAdria: you sole-built a government case management system from schema to deployment, with Docker, GitHub Actions, JWT and audit logging, and gathered requirements directly from ministry staff. That is the consultancy skill set: requirements to deployment to support.\n\nThen the pivot, said plainly: \"My AI work is personal, not professional.\" Follow it at once with evidence an interviewer can open: a framework-free Python RAG service with 17 tests, a two-agent CrewAI pipeline, an MCP-based orchestrator, and Cooked!, a live app with seven Gemini features, structured JSON validation and per-account quotas.\n\nClose on fit, not on hope: this role is client projects from requirements to handover, and that is what you have done, now with LLMs in the stack.\n\nWhat fails: reading the CV aloud, inflating personal projects into \"AI experience\", or apologising so long that you sound unsure. State the gap once, in one sentence, then move to proof.",
+        "snippet": "Past/present : InterAdria, owned the Case Management System end to end\nThe gap       : \"My AI work is personal, not professional.\"  (said once)\nThe proof     : Notes RAG (17 tests) · JobFit · ORC · Cooked! (7 AI features, quotas)\nThe fit       : requirements -> build -> deploy -> handover, now with LLMs",
+        "snippetLang": "text",
+        "source": {
+          "title": "STAR method for structured interview answers",
+          "url": "https://www.indeed.com/career-advice/interviewing/how-to-use-the-star-interview-response-technique"
+        }
+      },
+      "cards": [
+        {
+          "id": "cv.ai-pitch.c1",
+          "type": "mc",
+          "prompt": "The ad asks for 2+ years of professional AI work and yours is personal. What is the best way to handle it in the pitch?",
+          "options": [
+            "Say once, plainly, that your AI work is personal, then point at projects they can open",
+            "Describe the personal projects as professional experience so you clear the filter",
+            "Avoid the topic and hope they do not ask",
+            "Spend the first minute apologising for it"
+          ],
+          "answer": 0,
+          "why": "Naming the gap yourself builds trust, and the proof comes right after. Inflating it is the tempting move, but in a consultancy trust is the product and one follow-up question exposes it."
+        },
+        {
+          "id": "cv.ai-pitch.c2",
+          "type": "tf",
+          "prompt": "The pitch should list every technology on your CV so the interviewer sees the full stack.",
+          "answer": false,
+          "why": "They already hold the paper. The pitch is the story behind it: what you owned and why this role is the next step."
+        },
+        {
+          "id": "cv.ai-pitch.c3",
+          "type": "mc",
+          "prompt": "Which InterAdria detail best shows you can do client work from requirements to handover?",
+          "options": [
+            "Sole developer of the Case Management System: requirements, schema, build, deployment and support",
+            "Built a shared Angular component library",
+            "Generated SSRS reports",
+            "Used Azure DevOps for tickets"
+          ],
+          "answer": 0,
+          "why": "End-to-end ownership with requirements gathered from ministry staff is the consultancy skill set. The component library shows reuse, which matters, but it is not the full lifecycle."
+        },
+        {
+          "id": "cv.ai-pitch.c4",
+          "type": "cloze",
+          "prompt": "A good pitch has a past, a present and a ___ that connects them to this employer.",
+          "answer": "future",
+          "why": "Ending on why this role is the next step shows you read the ad, rather than reciting history."
+        }
+      ],
+      "explain": [
+        {
+          "id": "cv.ai-pitch.e1",
+          "prompt": "Walk me through your CV, and tell me why this AI Engineer role when your day job is Angular and .NET.",
+          "seconds": 120,
+          "modelAnswer": "I am a full-stack engineer who owns systems end to end. At InterAdria I built the Ministry of Environment case management system on my own, from the database schema to deployment: Angular, .NET, SQL Server, Docker, a GitHub Actions pipeline, JWT with role-based access and audit trails. I took requirements straight from ministry staff and supported it after release. My AI work is personal rather than professional, and I want to be straightforward about that. But it is not tutorial work. I built a Python RAG service without a framework, with overlapping chunks, local embeddings, cited answers and 17 tests. I built a two-agent CrewAI pipeline, an orchestrator that runs coordinator and worker agents over MCP, and Cooked!, a live app with seven Gemini features, validated JSON output and per-account quotas. This role is client projects from requirements to handover. That is what I have done, and now I want to do it with LLMs.",
+          "rubric": [
+            "Opens with one line of identity, not a list of employers",
+            "Names InterAdria ownership as the end-to-end evidence",
+            "States that the AI work is personal, once, without apologising",
+            "Points at two or three concrete projects with a verifiable detail",
+            "Closes by connecting to client work and handover",
+            "Stays near 90 seconds"
+          ]
+        }
+      ],
+      "scenarios": [
+        {
+          "id": "cv.ai-pitch.s1",
+          "situation": "Ten minutes in, the interviewer says: \"Honestly, this reads like a full-stack CV with some AI side projects. Convince me.\"",
+          "question": "What do you say?",
+          "options": [
+            {
+              "text": "Agree it is a full-stack background, and say your edge is that you have owned a system through deployment and support, and you already apply the same habits to LLM work: tests with fake models, validated output, quotas.",
+              "verdict": "best",
+              "why": "It accepts the true part, turns it into the consultancy strength, and links it to specific AI practices they can probe."
+            },
+            {
+              "text": "Say the side projects were actually a lot of work and equal to professional experience.",
+              "verdict": "bad",
+              "why": "It argues the premise and overclaims. They will test it with a question about production scale."
+            },
+            {
+              "text": "Say you can learn anything quickly.",
+              "verdict": "ok",
+              "why": "True and common, but it offers no evidence, so it does not move them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cv.notes-rag",
+      "title": "Notes RAG Service, line by line",
+      "tease": "\"Built the full RAG pipeline without a framework.\" Which of its five stages breaks first?",
+      "primer": {
+        "problem": "A language model does not know your private documents. Retrieval-augmented generation fetches the relevant passages first, then asks the model to answer from them. Interviewers probe every stage because most failures are retrieval failures, not model failures.",
+        "picture": "It is a **search index in front of a stored procedure**. Chunking cuts documents into rows, embedding turns each row into a vector you can compare, and cosine similarity is the `ORDER BY` that finds the closest rows. The model is the last step: it reads only the rows you hand it, like a report built from one query result.",
+        "sketch": "notes.md -> clean -> chunk(overlap) -> embed -> [vectors]\nquestion -> embed -> cosine top-k -> top chunks\n                              |\n               prompt: sources in XML + \"say so if not in them\" -> Claude -> answer [1][2]",
+        "terms": [
+          {
+            "term": "Chunk",
+            "def": "A slice of a document, sized to fit one embedding and carry one idea; overlap keeps sentences from being cut off."
+          },
+          {
+            "term": "Embedding",
+            "def": "A list of numbers representing meaning, so similar texts end up close together."
+          },
+          {
+            "term": "Cosine similarity",
+            "def": "A score of how closely two vectors point the same way, regardless of length."
+          },
+          {
+            "term": "Top-k",
+            "def": "Keeping only the k highest-scoring chunks to put in the prompt."
+          },
+          {
+            "term": "Grounding",
+            "def": "Restricting the answer to supplied sources and refusing when they do not contain it."
+          },
+          {
+            "term": "Fingerprint",
+            "def": "A hash of a file used to detect whether it changed since it was last processed."
+          }
+        ]
+      },
+      "lesson": {
+        "body": "Your CV lists five decisions in the Notes RAG Service, and each is a probe.\n\n**Chunking.** You clean Markdown, then cut overlapping chunks. Be ready to say why overlap exists (an answer split across a boundary is otherwise lost) and what you would try next: heading-aware chunks that keep a section together.\n\n**Embeddings.** You used fastembed, so embeddings run locally with no per-call cost and no note leaves the machine. The trade-off is a smaller model than a hosted one.\n\n**Retrieval.** Cosine top-k over NumPy arrays is brute force. At a few thousand notes it is exact and fast; past that you would move to pgvector or an index. Know the limit and the next step.\n\n**Grounding.** Sources go in XML delimiters, the prompt says to admit when the answer is not there, and no LLM call is made when nothing relevant is found. That last rule saves cost and prevents invented answers.\n\n**Incremental indexing.** SHA-256 fingerprints mean only new or changed notes are re-embedded.\n\nThe honest limits are the interview answer too: no keyword leg, no re-ranker, and no measured retrieval quality yet. Saying so, with the fix (hybrid search and a small labelled question set), reads as engineering judgement.",
+        "snippet": "def answer(q):\n    hits = top_k(embed(q), index, k=5)\n    hits = [h for h in hits if h.score >= MIN_SCORE]\n    if not hits:\n        return \"Not found in the notes.\"   # no LLM call\n    return llm(prompt_with_sources(q, hits))",
+        "snippetLang": "python",
+        "source": {
+          "title": "Anthropic: reduce hallucinations (ground answers in quotes)",
+          "url": "https://docs.claude.com/en/docs/test-and-evaluate/strengthen-guardrails/reduce-hallucinations"
+        }
+      },
+      "cards": [
+        {
+          "id": "cv.notes-rag.c1",
+          "type": "mc",
+          "prompt": "Why does the service make no LLM call when retrieval finds nothing relevant?",
+          "options": [
+            "It saves cost and avoids the model inventing an answer with no source",
+            "The Claude API rejects empty context",
+            "It makes retrieval faster",
+            "It improves chunk overlap"
+          ],
+          "answer": 0,
+          "why": "With no grounded source, any answer is a guess. Skipping the call is cheaper and safer. The API accepts empty context, which is exactly why you must guard it yourself."
+        },
+        {
+          "id": "cv.notes-rag.c2",
+          "type": "tf",
+          "prompt": "SHA-256 fingerprints let the service skip re-embedding notes that have not changed.",
+          "answer": true,
+          "why": "The hash is compared with the stored one; only a mismatch triggers re-embedding, which keeps re-indexing proportional to what changed."
+        },
+        {
+          "id": "cv.notes-rag.c3",
+          "type": "mc",
+          "prompt": "An interviewer asks what breaks first as the notes grow to millions of chunks. What is the strongest answer?",
+          "options": [
+            "Brute-force cosine over in-memory NumPy; move to pgvector or an approximate index",
+            "The Claude API rate limit",
+            "Markdown cleaning",
+            "SHA-256 collisions"
+          ],
+          "answer": 0,
+          "why": "Exact search scales linearly with chunk count. Naming the current limit and the next step shows you chose simplicity on purpose."
+        },
+        {
+          "id": "cv.notes-rag.c4",
+          "type": "cloze",
+          "prompt": "Overlapping chunks stop an answer that straddles a boundary from being ___.",
+          "answer": "lost",
+          "why": "Without overlap the two halves land in different chunks and neither scores well on its own."
+        }
+      ],
+      "explain": [
+        {
+          "id": "cv.notes-rag.e1",
+          "prompt": "Walk me through the RAG service you built and what you would change.",
+          "seconds": 150,
+          "modelAnswer": "It is a personal tool I use for my own engineering notes, written in Python with FastAPI and no RAG framework. Markdown is cleaned, split into overlapping chunks and embedded locally with fastembed, so nothing leaves my machine. A question is embedded the same way and compared by cosine similarity with NumPy to get the top-k chunks. Those go to Claude inside XML delimiters, with an instruction to say so when the answer is not in them, and answers carry [n] citations. If nothing relevant scores above a threshold I skip the model call entirely. Re-indexing is incremental: a SHA-256 fingerprint per note means only changed notes are re-embedded. There are 17 pytest tests using a fake embedder and fake LLM. What I would change: add keyword search and fuse it with the dense results, add a re-ranker, and build a small labelled question set so I can report hit-rate instead of judging by feel.",
+          "rubric": [
+            "Describes the pipeline in order: clean, chunk, embed, retrieve, ground, cite",
+            "Says why local embeddings and incremental fingerprints were chosen",
+            "Mentions the refusal path when nothing relevant is found",
+            "Mentions the tests and that the models are faked",
+            "Names a real limit (no hybrid search, no measured quality)",
+            "Names a concrete next step with a measurement"
+          ]
+        }
+      ],
+      "scenarios": [
+        {
+          "id": "cv.notes-rag.s1",
+          "situation": "A client tries your RAG demo on their policy PDFs. It confidently quotes the wrong policy for a question using an exact clause number.",
+          "question": "What do you do first?",
+          "options": [
+            {
+              "text": "Look at which chunks were retrieved for that question. Exact numbers are a known weakness of dense search, so add a keyword leg and fuse the results, then re-check.",
+              "verdict": "best",
+              "why": "It diagnoses retrieval before touching the prompt, and names the standard fix for exact terms."
+            },
+            {
+              "text": "Rewrite the prompt to say \"be more careful\".",
+              "verdict": "bad",
+              "why": "If the right chunk was never retrieved the model cannot be careful about it."
+            },
+            {
+              "text": "Switch to a larger model.",
+              "verdict": "ok",
+              "why": "It may help generation but costs more and does not fix missing retrieval."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cv.llm-in-production",
+      "title": "Cooked! and SiteFactory: LLMs live",
+      "tease": "Seven AI features, live users. Which sentence on your CV will the interviewer test first?",
+      "primer": {
+        "problem": "A demo calls a model and prints the reply. A live app has to survive malformed output, abusive input, runaway cost and users who retry. Interviewers ask for proof you handled the boring failure cases, not the happy path.",
+        "picture": "Treat every model reply like **untrusted input arriving at an API controller**: validate its shape before use, cap how often one account can call it, and filter what comes in. It is model binding plus rate limiting plus a content filter, applied to a source that is occasionally wrong.",
+        "sketch": "user input -> moderation -> quota check -> LLM (structured JSON)\n                                              |\n                          validate in code -> use / reject / retry\n                                              |\n                              log: tokens, cost, latency",
+        "terms": [
+          {
+            "term": "Structured output",
+            "def": "Asking the model for JSON in a defined shape instead of free text."
+          },
+          {
+            "term": "Validation",
+            "def": "Checking in your own code that the output fits the schema and rules before using it."
+          },
+          {
+            "term": "Quota",
+            "def": "A per-account limit on AI calls, so one user cannot run up the bill."
+          },
+          {
+            "term": "Moderation",
+            "def": "Screening content for abuse before or after the model sees it."
+          },
+          {
+            "term": "Grounding (provider)",
+            "def": "A provider feature that lets the model search the web or supplied data; different from your own retrieval pipeline."
+          },
+          {
+            "term": "LLM-as-judge",
+            "def": "Using a model to score another model's output against criteria."
+          }
+        ]
+      },
+      "lesson": {
+        "body": "Cooked! is the strongest answer to \"beyond tutorials\": a live recipe app with seven Gemini features, including structured recipe generation, photo import, vision scanning of pantries and receipts, and moderation.\n\nThe lines worth defending are the unglamorous ones. **Every response is structured JSON, validated in code before use.** In .NET terms that is model binding with validation on a source you do not control: if the shape or values are wrong, you reject or retry rather than saving garbage. **Per-account quotas** are rate limiting tied to cost, so abuse hits a cap instead of your invoice. **Automated moderation** screens content in a public product.\n\nBe precise about \"grounded recipe chat\". If it uses the provider's built-in grounding, say that. It is not your own retrieval pipeline, and the interviewer will ask a follow-up about chunking within one question. Claiming only what you built is what protects the rest of the CV.\n\nSiteFactory adds the evaluation idea: a vision call scores screenshots of the generated site before it is shown. That is LLM-as-judge. Name it that way, then add its limits: the judge can be wrong, so you spot-check its verdicts and keep the score as a gate, not as truth.\n\nWhat you can honestly add: you would log tokens, cost and latency per call, which you already do for ordinary .NET requests.",
+        "snippet": "var result = await gemini.GenerateAsync(prompt, schema);\nif (!RecipeValidator.IsValid(result))\n    return Retry(); // or reject\nif (!quota.TryConsume(accountId)) return TooManyRequests();",
+        "snippetLang": "csharp",
+        "source": {
+          "title": "Gemini API: structured output",
+          "url": "https://ai.google.dev/gemini-api/docs/structured-output"
+        }
+      },
+      "cards": [
+        {
+          "id": "cv.llm-in-production.c1",
+          "type": "mc",
+          "prompt": "Why validate a structured JSON response in code even when you asked the model for a schema?",
+          "options": [
+            "The model can still return wrong shapes or values, so unvalidated output can corrupt your data",
+            "JSON is slower to parse without it",
+            "The API requires it",
+            "It reduces token cost"
+          ],
+          "answer": 0,
+          "why": "A requested schema is a request, not a guarantee. Treat the reply as untrusted input, like a request body at a controller."
+        },
+        {
+          "id": "cv.llm-in-production.c2",
+          "type": "tf",
+          "prompt": "If recipe chat uses the provider's built-in grounding, you can describe it in an interview as your own retrieval pipeline.",
+          "answer": false,
+          "why": "Provider grounding is not your chunking, embeddings or ranking. Claiming otherwise invites a follow-up you cannot answer."
+        },
+        {
+          "id": "cv.llm-in-production.c3",
+          "type": "mc",
+          "prompt": "What is the main purpose of per-account usage quotas on AI features?",
+          "options": [
+            "Cap cost and abuse so one account cannot run up the bill",
+            "Improve answer quality",
+            "Reduce latency per call",
+            "Replace moderation"
+          ],
+          "answer": 0,
+          "why": "Quotas bound spend per account. They do not touch quality or latency, and moderation is a separate concern."
+        },
+        {
+          "id": "cv.llm-in-production.c4",
+          "type": "cloze",
+          "prompt": "Scoring generated output with another model call is called LLM-as-___.",
+          "answer": "judge",
+          "why": "It is useful as a gate, but the judge can be wrong, so its verdicts are spot-checked by hand."
+        }
+      ],
+      "explain": [
+        {
+          "id": "cv.llm-in-production.e1",
+          "prompt": "Cooked! has seven AI features in production. How do you keep them safe and affordable?",
+          "seconds": 120,
+          "modelAnswer": "I treat the model as an untrusted source. Every Gemini response is structured JSON and I validate it in code before using it, so a malformed or odd reply is rejected or retried instead of stored. Cost is controlled with per-account usage quotas: abuse hits a cap rather than my bill. Content moderation runs automatically because it is a public app. For vision features like pantry and receipt scanning I keep the same pattern, a schema, validation and a quota. In SiteFactory I added a vision judge that scores screenshots of the generated site, and I know its limits: it can be wrong, so I would spot-check its verdicts against my own. For grounded recipe chat I rely on the provider's grounding, not my own retrieval, and I say that clearly. What I would add for a client is per-request logging of tokens, cost and latency, plus a fallback model on failure.",
+          "rubric": [
+            "Treats model output as untrusted and validates it",
+            "Explains quotas as cost and abuse control",
+            "Mentions moderation",
+            "Names LLM-as-judge and states its limit",
+            "Is precise about provider grounding versus own retrieval",
+            "Names logging and fallback as the next production step"
+          ]
+        }
+      ],
+      "scenarios": [
+        {
+          "id": "cv.llm-in-production.s1",
+          "situation": "Cooked! users report that photo import sometimes saves a recipe with an empty ingredient list. The model replied, but one field was missing.",
+          "question": "What do you change?",
+          "options": [
+            {
+              "text": "Add a validation rule that rejects a recipe without ingredients, retry once with the error fed back, and log the rejected replies so you can see the rate.",
+              "verdict": "best",
+              "why": "It fixes the cause (unvalidated output), recovers gracefully, and gives a number to track."
+            },
+            {
+              "text": "Tell users to retake the photo.",
+              "verdict": "bad",
+              "why": "It pushes your failure onto users and does not stop bad data from being stored."
+            },
+            {
+              "text": "Switch to a bigger model.",
+              "verdict": "ok",
+              "why": "It may reduce the rate but never removes the need to validate."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cv.agents-orc",
+      "title": "JobFit and The ORC: agent control",
+      "tease": "Two agents, one worktree each. Who is allowed to commit, and why is the answer never the agent?",
+      "primer": {
+        "problem": "Agent demos look magical until two agents edit the same file or one writes to production. Interviewers ask who decides, what an agent may touch, and how you know it did the work. Your answers need to be about control, not about the model.",
+        "picture": "Think of the orchestrator as a **build server with a job queue**. Workers are build agents on isolated checkouts, and the server alone merges. Tool calls are API endpoints with authentication: each agent gets its own token, so you know who did what and can revoke one without stopping the rest.",
+        "sketch": "coordinator --spawn--> worker A (worktree A)\n               \\-----> worker B (worktree B)\nworkers report status via MCP tools (token per agent)\napp commits to integration branch -> verifier (read-only) -> merge to main",
+        "terms": [
+          {
+            "term": "Orchestration",
+            "def": "Code that assigns tasks to agents, passes context between them and decides when work is done."
+          },
+          {
+            "term": "Git worktree",
+            "def": "An extra working directory for the same repository, so each agent edits its own isolated checkout."
+          },
+          {
+            "term": "MCP",
+            "def": "Model Context Protocol: a standard for exposing tools to an AI client over a defined interface."
+          },
+          {
+            "term": "Verifier",
+            "def": "A read-only agent that checks work before it merges, without being able to change it."
+          },
+          {
+            "term": "Fake LLM",
+            "def": "A scripted stand-in for the model in tests, so task order and payloads can be asserted deterministically."
+          }
+        ]
+      },
+      "lesson": {
+        "body": "Two projects, one theme: control around non-deterministic parts.\n\n**JobFit** is a two-agent CrewAI pipeline on Claude. One agent analyses a job posting against a candidate profile, the next produces a gap analysis and day-by-day prep plan, with context passed between them. You wrapped it in Amazon Bedrock AgentCore's runtime HTTP contract: an invocation endpoint and a health check, the same shape as any service you would deploy behind a load balancer. The detail to be proud of is the tests: a scripted fake LLM verifies task order, context passing and payload validation without calling a model.\n\n**The ORC** runs a coordinator that spawns workers, each in its own git worktree so edits never collide. A local control server exposes MCP tools and hooks with one token per agent. The design rule is that **agents never commit, merge or push**. The app owns commits into an integration branch per mission, sends merge conflicts back to the worker, and runs a read-only verifier before anything reaches main. Sessions survive crashes and resume.\n\nThe principle behind it: do not rely on the model to behave; remove the ability to misbehave. Interviewers who ask about guardrails want this answer, because it generalises to client work: least privilege for tools, an audit trail per agent and a human or verifier gate before irreversible actions.\n\nBe candid that CrewAI is a study project; the ORC is the one with real daily use.",
+        "snippet": "def test_task_order():\n    llm = ScriptedLLM([\"analysis...\", \"plan...\"])\n    result = run_crew(posting, profile, llm=llm)\n    assert llm.calls == [\"analyse\", \"plan\"]\n    assert \"analysis\" in llm.context_for(\"plan\")",
+        "snippetLang": "python",
+        "source": {
+          "title": "Model Context Protocol: introduction",
+          "url": "https://modelcontextprotocol.io/introduction"
+        }
+      },
+      "cards": [
+        {
+          "id": "cv.agents-orc.c1",
+          "type": "mc",
+          "prompt": "In The ORC, why do agents never commit, merge or push themselves?",
+          "options": [
+            "So the app controls what reaches main, gives a verifier a gate and keeps an audit trail",
+            "Git does not allow agents to commit",
+            "It makes agents run faster",
+            "MCP forbids git commands"
+          ],
+          "answer": 0,
+          "why": "Removing the ability to misbehave is stronger than asking the model to behave. The speed or git-permission answers are plausible but are not the reason."
+        },
+        {
+          "id": "cv.agents-orc.c2",
+          "type": "tf",
+          "prompt": "A scripted fake LLM in tests lets you assert task order and payloads without calling a real model.",
+          "answer": true,
+          "why": "Deterministic replies make the orchestration logic testable and free, which is why JobFit's tests use one."
+        },
+        {
+          "id": "cv.agents-orc.c3",
+          "type": "mc",
+          "prompt": "What does giving each agent its own token on the control server buy you?",
+          "options": [
+            "You know which agent did what and can revoke one without stopping the rest",
+            "Faster tool calls",
+            "Lower model cost",
+            "Automatic merge conflict resolution"
+          ],
+          "answer": 0,
+          "why": "Per-agent identity is the same idea as per-user authentication on an API: audit and least privilege."
+        },
+        {
+          "id": "cv.agents-orc.c4",
+          "type": "cloze",
+          "prompt": "Each worker agent edits its own git ___, so two agents never write the same files.",
+          "answer": "worktree",
+          "why": "A worktree is an isolated checkout of the same repository."
+        }
+      ],
+      "explain": [
+        {
+          "id": "cv.agents-orc.e1",
+          "prompt": "How do you make a multi-agent system safe to run unattended?",
+          "seconds": 120,
+          "modelAnswer": "I limit what agents can do instead of trusting them. In my orchestrator each worker gets its own git worktree, so edits are isolated. Agents talk to a local control server through MCP tools, with one token per agent, so every action is attributable and one agent can be stopped without the others. Agents never commit, merge or push. The app commits into an integration branch per mission, sends merge conflicts back to the worker, and runs a read-only verifier before anything merges to main. Sessions survive crashes and resume where they stopped, and a backlog queue pauses when plan usage passes a threshold, so it cannot burn through budget unattended. For testing I use a scripted fake LLM to check task order and context passing deterministically. The same principles apply on a client project: least-privilege tools, an audit trail, and a gate before anything irreversible.",
+          "rubric": [
+            "Isolates agents (worktrees)",
+            "Gives each agent its own identity and revocable access",
+            "States agents never commit or merge",
+            "Describes a verifier or gate before main",
+            "Mentions crash recovery and a cost guard",
+            "Mentions deterministic testing with a fake model"
+          ]
+        }
+      ],
+      "scenarios": [
+        {
+          "id": "cv.agents-orc.s1",
+          "situation": "A client wants an agent that can update records in their CRM automatically. They say it should \"just be trusted to do the right thing\".",
+          "question": "How do you respond?",
+          "options": [
+            {
+              "text": "Offer scoped tools (read, and write only specific fields), log every action per agent, and require human approval for destructive changes, widening permissions as the error rate is measured.",
+              "verdict": "best",
+              "why": "Least privilege, an audit trail and an approval gate, with a path to more autonomy based on evidence."
+            },
+            {
+              "text": "Give it full write access and rely on a careful prompt.",
+              "verdict": "bad",
+              "why": "A prompt is not a control; one bad reply can damage client data."
+            },
+            {
+              "text": "Refuse to automate it.",
+              "verdict": "ok",
+              "why": "Safe but unhelpful; a consultancy finds the safe version of what the client wants."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cv.no-pro-ai",
+      "title": "\"You haven't done AI professionally\"",
+      "tease": "They say it as a fact, not a question. What is the one answer that does not sound defensive?",
+      "primer": {
+        "problem": "The ad states a hard requirement you do not meet on paper. In a consultancy the interviewer is also judging whether they could put you in front of a client who asks the same hard question, so how you answer matters as much as what you say.",
+        "picture": "Handle it like a **post-incident review**: state the facts without blame, show what you already have in place, and say what you would do differently on day one. No defensiveness, no spin, and a concrete next step. A calm factual answer reads as seniority.",
+        "sketch": "fact (once) -> evidence you can open -> how the paid skills transfer -> first-month plan",
+        "terms": [
+          {
+            "term": "Transferable skill",
+            "def": "An ability proven in one context, such as ownership and delivery, that applies directly in another."
+          },
+          {
+            "term": "Evidence",
+            "def": "Something the interviewer can open or verify, such as a repository, tests or a live app."
+          },
+          {
+            "term": "Reframe",
+            "def": "Changing what is being measured, from years of AI to ability to ship and support LLM systems."
+          },
+          {
+            "term": "Hard filter",
+            "def": "A requirement used to screen applications before the content is read."
+          }
+        ]
+      },
+      "lesson": {
+        "body": "There are three bad answers: argue that years do not matter, claim your side projects are professional experience, or over-apologise. The good answer has four moves, each about 20 seconds.\n\n**Concede the fact.** \"Correct: my AI work so far is personal.\" Short and calm.\n\n**Show evidence they can open.** A framework-free RAG service with 17 tests, a live app with seven AI features, structured output validation, quotas and moderation, an agent orchestrator with a verifier. These are not tutorials, and the repositories are public.\n\n**Transfer what is professional.** Three years of owning production systems for ministries: requirements from non-technical users, deployment, support, audit logging, access control and a 30k-record migration. A client project needs exactly that, with an LLM in the middle.\n\n**Say what you would do first.** Build an evaluation set before tuning anything, set up logging of tokens, cost and latency, and agree measurable accuracy targets with the client.\n\nThe same shape answers the follow-up \"a client insists the system must never be wrong\": reframe to a measurable accuracy target, add citations and refusal when unsure, and keep a human check for high-stakes outputs.\n\nFinally, be honest about weak spots such as Python not being your production language. Say it, then show the tests you wrote.",
+        "snippet": "1. Concede   : \"My AI work is personal, not professional.\"\n2. Evidence  : RAG (17 tests), Cooked! (7 AI features), ORC\n3. Transfer  : requirements -> deploy -> support, audit, access control\n4. Day one   : eval set, cost/latency logging, accuracy targets",
+        "snippetLang": "text",
+        "source": {
+          "title": "Anthropic: define success criteria and build evaluations",
+          "url": "https://docs.claude.com/en/docs/test-and-evaluate/develop-tests"
+        }
+      },
+      "cards": [
+        {
+          "id": "cv.no-pro-ai.c1",
+          "type": "mc",
+          "prompt": "Which opening is best when told \"you haven't done AI professionally\"?",
+          "options": [
+            "\"Correct. My AI work is personal, and here is what I built and what transfers.\"",
+            "\"Years of experience do not really matter.\"",
+            "\"My side projects are the same as professional work.\"",
+            "\"I am sorry, I know I am underqualified.\""
+          ],
+          "answer": 0,
+          "why": "It concedes the fact calmly and moves to evidence. The other three argue, overclaim or undermine you."
+        },
+        {
+          "id": "cv.no-pro-ai.c2",
+          "type": "tf",
+          "prompt": "You should avoid mentioning that Python is not your main production language.",
+          "answer": false,
+          "why": "Hiding it fails when they ask. Say it once and show Python evidence: the RAG service and its pytest suite."
+        },
+        {
+          "id": "cv.no-pro-ai.c3",
+          "type": "mc",
+          "prompt": "A client says the system \"must never be wrong\". What is the strongest response?",
+          "options": [
+            "Agree a measurable accuracy target, use citations and refusal, and keep human review for high-stakes outputs",
+            "Promise zero errors",
+            "Say it is impossible and move on",
+            "Use the largest model available"
+          ],
+          "answer": 0,
+          "why": "No LLM system is never wrong. Turning the demand into a measurable target with safeguards is what a client can actually sign off."
+        },
+        {
+          "id": "cv.no-pro-ai.c4",
+          "type": "cloze",
+          "prompt": "The professional skills that transfer here are requirements, deployment, support and ___ over time.",
+          "answer": "ownership",
+          "why": "Ownership is the point: someone who stays accountable for a system after it ships."
+        }
+      ],
+      "explain": [
+        {
+          "id": "cv.no-pro-ai.e1",
+          "prompt": "You haven't done AI professionally. Why should we trust you on a client project?",
+          "seconds": 90,
+          "modelAnswer": "You are right: my AI work so far is personal, not professional. I would rather say that than stretch it. What I can show is not tutorial work. A Python RAG service I built without a framework, with 17 tests. A live app with seven Gemini features, validated structured output, per-account quotas and moderation. An orchestrator where agents cannot commit and a verifier gates merges. What is professional is the rest of the job. For three years I have owned production systems for ministries, from requirements gathered with non-technical staff to deployment, support, audit logging and access control. A client LLM project needs exactly that. On day one I would build an evaluation set, log tokens, cost and latency, and agree accuracy targets with the client, because I have seen what happens when a system ships without a way to measure it.",
+          "rubric": [
+            "Concedes the gap in the first sentence",
+            "Does not argue or apologise at length",
+            "Cites two or three openable projects with a concrete detail",
+            "Links professional ownership to client work",
+            "States a day-one plan with evaluation",
+            "Stays close to 90 seconds"
+          ]
+        }
+      ],
+      "scenarios": [
+        {
+          "id": "cv.no-pro-ai.s1",
+          "situation": "Late in the interview, the hiring manager asks: \"What is the biggest risk in hiring you for this role?\" You have about a minute to answer.",
+          "question": "What do you say?",
+          "options": [
+            {
+              "text": "Name two real risks (no professional AI years, Python not my production language) and what you are doing about each, with evidence such as the tested RAG service.",
+              "verdict": "best",
+              "why": "Candid and specific, with mitigation. It shows the self-awareness they need before putting you in front of a client."
+            },
+            {
+              "text": "Say you cannot think of any risk.",
+              "verdict": "bad",
+              "why": "It reads as either naive or evasive."
+            },
+            {
+              "text": "Say you work too hard.",
+              "verdict": "bad",
+              "why": "A cliché that signals you are avoiding the question."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "boss": {
+    "questions": [
+      {
+        "id": "cv.boss.ai-1",
+        "prompt": "Walk me through your CV, and tell me why this AI Engineer role when your paid work has been Angular and .NET.",
+        "seconds": 180,
+        "modelOutline": "Open with identity: a full-stack engineer who owns systems end to end and builds LLM tools on the side. Present the InterAdria evidence: the Case Management System built alone from schema to deployment, requirements from ministry staff, Docker and GitHub Actions, JWT and audit logging, a 30k-record migration. Then state once that your AI work is personal, and give proof: the Python RAG service with tests, Cooked! with validated output and quotas, the ORC with a verifier gate. Close on fit: client projects from requirements to handover, now with LLMs. Keep to about 90 to 120 seconds and leave one hook.",
+        "rubric": [
+          "Clear arc, not a list of tools",
+          "InterAdria ownership named as evidence",
+          "Personal AI work stated plainly, once",
+          "Two or three concrete projects with a verifiable detail",
+          "Python evidence mentioned",
+          "Closes on client work and handover",
+          "No overclaiming",
+          "Roughly 90 to 120 seconds"
+        ]
+      },
+      {
+        "id": "cv.boss.ai-2",
+        "prompt": "Pick the RAG project on your CV and defend every design decision, then tell me how you would prove it works.",
+        "seconds": 240,
+        "modelOutline": "Describe the pipeline in order: Markdown cleaning, overlapping chunks, local embeddings, cosine top-k, grounded prompt with sources in XML, citations, refusal when nothing is relevant, incremental re-indexing by SHA-256. Justify each choice and name its limit: brute-force search, no keyword leg, no re-ranker. Then evaluation: write a labelled question set with expected source chunks, report hit-rate at 5 and MRR for retrieval, judge faithfulness separately with spot-checked verdicts, and add a regression gate in CI so a change that hurts retrieval fails the build.",
+        "rubric": [
+          "Pipeline described in order",
+          "Each choice justified",
+          "Real limits named",
+          "Refusal and grounding explained",
+          "Labelled evaluation set proposed",
+          "Retrieval metrics separated from generation metrics",
+          "Judge limits and spot checks mentioned",
+          "Regression gate in CI"
+        ]
+      },
+      {
+        "id": "cv.boss.ai-3",
+        "prompt": "A client wants an assistant over their documents that is never wrong, cheap, and live in six weeks. How do you scope and de-risk it?",
+        "seconds": 240,
+        "modelOutline": "Reframe never wrong into a measurable accuracy target agreed up front, with citations and an explicit refusal path, plus human review for high-stakes answers. Start with the messy data: sample real documents early, since parsing tables and scans is the usual risk. Build a thin end-to-end slice first, then an evaluation set from the client's real questions. Control cost with caching, smaller models where they pass the eval, and token budgets; log tokens, cost and latency per request. Add safeguards: validation, moderation, prompt-injection tests, access control. Plan the handover: README, runbook, how to re-ingest and run evals.",
+        "rubric": [
+          "Turns never wrong into a measurable target",
+          "Names citations and refusal",
+          "Samples real data early",
+          "Builds a thin slice and an eval set",
+          "Cost controls (cache, model routing, budgets)",
+          "Per-request logging",
+          "Safeguards (validation, injection tests, access control)",
+          "Handover documentation and runbook"
+        ]
+      }
+    ]
+  }
+}
