@@ -475,29 +475,22 @@
       "title": "Recall, precision, elusion",
       "tease": "An 85% recall claim is fiction if your elusion sample skipped the wrong pile.",
       "visual": {
-        "kind": "flow",
-        "title": "Estimating what you missed",
-        "caption": "Sample the whole discarded pile, not only files that matched search terms.",
-        "steps": [
+        "kind": "bars",
+        "title": "Documents to sample",
+        "caption": "95% confidence: about 385 for +-5%, about 2,400 for +-2%; Broiler Chicken ordered 3,000.",
+        "unit": "documents",
+        "items": [
           {
-            "label": "Take the discard pile",
-            "note": "Everything not produced"
+            "label": "+-5% margin",
+            "value": 385
           },
           {
-            "label": "Sample at random",
-            "note": "Size set by confidence wanted"
+            "label": "+-2% margin",
+            "value": 2400
           },
           {
-            "label": "Blind-label the sample",
-            "note": "No sight of earlier labels"
-          },
-          {
-            "label": "Measure elusion",
-            "note": "Hit rate in the sample"
-          },
-          {
-            "label": "Estimate recall",
-            "note": "Hit rate times pile size"
+            "label": "Broiler Chicken order",
+            "value": 3000
           }
         ]
       },

@@ -576,32 +576,25 @@
     ]
    },
    "visual": {
-    "kind": "cycle",
-    "title": "The tuning loop",
-    "caption": "Skip a step and you are guessing, not tuning.",
-    "steps": [
-     {
-      "label": "Baseline",
-      "note": "Measure under repeatable conditions"
-     },
-     {
-      "label": "Locate",
-      "note": "Right tool for the layer"
-     },
-     {
-      "label": "Hypothesise",
-      "note": "One likely cause"
-     },
-     {
-      "label": "Change one thing",
-      "note": "Never two at once"
-     },
-     {
-      "label": "Re-measure",
-      "note": "Same test, compare percentiles"
-     }
-    ]
-   },
+        "kind": "bars",
+        "title": "Slow calls add up per page",
+        "caption": "Chance a page hits at least one p99 call: 1 - 0.99^n, for n backend calls.",
+        "unit": "% of pages",
+        "items": [
+          {
+            "label": "1 backend call",
+            "value": 1
+          },
+          {
+            "label": "10 backend calls",
+            "value": 9.6
+          },
+          {
+            "label": "100 backend calls",
+            "value": 63.4
+          }
+        ]
+      },
    "lesson": {
     "body": "The discipline is a loop: **baseline, locate, hypothesise, change one thing, re-measure**. Start from a user-visible symptom ('the payroll report takes 40 seconds', or [your case]) and capture a baseline under repeatable conditions.\n\nLocate the cost with the right tool for the layer. For the browser, Chrome DevTools Performance panel shows long tasks, scripting versus rendering, and the network waterfall; Angular DevTools shows change-detection cycles, which is where your OnPush and lazy-loading work lives. For .NET, `dotnet-counters` gives live CPU, GC and thread-pool numbers, `dotnet-trace` or the Visual Studio profiler shows hot paths, and APM traces show which dependency call dominates a request. For SQL Server, read the **actual** execution plan: look for scans where you expected seeks, key lookups, and large gaps between estimated and actual rows (stale statistics or parameter sniffing). `SET STATISTICS IO, TIME ON` gives logical reads, a more stable metric than wall-clock time. Query Store tracks regressions over time.\n\nReport **percentiles**, not averages. A p50 of 120 ms with a p99 of 4 seconds means one in a hundred users waits four seconds, and if a page makes 100 backend calls, most page loads hit at least one slow call (1 - 0.99^100 is about 63 percent).\n\nState the result like an engineer: 'p95 for the tender search went from [before] to [after] after adding a covering index, measured over [period or load test].' Name what you tried that did not work. If you never captured numbers, say so and explain how you would measure it today; inventing precision is worse than admitting the gap.",
     "snippet": "SET STATISTICS IO, TIME ON;\n\nSELECT e.Id, e.FullName, p.NetAmount\nFROM   Payroll p\nJOIN   Employee e ON e.Id = p.EmployeeId\nWHERE  p.PeriodId = @periodId;\n\n-- Messages tab: 'Table Payroll. Scan count 1, logical reads 48211'\n-- Plan: Clustered Index Scan on Payroll -> missing index on PeriodId\n\nCREATE INDEX IX_Payroll_PeriodId\n    ON Payroll (PeriodId) INCLUDE (EmployeeId, NetAmount);\n-- rerun: compare logical reads and elapsed time with the baseline",

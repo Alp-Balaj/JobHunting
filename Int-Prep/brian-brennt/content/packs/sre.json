@@ -10,25 +10,26 @@
       "title": "SLIs, SLOs, SLAs and error budgets",
       "tease": "Why aiming for 100% uptime makes your service less reliable, not more.",
       "visual": {
-        "kind": "layers",
-        "title": "From measurement to contract",
-        "caption": "The SLA is looser than the SLO, so you notice before customers do.",
-        "layers": [
+        "kind": "bars",
+        "title": "Error budget per 30 days",
+        "caption": "Allowed downtime = (100% - SLO) x 43,200 min. Each extra nine cuts it 10x.",
+        "unit": "minutes",
+        "items": [
           {
-            "label": "SLI",
-            "note": "What you measure"
+            "label": "99% SLO",
+            "value": 432
           },
           {
-            "label": "SLO",
-            "note": "Target over a window"
+            "label": "99.5% SLO",
+            "value": 216
           },
           {
-            "label": "Error budget",
-            "note": "Gap between 100% and the SLO"
+            "label": "99.9% SLO",
+            "value": 43.2
           },
           {
-            "label": "SLA",
-            "note": "Customer contract, with refunds"
+            "label": "99.99% SLO",
+            "value": 4.32
           }
         ]
       },
@@ -157,41 +158,22 @@
       "title": "Alerting on SLOs",
       "tease": "Your alert fired 400 times last month and nobody looked. Which one was the outage?",
       "visual": {
-        "kind": "compare",
-        "title": "Burn rate decides the response",
-        "caption": "Burn rate 1 lands exactly on the SLO; 14.4 spends a month in two days.",
-        "columns": [
-          "Fast burn",
-          "Slow burn"
-        ],
-        "rows": [
+        "kind": "bars",
+        "title": "Budget spent per alert rule",
+        "caption": "Share of a 30-day budget consumed when each rule just fires (99.9% SLO).",
+        "unit": "% of budget",
+        "items": [
           {
-            "label": "Example rate",
-            "cells": [
-              "14.4 times",
-              "Around 1 times"
-            ]
+            "label": "Page: 14.4x for 1h",
+            "value": 2
           },
           {
-            "label": "Budget gone in",
-            "cells": [
-              "About two days",
-              "Near the end of the window"
-            ]
+            "label": "Page: 6x for 6h",
+            "value": 5
           },
           {
-            "label": "Response",
-            "cells": [
-              "Page someone",
-              "Open a ticket"
-            ]
-          },
-          {
-            "label": "Check",
-            "cells": [
-              "Two windows: fire fast, stop when fixed",
-              "Two windows"
-            ]
+            "label": "Ticket: 1x for 3d",
+            "value": 10
           }
         ]
       },
@@ -616,29 +598,30 @@
       "title": "Resilience patterns in code",
       "tease": "Your retry logic just turned a 30-second blip into a two-hour outage. How?",
       "visual": {
-        "kind": "flow",
-        "title": "A resilient call",
-        "caption": "A Polly pipeline wraps each HttpClient call in layers of protection.",
-        "steps": [
+        "kind": "bars",
+        "title": "Stacked retries multiply",
+        "caption": "3 retries per layer; 5 layers turn one failure into 243 attempts (AWS Builders Library).",
+        "unit": "attempts",
+        "items": [
           {
-            "label": "Overall timeout",
-            "note": "Caps the whole call"
+            "label": "1 layer retries",
+            "value": 3
           },
           {
-            "label": "Retry",
-            "note": "Exponential backoff and jitter"
+            "label": "2 layers",
+            "value": 9
           },
           {
-            "label": "Circuit breaker",
-            "note": "Stops calling a failing service"
+            "label": "3 layers",
+            "value": 27
           },
           {
-            "label": "Attempt timeout",
-            "note": "Caps each try"
+            "label": "4 layers",
+            "value": 81
           },
           {
-            "label": "Idempotency key",
-            "note": "Retried payment charges once"
+            "label": "5 layers",
+            "value": 243
           }
         ]
       },
