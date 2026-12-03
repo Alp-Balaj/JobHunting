@@ -63,7 +63,7 @@
   main().querySelector(`.topic-open[data-topic="${tid}"]`).click(); await sleep(120);
   const stop = main().querySelector('[data-unlearn]');
   if (stop) { stop.click(); await sleep(120); const st2 = JSON.parse(W.localStorage.getItem('bb.state.v1') || '{}'); check(!st2.learning?.[tid] && Object.keys(st2.cards || {}).length > 0, 'Stop learning keeps the cards'); }
-  await tab('stats'); check(main().querySelectorAll('canvas').length >= 2, 'trends draw sparklines');
+  await tab('stats'); check(main().querySelectorAll('svg.spark, svg.hm').length >= 1, 'trends draw charts');
   D().location.hash = 'tree'; await sleep(150); check(D().querySelector('[data-tab="library"]').classList.contains('active'), 'old #tree link opens the Library');
   check(errs.length === 0, `no page errors (${errs.length})`);
   console.log(fails ? `[TEST-FAIL] ${fails} failed` : '[TEST] ALL PASSED', 'DONE');

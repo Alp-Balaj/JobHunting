@@ -9,6 +9,29 @@
       "id": "go.types",
       "title": "Types the Go Way",
       "tease": "Your struct has a Save method, yet the compiler says it does not implement Saver. Why?",
+      "visual": {
+        "kind": "layers",
+        "title": "Embedding is not inheritance",
+        "caption": "Admin embeds User: fields and methods are promoted, with no override.",
+        "layers": [
+          {
+            "label": "Admin",
+            "note": "Outer struct, own fields"
+          },
+          {
+            "label": "User (embedded)",
+            "note": "Its members are surfaced on Admin"
+          },
+          {
+            "label": "Method set",
+            "note": "Value vs pointer receivers decide it"
+          },
+          {
+            "label": "Interface",
+            "note": "Satisfied implicitly, checked at compile"
+          }
+        ]
+      },
       "primer": {
         "problem": "A C# developer reaches for classes, base classes and an `IUserRepository` declared next to its implementation. Go has none of that: no classes, no inheritance, no `implements` keyword. Code written as if it did fights the language, and interviewers spot it in the first five lines.",
         "picture": "A Go **struct** is a C# struct that can also be used by pointer: plain data, with methods attached from outside. An **interface** is satisfied implicitly, like TypeScript structural typing: any type with the right methods fits, no declaration needed. Instead of `class Admin : User` you **embed** a `User` inside `Admin`, which promotes its fields and methods but is composition, not inheritance: there is no virtual dispatch. Every type has a usable **zero value**, so many types need no constructor.",
@@ -131,6 +154,33 @@
       "id": "go.errors",
       "title": "Errors Are Values",
       "tease": "You returned a nil pointer as an error. The caller's err != nil is still true. How?",
+      "visual": {
+        "kind": "flow",
+        "title": "Errors travel up wrapped",
+        "caption": "Each layer adds context; the edge asks which known error is in the chain.",
+        "steps": [
+          {
+            "label": "Low-level call fails",
+            "note": "Returns an error value"
+          },
+          {
+            "label": "Wrap with %w",
+            "note": "Add context: load user"
+          },
+          {
+            "label": "Return up",
+            "note": "if err != nil at each layer"
+          },
+          {
+            "label": "errors.Is",
+            "note": "Is a known sentinel in the chain?"
+          },
+          {
+            "label": "errors.As",
+            "note": "Pull out a typed error"
+          }
+        ]
+      },
       "primer": {
         "problem": "Every service call can fail: a row is missing, a downstream times out, input is invalid. Callers need to tell these apart to return 404, 504 or 400, and logs need to say where it failed. In C# exceptions do this invisibly; Go makes every failure an ordinary return value you must handle.",
         "picture": "Think of a C# method returning `(User user, Exception? error)` instead of throwing. In Go `error` is a one-method interface, returned last, checked with `if err != nil`. Each layer adds context by **wrapping**: `fmt.Errorf(\"load user: %w\", err)`, building a chain like `InnerException`. At the edge, `errors.Is` asks whether a known **sentinel** is in the chain (like `catch (NotFoundException)`) and `errors.As` extracts a typed error. **panic** exists but is for bugs, not control flow.",
@@ -252,6 +302,29 @@
       "id": "go.slices-maps",
       "title": "Slices and Maps",
       "tease": "You appended to one slice and another slice changed. Nobody touched it. What happened?",
+      "visual": {
+        "kind": "layers",
+        "title": "A slice is three things",
+        "caption": "Copying a slice copies this small header, not the array behind it.",
+        "layers": [
+          {
+            "label": "Pointer",
+            "note": "Points into the array"
+          },
+          {
+            "label": "Length",
+            "note": "How many items are visible"
+          },
+          {
+            "label": "Capacity",
+            "note": "Room before a new array is needed"
+          },
+          {
+            "label": "Backing array",
+            "note": "Shared by every view of it"
+          }
+        ]
+      },
       "primer": {
         "problem": "Almost every Go service shuffles lists and lookups. Slices and maps look like `List<T>` and `Dictionary<K,V>`, but they share memory in ways those do not, so innocent code corrupts data, returns `null` instead of `[]` to the frontend, or crashes the process when two requests write to one map.",
         "picture": "A **slice** is a small struct: a pointer into an array, a length and a capacity. Copying a slice copies that header, not the data, like two `Span<T>` views over one array. `append` writes into spare capacity if there is any (so other views see it), and only allocates a new, bigger array when capacity runs out. A **map** is a reference to a hash table, like `Dictionary`, but iteration order is deliberately random and it is not safe for concurrent writes.",
@@ -374,6 +447,33 @@
       "id": "go.concurrency",
       "title": "Goroutines and Channels",
       "tease": "The request timed out and returned. Its goroutine is still waiting, and will wait forever.",
+      "visual": {
+        "kind": "flow",
+        "title": "Goroutines handing values over",
+        "caption": "A channel carries typed values; select waits on several at once.",
+        "steps": [
+          {
+            "label": "go f()",
+            "note": "Starts a goroutine"
+          },
+          {
+            "label": "Send on channel",
+            "note": "Blocks if full or unread"
+          },
+          {
+            "label": "Receive",
+            "note": "Blocks until a value arrives"
+          },
+          {
+            "label": "select",
+            "note": "Picks whichever is ready"
+          },
+          {
+            "label": "Close",
+            "note": "Receivers see it finished"
+          }
+        ]
+      },
       "primer": {
         "problem": "Backend services do many things at once: call three upstreams, consume a Kafka topic with ten workers, serve thousands of connections. Go makes starting concurrent work trivially cheap, which also makes it trivially easy to leak work that never finishes, or to share memory unsafely.",
         "picture": "A **goroutine** is like `Task.Run` without the Task: `go f()` starts a function concurrently, but you get no handle, no result and no exception back. The runtime multiplexes many goroutines onto a few OS threads, so code is plain blocking style, no async/await colouring. A **channel** is like `Channel<T>` from System.Threading.Channels: typed, optionally bounded, and the way goroutines hand values to each other. **select** waits on several channel operations, like `Task.WhenAny` over channel reads.",
@@ -499,6 +599,33 @@
       "id": "go.context",
       "title": "Context and Cancellation",
       "tease": "The user closed the tab. Your three database queries keep running. Who forgot what?",
+      "visual": {
+        "kind": "flow",
+        "title": "Cancelling a tree of work",
+        "caption": "Cancelling a parent cancels every child derived from it.",
+        "steps": [
+          {
+            "label": "Request context",
+            "note": "Root of the tree"
+          },
+          {
+            "label": "WithTimeout",
+            "note": "Child with a deadline"
+          },
+          {
+            "label": "Calls pass ctx first",
+            "note": "Every blocking call gets it"
+          },
+          {
+            "label": "ctx.Done() closes",
+            "note": "On cancel or timeout"
+          },
+          {
+            "label": "Work stops",
+            "note": "Siblings in errgroup stop too"
+          }
+        ]
+      },
       "primer": {
         "problem": "A request arrives, fans out to a database and two services, and the client gives up after a second. Without a way to say \"stop, nobody is waiting\", the server keeps burning connections and CPU on work nobody will read, and one slow dependency backs up the whole service.",
         "picture": "`context.Context` is `CancellationToken` plus a deadline plus request-scoped values, passed explicitly as the first parameter of every call that might block. Contexts form a tree: `WithTimeout` or `WithCancel` derive a child, and cancelling a parent cancels every child, like linked token sources. Code that waits listens on `ctx.Done()`, a channel that closes on cancellation. **errgroup** is the `Task.WhenAll` that cancels the siblings when one fails.",
@@ -621,6 +748,33 @@
       "id": "go.http-service",
       "title": "A Production HTTP Service",
       "tease": "Every deploy drops a few hundred requests. The fix is about ten lines of Go. Which ten?",
+      "visual": {
+        "kind": "flow",
+        "title": "One request through the service",
+        "caption": "Middleware wraps handlers; Shutdown lets in-flight requests finish.",
+        "steps": [
+          {
+            "label": "http.Server",
+            "note": "Timeouts set on it"
+          },
+          {
+            "label": "ServeMux",
+            "note": "Matches GET /users/{id}"
+          },
+          {
+            "label": "Middleware",
+            "note": "Wraps the handler"
+          },
+          {
+            "label": "Handler",
+            "note": "ServeHTTP(w, r)"
+          },
+          {
+            "label": "Shutdown on SIGTERM",
+            "note": "Finish in-flight requests"
+          }
+        ]
+      },
       "primer": {
         "problem": "Interviewers for backend roles want to know you can ship a service, not just write functions: routing, JSON in and out, timeouts, clean shutdown when Kubernetes rolls a deploy, a module that builds reproducibly, and tests that cover the edge cases. Go does all of it with the standard library.",
         "picture": "Think minimal APIs in ASP.NET Core with no framework. `http.ServeMux` is the router; since Go 1.22 it understands `\"GET /users/{id}\"` patterns. A handler is any type with `ServeHTTP(w, r)`, and middleware is a function wrapping one handler in another, like the ASP.NET pipeline. `http.Server` is Kestrel: you set its timeouts and call `Shutdown` on SIGTERM. **go.mod** is the .csproj plus lock file, and table tests are xUnit `[Theory]` with `[InlineData]`.",

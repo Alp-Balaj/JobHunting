@@ -40,6 +40,45 @@
           }
         ]
       },
+      "visual": {
+        "kind": "compare",
+        "title": "Four mapping operators",
+        "caption": "They differ only in what a new event does mid-request.",
+        "columns": [
+          "New event while busy",
+          "Use for"
+        ],
+        "rows": [
+          {
+            "label": "switchMap",
+            "cells": [
+              "Cancels the old request",
+              "Search box, route params"
+            ]
+          },
+          {
+            "label": "mergeMap",
+            "cells": [
+              "Runs all in parallel",
+              "Independent calls"
+            ]
+          },
+          {
+            "label": "concatMap",
+            "cells": [
+              "Queues, keeps order",
+              "Ordered saves"
+            ]
+          },
+          {
+            "label": "exhaustMap",
+            "cells": [
+              "Ignores new events",
+              "Submit button"
+            ]
+          }
+        ]
+      },
       "lesson": {
         "body": "The four higher-order mapping operators all take each outer value and turn it into an inner Observable, usually an HTTP call. They differ only in what happens when a new outer value arrives while an inner one is still running. **switchMap** unsubscribes from the old inner stream, which cancels the HTTP request: right for search boxes and route parameters, where only the latest answer matters. **mergeMap** runs all inner streams in parallel, so replies can come back in any order: fine for independent fire-and-forget work. **concatMap** queues them and runs one at a time in order: right for writes that must not overtake each other. **exhaustMap** ignores new outer values while one inner stream is busy: right for a Save or Login button that users double click.\n\nSubjects are the push side. A plain `Subject` gives late subscribers nothing from the past; a `BehaviorSubject` replays its current value, which is why services used them as hand-rolled stores before signals.\n\nLeaks come from subscriptions that outlive their component. HttpClient calls complete on their own, but `valueChanges`, intervals and SignalR streams never do. Prefer not subscribing at all: the `async` pipe or `toSignal` both unsubscribe when the view dies. When you must call `subscribe`, add `takeUntilDestroyed()` inside an injection context, or pass it a `DestroyRef`.\n\nModern Angular uses signals for state and RxJS for events over time. `toSignal` and `toObservable` from `@angular/core/rxjs-interop` connect them. React mapping: switchMap is what you hand-build in `useEffect` with an `AbortController` that aborts the previous fetch in the cleanup function; TanStack Query does it for you.",
         "snippet": "@Component({\n  selector: 'app-employee-search',\n  imports: [ReactiveFormsModule],\n  template: `\n    <input [formControl]=\"term\" placeholder=\"Search employees\">\n    @for (e of hits(); track e.id) { <li>{{ e.name }}</li> }\n  `,\n})\nexport class EmployeeSearchComponent {\n  private http = inject(HttpClient);\n  term = new FormControl('', { nonNullable: true });\n\n  hits = toSignal(\n    this.term.valueChanges.pipe(\n      debounceTime(300),\n      distinctUntilChanged(),\n      switchMap(q => this.http\n        .get<Employee[]>('/api/employees', { params: { q } })\n        .pipe(catchError(() => of([])))),\n    ),\n    { initialValue: [] as Employee[] },\n  );\n}",
@@ -189,6 +228,33 @@
           {
             "term": "Redux DevTools",
             "def": "A browser extension that shows every dispatched action and state snapshot and lets you step back through them."
+          }
+        ]
+      },
+      "visual": {
+        "kind": "cycle",
+        "title": "The NgRx loop",
+        "caption": "State only changes through this one-way cycle.",
+        "steps": [
+          {
+            "label": "Component dispatches",
+            "note": "An action describing an event"
+          },
+          {
+            "label": "Reducer folds it in",
+            "note": "Pure function, new state"
+          },
+          {
+            "label": "Selector reads",
+            "note": "Memoized query of state"
+          },
+          {
+            "label": "Component re-renders",
+            "note": "Sees the new view"
+          },
+          {
+            "label": "Effect side work",
+            "note": "HTTP call, then a new action"
           }
         ]
       },
@@ -343,6 +409,45 @@
           }
         ]
       },
+      "visual": {
+        "kind": "compare",
+        "title": "Default vs OnPush",
+        "caption": "OnPush turns a full table scan into an index seek.",
+        "columns": [
+          "Default + zone.js",
+          "OnPush + signals"
+        ],
+        "rows": [
+          {
+            "label": "Checks",
+            "cells": [
+              "Whole tree after any event",
+              "Only components that need it"
+            ]
+          },
+          {
+            "label": "Trigger",
+            "cells": [
+              "Any async browser event",
+              "New input, event, signal change"
+            ]
+          },
+          {
+            "label": "Bug to avoid",
+            "cells": [
+              "None, just slow",
+              "Mutating in place"
+            ]
+          },
+          {
+            "label": "Cost",
+            "cells": [
+              "Grows with tree size",
+              "Grows with real changes"
+            ]
+          }
+        ]
+      },
       "lesson": {
         "body": "With the default strategy and zone.js, any async event anywhere triggers a check of the whole tree. **OnPush** limits that: Angular checks the component only when an `@Input` (or `input()` signal) gets a new reference, a template event fires inside it, an `async` pipe emits, a signal read in its template changes, or you call `markForCheck()`. The classic bug is in-place mutation: `this.rows.push(x)` keeps the same array reference, so an OnPush child never updates. Use immutable updates (`[...rows, x]`) or signals.\n\nThe version story matters in an interview. Zoneless was experimental in v18, became stable in v20.2, and is the default for new projects since **Angular 21** (November 2025): new apps no longer ship zone.js, while existing apps keep `provideZoneChangeDetection()`. **Angular 22** (mid-2026, the current major) goes further and makes OnPush the default for new components. Zoneless shrinks the bundle and removes surprise checks, but third-party widgets that relied on zone.js may need `markForCheck` or upgrades.\n\nLists: the built-in `@for` requires a `track` expression (the old `*ngFor` had optional `trackBy`). Track by a stable id so Angular moves DOM nodes instead of recreating them; for thousands of rows add CDK virtual scrolling.\n\nLoading: `loadComponent` and `loadChildren` split routes into chunks, and `@defer (on viewport)` splits parts of a page. **AOT** has been the default since Ivy: templates compile at build time, template errors fail the build, and the compiler is not shipped. JIT survives only for special cases.\n\nReact mapping: OnPush is close to `React.memo`, `track` is React's `key`, and `React.lazy` with `Suspense` plays the role of `loadComponent` and `@defer`.",
         "snippet": "export const routes: Routes = [\n  { path: 'payroll',\n    loadChildren: () => import('./payroll/routes').then(m => m.PAYROLL_ROUTES) },\n  { path: 'reports',\n    loadComponent: () => import('./reports/reports.component').then(m => m.ReportsComponent) },\n];\n\n@Component({\n  selector: 'app-dashboard',\n  changeDetection: ChangeDetectionStrategy.OnPush,\n  imports: [RowComponent, HeavyChartComponent],\n  template: `\n    @for (row of rows(); track row.id) { <app-row [row]=\"row\" /> }\n    @defer (on viewport) {\n      <app-heavy-chart [data]=\"rows()\" />\n    } @placeholder {\n      <div class=\"chart-skeleton\"></div>\n    }\n  `,\n})\nexport class DashboardComponent {\n  rows = input.required<Row[]>();\n}",
@@ -490,6 +595,33 @@
           }
         ]
       },
+      "visual": {
+        "kind": "flow",
+        "title": "Navigating through guards",
+        "caption": "The router waits for each guard before moving on.",
+        "steps": [
+          {
+            "label": "User navigates",
+            "note": "Router starts matching"
+          },
+          {
+            "label": "canMatch",
+            "note": "Does this route apply at all?"
+          },
+          {
+            "label": "canActivate",
+            "note": "May the user enter?"
+          },
+          {
+            "label": "Result",
+            "note": "true, false, or redirect"
+          },
+          {
+            "label": "Page loads",
+            "note": "Lazy chunk downloads if allowed"
+          }
+        ]
+      },
       "lesson": {
         "body": "Modern guards are plain functions: `CanActivateFn`, `CanMatchFn`, `CanDeactivateFn`, `CanActivateChildFn`. They get services through `inject()`, so a RoleGuard becomes a small factory like `roleGuard('payroll-admin')` instead of a class per role. Class-based guards still work, but the docs and new code use functions. A guard can return a boolean, a `UrlTree` to redirect (or a `RedirectCommand` since v18), or an Observable or Promise of those. Do not call `router.navigate()` and return false; return the `UrlTree` so the router handles the redirect atomically.\n\nThe CanLoad answer: yes, **CanLoad** was deprecated in Angular 15.1 in favour of **canMatch**. Both can stop a lazy chunk from downloading, but canMatch runs during route matching, so on `false` the router simply tries the next route with the same path. That allows two routes for `dashboard`, one for admins and one for everyone, and it also covers non-lazy routes. If your 2024 code used CanLoad, say so and say you would migrate it.\n\n**canDeactivate** protects unsaved forms: the guard asks the component whether it is dirty and confirms. It does not run when the user closes the tab or reloads; add a `beforeunload` listener for that.\n\nThe senior point: guards are UX. Lazy chunks are downloadable JavaScript, local state can be edited in DevTools, and anyone can call the API with curl. Authorization must be enforced on the .NET API with the validated JWT's claims and policies, per request and per resource. Guards keep honest users out of dead ends. React mapping: React Router has no guards; you wrap routes in a `<RequireAuth>` element or check in a loader and redirect, and the same server-side rule applies.",
         "snippet": "export const authGuard: CanActivateFn = (_route, state) => {\n  const auth = inject(AuthService);\n  return auth.isLoggedIn()\n    || inject(Router).createUrlTree(['/login'], { queryParams: { returnUrl: state.url } });\n};\n\nexport const roleGuard = (role: string): CanMatchFn => () =>\n  inject(AuthService).hasRole(role) || inject(Router).createUrlTree(['/forbidden']);\n\nexport const unsavedChangesGuard: CanDeactivateFn<{ isDirty(): boolean }> =\n  (cmp) => !cmp.isDirty() || confirm('Discard unsaved changes?');\n\nexport const routes: Routes = [\n  { path: 'payroll',\n    canMatch: [roleGuard('payroll-admin')],\n    canActivate: [authGuard],\n    loadChildren: () => import('./payroll/routes').then(m => m.PAYROLL_ROUTES) },\n  { path: 'employees/:id/edit',\n    component: EmployeeEditComponent,\n    canDeactivate: [unsavedChangesGuard] },\n];",
@@ -633,6 +765,29 @@
           {
             "term": "Signal Forms",
             "def": "Angular's newer signal-based forms API, experimental in v21 and declared stable in v22; reactive forms remain supported."
+          }
+        ]
+      },
+      "visual": {
+        "kind": "layers",
+        "title": "Reactive form model",
+        "caption": "The model lives in code; the template only binds to it.",
+        "layers": [
+          {
+            "label": "Template",
+            "note": "Binds to controls, no logic"
+          },
+          {
+            "label": "FormGroup / FormArray",
+            "note": "An object, or a list of rows"
+          },
+          {
+            "label": "FormControl",
+            "note": "One field and its value"
+          },
+          {
+            "label": "Validators",
+            "note": "Pure rules; async ones return streams"
           }
         ]
       },
@@ -786,6 +941,42 @@
           }
         ]
       },
+      "visual": {
+        "kind": "compare",
+        "title": "Directive or pipe",
+        "caption": "Pick by what you need to change in the template.",
+        "columns": [
+          "Attribute directive",
+          "Structural directive",
+          "Pipe"
+        ],
+        "rows": [
+          {
+            "label": "Does",
+            "cells": [
+              "Decorates an element",
+              "Stamps a template out",
+              "Formats a value"
+            ]
+          },
+          {
+            "label": "Example",
+            "cells": [
+              "Highlight on hover",
+              "@if, @for",
+              "Date, currency"
+            ]
+          },
+          {
+            "label": "Re-runs",
+            "cells": [
+              "On host events",
+              "When condition changes",
+              "Pure: input changes"
+            ]
+          }
+        ]
+      },
       "lesson": {
         "body": "An **attribute directive** works on its host element. Modern Angular declares host behaviour in the `host` metadata (`'[class.active]': 'isActive()'`, `'(click)': 'toggle()'`); the docs prefer it to the older `@HostBinding` and `@HostListener` decorators, which remain for compatibility. Use `Renderer2` or bindings, not raw `nativeElement` poking, so the code also works with server-side rendering.\n\nA **structural directive** injects `TemplateRef` and `ViewContainerRef` and calls `createEmbeddedView` or `clear`. The asterisk is sugar: `<button *appHasRole=\"'admin'\">` becomes an `<ng-template>` wrapping the button with the directive on it. A permission directive like this is classic CV material; remember it only hides UI, the API still enforces. The built-in `*ngIf`, `*ngFor` and `*ngSwitch` were deprecated in v20 in favour of `@if`, `@for` and `@switch`, with a schematic (`ng generate @angular/core:control-flow`) to migrate. Custom structural directives are not deprecated.\n\n**Pipes** are pure by default: Angular caches by input reference, so a pure pipe on an array does not re-run when you `push` into it. Marking a pipe `pure: false` makes it run on every change detection pass; an impure filter or sort over thousands of rows is a classic cause of a janky screen. The `async` pipe is impure for a good reason: it has to check for new emissions. For derived values, a `computed()` signal or a memoized selector is usually better than an impure pipe.\n\nSince v19, components, directives and pipes are **standalone** by default: each lists its own `imports`, and the app starts with `bootstrapApplication`. NgModules still work for legacy code. React mapping: React has no directives; custom hooks and wrapper components fill that role, and pipes become plain functions or `useMemo`.",
         "snippet": "@Directive({ selector: '[appHasRole]' })\nexport class HasRoleDirective {\n  private tpl = inject(TemplateRef<unknown>);\n  private vcr = inject(ViewContainerRef);\n  private auth = inject(AuthService);\n  appHasRole = input.required<string>();\n\n  constructor() {\n    effect(() => {\n      this.vcr.clear();\n      if (this.auth.hasRole(this.appHasRole())) this.vcr.createEmbeddedView(this.tpl);\n    });\n  }\n}\n\n@Pipe({ name: 'eur' }) // pure by default\nexport class EurPipe implements PipeTransform {\n  private fmt = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });\n  transform(v: number | null): string {\n    return v == null ? '' : this.fmt.format(v);\n  }\n}\n\n// <button *appHasRole=\"'payroll-admin'\">Run payroll</button>  {{ total | eur }}",
@@ -929,6 +1120,50 @@
           {
             "term": "BFF",
             "def": "Backend for frontend: a server-side component that holds OAuth tokens and gives the browser only an HttpOnly session cookie."
+          }
+        ]
+      },
+      "visual": {
+        "kind": "compare",
+        "title": "Where to keep a token",
+        "caption": "Anything JavaScript can read, an injected script can steal.",
+        "columns": [
+          "localStorage",
+          "sessionStorage",
+          "HttpOnly cookie"
+        ],
+        "rows": [
+          {
+            "label": "Lifetime",
+            "cells": [
+              "Until cleared",
+              "Until tab closes",
+              "Until it expires"
+            ]
+          },
+          {
+            "label": "Scripts can read",
+            "cells": [
+              "Yes",
+              "Yes",
+              "No"
+            ]
+          },
+          {
+            "label": "Sent to server",
+            "cells": [
+              "Never automatically",
+              "Never automatically",
+              "Automatically"
+            ]
+          },
+          {
+            "label": "Best for",
+            "cells": [
+              "Preferences",
+              "Per-tab cache",
+              "Auth sessions"
+            ]
           }
         ]
       },

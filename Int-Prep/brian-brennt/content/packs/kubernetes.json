@@ -9,6 +9,33 @@
       "id": "kubernetes.control-loop",
       "title": "Desired State and the Control Loop",
       "tease": "You deleted the pod. Ten seconds later it was back. Who brought it back?",
+      "visual": {
+        "kind": "cycle",
+        "title": "The control loop",
+        "caption": "Controllers keep comparing desired and actual state, forever.",
+        "steps": [
+          {
+            "label": "Apply manifest",
+            "note": "Say what should exist"
+          },
+          {
+            "label": "Observe",
+            "note": "Controller reads actual state"
+          },
+          {
+            "label": "Compare",
+            "note": "Spot the gap to desired"
+          },
+          {
+            "label": "Act",
+            "note": "Create or remove Pods"
+          },
+          {
+            "label": "Repeat",
+            "note": "Every few seconds"
+          }
+        ]
+      },
       "primer": {
         "problem": "A production service needs three copies running at all times, on whichever machines are healthy, and must recover by itself when a container dies or a machine disappears at 3 a.m. Starting containers by hand, or with a script that runs once like docker compose up, cannot keep that promise.",
         "picture": "Think of Terraform's plan and apply, running forever. You **apply** a YAML manifest saying what should exist: a **Deployment** of three replicas of `orders-api:1.4`. Controllers compare that desired state with what actually runs, every few seconds, and act on the difference. The Deployment owns a **ReplicaSet**, which owns the **Pods**. Unlike compose, `replicas: 3` is not a start-up instruction but a standing promise the cluster keeps. **Labels** and **selectors** are how owners find what they own.",
@@ -140,6 +167,33 @@
       "id": "kubernetes.networking",
       "title": "Services, DNS, Ingress and Gateway",
       "tease": "Every deploy gives your pods new IPs. So how does anything ever find your API?",
+      "visual": {
+        "kind": "flow",
+        "title": "Request from outside to a pod",
+        "caption": "Gateway or Ingress maps host and path to a Service; the Service picks a ready pod.",
+        "steps": [
+          {
+            "label": "Client",
+            "note": "Calls a host name"
+          },
+          {
+            "label": "Gateway or Ingress",
+            "note": "Host and path rules"
+          },
+          {
+            "label": "Service",
+            "note": "Stable name and IP"
+          },
+          {
+            "label": "Label selector",
+            "note": "Finds ready pods"
+          },
+          {
+            "label": "Pod",
+            "note": "Handles the request"
+          }
+        ]
+      },
       "primer": {
         "problem": "Pods are disposable: each replacement gets a new IP address, and there are several copies behind one name. Other services in the cluster need one stable address to call, and users on the internet need one public HTTPS entry point that routes each path to the right service.",
         "picture": "A **Service** is a stable virtual IP and DNS name in front of whichever ready pods match its label selector, like an ECS service behind an internal load balancer with Cloud Map DNS. Inside the cluster you call `http://orders-api.shop` and traffic is spread across ready pods. For traffic from outside, the **Gateway API** (or the older **Ingress**) does what ALB listener rules or IIS bindings plus URL Rewrite do: host and path in, Service out.",
@@ -267,6 +321,45 @@
       "id": "kubernetes.config",
       "title": "ConfigMaps and Secrets",
       "tease": "Your Secret is in git, safely base64-encoded. How long until someone reads the password?",
+      "visual": {
+        "kind": "compare",
+        "title": "ConfigMap vs Secret",
+        "caption": "Both reach the pod as env vars or mounted files; a Secret is only base64.",
+        "columns": [
+          "ConfigMap",
+          "Secret"
+        ],
+        "rows": [
+          {
+            "label": "Holds",
+            "cells": [
+              "Plain settings",
+              "Passwords, keys"
+            ]
+          },
+          {
+            "label": "Reaches the pod as",
+            "cells": [
+              "Env vars or files",
+              "Env vars or files"
+            ]
+          },
+          {
+            "label": "Encoding",
+            "cells": [
+              "Plain text",
+              "Base64 only"
+            ]
+          },
+          {
+            "label": "Safe when",
+            "cells": [
+              "Kept out of the image",
+              "etcd encrypted, RBAC, not in git"
+            ]
+          }
+        ]
+      },
       "primer": {
         "problem": "The same image must run in dev, staging and production with different connection strings, feature flags and API keys. Baking them into the image means one build per environment and passwords sitting in the registry. You need configuration supplied at deploy time, with passwords guarded more carefully than log levels.",
         "picture": "A **ConfigMap** is `appsettings.Production.json` kept outside the image; a **Secret** is the same for passwords, like the `secrets` block of an ECS task definition. Both reach the pod as **environment variables**, which ASP.NET Core reads with `__` as the section separator, or as **files** in a mounted volume. The catch: unlike Secrets Manager, a Kubernetes Secret is only base64-encoded; its safety depends on etcd encryption, **RBAC** and keeping it out of git.",
@@ -397,6 +490,33 @@
       "id": "kubernetes.rollout",
       "title": "Probes, Rollouts, Graceful Shutdown",
       "tease": "Every deploy drops a few hundred requests and the code is fine. What is killing them?",
+      "visual": {
+        "kind": "flow",
+        "title": "A pod's life during a rollout",
+        "caption": "New pods must turn ready before old ones leave; leaving gets a grace period.",
+        "steps": [
+          {
+            "label": "Start",
+            "note": "Startup probe passes"
+          },
+          {
+            "label": "Ready",
+            "note": "Readiness probe gets traffic in"
+          },
+          {
+            "label": "Surge and replace",
+            "note": "Bounded by maxSurge"
+          },
+          {
+            "label": "SIGTERM",
+            "note": "Old pod told to stop"
+          },
+          {
+            "label": "Grace period, SIGKILL",
+            "note": "Finish in time or be killed"
+          }
+        ]
+      },
       "primer": {
         "problem": "Deploys should be invisible to users: no failed requests while old copies stop and new ones start, and a broken version should stop spreading before it replaces every healthy copy. Kubernetes can do this only if the app says when it is alive and ready, and shuts down politely.",
         "picture": "Like an ECS service with container health checks and minimum healthy percent, or IIS overlapped app pool recycling. **Probes** are three questions the kubelet asks the app: have you started, are you alive, are you ready for traffic. A **rolling update** swaps pods a few at a time, bounded by **maxSurge** and **maxUnavailable**, and moves on only as new pods turn ready. On the way out, each pod gets **SIGTERM**, a grace period to finish, then SIGKILL.",
@@ -524,6 +644,45 @@
       "id": "kubernetes.resources",
       "title": "Requests, Limits and Autoscaling",
       "tease": "Your API is slow at 30% CPU and nothing is wrong with the code. What is the kernel doing?",
+      "visual": {
+        "kind": "compare",
+        "title": "Request vs limit",
+        "caption": "The request reserves a place; the limit is a ceiling the kernel enforces.",
+        "columns": [
+          "Request",
+          "Limit"
+        ],
+        "rows": [
+          {
+            "label": "Meaning",
+            "cells": [
+              "Reserved by scheduler",
+              "Ceiling set by kernel"
+            ]
+          },
+          {
+            "label": "Over on CPU",
+            "cells": [
+              "Nothing happens",
+              "Throttled, slowed down"
+            ]
+          },
+          {
+            "label": "Over on memory",
+            "cells": [
+              "Nothing happens",
+              "OOMKilled"
+            ]
+          },
+          {
+            "label": "Used for",
+            "cells": [
+              "Choosing a node",
+              "Capping a noisy container"
+            ]
+          }
+        ]
+      },
       "primer": {
         "problem": "Many services share a handful of machines. The scheduler must know how much each one needs to place it, one greedy service must not starve its neighbours, copies should grow with load and shrink at night, and node maintenance must not take every copy down at once.",
         "picture": "A **request** is a reservation, like CPU and memory on an ECS task definition: the scheduler places a pod only on a node with that much unreserved. A **limit** is a ceiling the kernel enforces: cross the memory limit and the container is killed (**OOMKilled**); hit the CPU limit and it is slowed (**throttled**), not killed. The **HPA** is ECS service auto scaling, adjusting `replicas` to hold a target. A **PodDisruptionBudget** caps how many copies maintenance may evict at once.",
@@ -654,6 +813,33 @@
       "id": "kubernetes.debugging",
       "title": "Debugging a Broken Deploy",
       "tease": "CrashLoopBackOff, ImagePullBackOff, Pending: three words, three different culprits. Which is which?",
+      "visual": {
+        "kind": "flow",
+        "title": "Read the status, find the layer",
+        "caption": "Pod status names the failing layer, like an HTTP status code.",
+        "steps": [
+          {
+            "label": "Pending",
+            "note": "Scheduler could not place it"
+          },
+          {
+            "label": "ImagePullBackOff",
+            "note": "Image could not be fetched"
+          },
+          {
+            "label": "CrashLoopBackOff",
+            "note": "Starts, then exits: app or config"
+          },
+          {
+            "label": "kubectl describe",
+            "note": "Read the Events"
+          },
+          {
+            "label": "logs --previous",
+            "note": "Output of the dead container"
+          }
+        ]
+      },
       "primer": {
         "problem": "A deploy goes out and the new pods never become ready. At 2 a.m., or in an interview, you need a fixed order of questions that turns a status word into a cause within minutes, instead of redeploying and hoping. You also need to know how teams package these manifests for each environment.",
         "picture": "Read pod status like an HTTP status code: it names the failing layer. **Pending**: the scheduler could not place it. **ImagePullBackOff**: the kubelet could not fetch the image. **CrashLoopBackOff**: the container starts and exits, so the bug is in the app or its config. `kubectl describe` shows **Events**, `kubectl logs --previous` shows the dead container's output. **Helm** is to manifests what an Azure DevOps pipeline template with per-environment variables is to pipeline steps.",

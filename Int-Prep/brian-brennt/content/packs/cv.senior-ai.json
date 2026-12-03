@@ -32,6 +32,29 @@
      }
     ]
    },
+   "visual": {
+    "kind": "flow",
+    "title": "The 90-second pitch",
+    "caption": "Three commits with a clear message on each.",
+    "steps": [
+     {
+      "label": "Past: InterAdria",
+      "note": "2022-24, delivery for clients"
+     },
+     {
+      "label": "Present: Moveo",
+      "note": "2024 on: ERP, microservices, agents"
+     },
+     {
+      "label": "Next commit",
+      "note": "The Senior AI Engineer role"
+     },
+     {
+      "label": "Stop and invite",
+      "note": "Offer a deeper question"
+     }
+    ]
+   },
    "lesson": {
     "body": "A strong 'walk me through your CV' runs about 90 seconds, roughly 200-230 spoken words, and follows **past, present, future**. Past: InterAdria, March 2022 to August 2024, web apps on .NET Core and .NET Framework with Razor Pages, Angular and SQL Server, for government institutions and private companies. The one-line lesson: you learned to deliver production systems for demanding clients, including raw SQL reporting and SSRS. Present: Moveo since August 2024, microservices on clean architecture with .NET, Angular, PostgreSQL, Kafka, Redis, Elasticsearch and AWS. The headline is ownership: you took over the company ERP (HR, payroll, tenders, about 50 daily users) after a management change, you mentor juniors and review code, and you build agentic AI workflows and MCP servers that automate development work. Future: ISA wants someone who builds agents and RAG on AWS for law firms where security matters, and you already build the agent plumbing (MCP) and own sensitive systems (payroll).\n\nPlant **hooks**. Saying 'I built MCP servers to automate development tasks' invites the question you have prepared best. Never mention something you cannot defend for five minutes.\n\nThe awkward question is 'Senior after four-plus years?'. Do not argue about years. Argue **scope**: 'Seniority for me is what I am accountable for. At Moveo I own the ERP end to end, I set the review bar for juniors, and I choose how we use AI in our workflow.' Then give one example with [your number]. Calm, factual, no defensiveness.\n\nPractise out loud with a timer. If you pass two minutes, cut framework names first; they are on the paper already.",
     "snippet": "0-20s   Past:    InterAdria, .NET + SQL Server, gov and private clients\n20-60s  Present: Moveo, microservices, took over the ERP (~50 daily users),\n                 mentoring + reviews, agentic AI and MCP servers\n60-80s  Proof:   one result with [your number]\n80-90s  Future:  why ISA: agents + RAG + security for law firms",
@@ -188,6 +211,29 @@
      {
       "term": "Resource server",
       "def": "OAuth term for an API that accepts access tokens; since 2025-06-18 remote MCP servers are classified this way."
+     }
+    ]
+   },
+   "visual": {
+    "kind": "layers",
+    "title": "Explaining your server",
+    "caption": "Four layers, from purpose down to the wire.",
+    "layers": [
+     {
+      "label": "Purpose",
+      "note": "The one dev task it automates"
+     },
+     {
+      "label": "Surface",
+      "note": "Tools, resources, prompts"
+     },
+     {
+      "label": "Transport",
+      "note": "stdio local, Streamable HTTP shared"
+     },
+     {
+      "label": "Safety",
+      "note": "Auth, narrow schemas, read-only first"
      }
     ]
    },
@@ -353,6 +399,42 @@
      }
     ]
    },
+   "visual": {
+    "kind": "compare",
+    "title": "Script, workflow, agent",
+    "caption": "Who picks the next step is the real difference.",
+    "columns": [
+     "Script",
+     "Workflow",
+     "Agent"
+    ],
+    "rows": [
+     {
+      "label": "Picks next step",
+      "cells": [
+       "Fixed code",
+       "Fixed code, LLM inside",
+       "The model, in a loop"
+      ]
+     },
+     {
+      "label": "Model calls",
+      "cells": [
+       "None",
+       "One or more",
+       "As many as needed"
+      ]
+     },
+     {
+      "label": "Safety",
+      "cells": [
+       "Plain tests",
+       "Gates around calls",
+       "Gates, evals, human review"
+      ]
+     }
+    ]
+   },
    "lesson": {
     "body": "Anthropic's 'Building effective agents' draws the line clearly. **Workflows** orchestrate LLMs and tools through predefined code paths: prompt chaining, routing, parallelisation. **Agents** let the model dynamically direct its own process and tool use in a loop. A script calls no model and has no judgement. So if your automation always runs the same steps with one LLM call, call it an LLM workflow and be proud of it; the article recommends the simplest pattern that works. If the model decides which file to read next, which test to run, and when it is done, it is agentic.\n\nThe correctness claim needs evidence, not adjectives. Describe your **gates**. Deterministic first: the change must compile, existing tests must pass, new behaviour needs a test, linters and analyzers run. Then a **human review** of a small diff, because reviewers miss bugs in 800-line AI dumps. Then **evals**: a golden set of past tasks with known good outcomes, run whenever you change the prompt, model or tools, so you notice regressions instead of discovering them in production. Keep the agent's permissions narrow (read repo, open a PR, never push to main) and log every step so a bad output can be traced.\n\nThe interview sentence: 'AI writes the first draft; tests, review and evals decide whether it ships.' Then attach your evidence: [how many PRs or tasks], [what share needed rework], [one bug the gates caught]. If you lack a metric, say what you would measure: acceptance rate of agent PRs, defects traced to AI changes, review time. Honest measurement beats invented precision.",
     "source": {
@@ -493,6 +575,26 @@
      }
     ]
    },
+   "visual": {
+        "kind": "bars",
+        "title": "Slow calls add up per page",
+        "caption": "Chance a page hits at least one p99 call: 1 - 0.99^n, for n backend calls.",
+        "unit": "% of pages",
+        "items": [
+          {
+            "label": "1 backend call",
+            "value": 1
+          },
+          {
+            "label": "10 backend calls",
+            "value": 9.6
+          },
+          {
+            "label": "100 backend calls",
+            "value": 63.4
+          }
+        ]
+      },
    "lesson": {
     "body": "The discipline is a loop: **baseline, locate, hypothesise, change one thing, re-measure**. Start from a user-visible symptom ('the payroll report takes 40 seconds', or [your case]) and capture a baseline under repeatable conditions.\n\nLocate the cost with the right tool for the layer. For the browser, Chrome DevTools Performance panel shows long tasks, scripting versus rendering, and the network waterfall; Angular DevTools shows change-detection cycles, which is where your OnPush and lazy-loading work lives. For .NET, `dotnet-counters` gives live CPU, GC and thread-pool numbers, `dotnet-trace` or the Visual Studio profiler shows hot paths, and APM traces show which dependency call dominates a request. For SQL Server, read the **actual** execution plan: look for scans where you expected seeks, key lookups, and large gaps between estimated and actual rows (stale statistics or parameter sniffing). `SET STATISTICS IO, TIME ON` gives logical reads, a more stable metric than wall-clock time. Query Store tracks regressions over time.\n\nReport **percentiles**, not averages. A p50 of 120 ms with a p99 of 4 seconds means one in a hundred users waits four seconds, and if a page makes 100 backend calls, most page loads hit at least one slow call (1 - 0.99^100 is about 63 percent).\n\nState the result like an engineer: 'p95 for the tender search went from [before] to [after] after adding a covering index, measured over [period or load test].' Name what you tried that did not work. If you never captured numbers, say so and explain how you would measure it today; inventing precision is worse than admitting the gap.",
     "snippet": "SET STATISTICS IO, TIME ON;\n\nSELECT e.Id, e.FullName, p.NetAmount\nFROM   Payroll p\nJOIN   Employee e ON e.Id = p.EmployeeId\nWHERE  p.PeriodId = @periodId;\n\n-- Messages tab: 'Table Payroll. Scan count 1, logical reads 48211'\n-- Plan: Clustered Index Scan on Payroll -> missing index on PeriodId\n\nCREATE INDEX IX_Payroll_PeriodId\n    ON Payroll (PeriodId) INCLUDE (EmployeeId, NetAmount);\n-- rerun: compare logical reads and elapsed time with the baseline",
@@ -627,6 +729,33 @@
      {
       "term": "Blocking comment",
       "def": "A review comment that must be resolved before approval, reserved for correctness, security or design issues."
+     }
+    ]
+   },
+   "visual": {
+    "kind": "flow",
+    "title": "Review in priority order",
+    "caption": "Spend attention top-down; leave style to tooling.",
+    "steps": [
+     {
+      "label": "Design",
+      "note": "Does it belong here?"
+     },
+     {
+      "label": "Functionality",
+      "note": "Edge cases, errors, safety"
+     },
+     {
+      "label": "Tests",
+      "note": "Do they prove the change?"
+     },
+     {
+      "label": "Readability",
+      "note": "Names and clarity"
+     },
+     {
+      "label": "Style",
+      "note": "Leave it to linters"
      }
     ]
    },
@@ -770,6 +899,29 @@
      }
     ]
    },
+   "visual": {
+    "kind": "cycle",
+    "title": "One sprint",
+    "caption": "A fixed heartbeat of four events around the work.",
+    "steps": [
+     {
+      "label": "Sprint Planning",
+      "note": "Why, what and how: the goal"
+     },
+     {
+      "label": "Daily Scrum",
+      "note": "15 minutes to adjust the plan"
+     },
+     {
+      "label": "Sprint Review",
+      "note": "Show working software"
+     },
+     {
+      "label": "Retrospective",
+      "note": "Improve how the team works"
+     }
+    ]
+   },
    "lesson": {
     "body": "The 2020 Scrum Guide defines a **Sprint** of one month or less containing four events. **Sprint Planning** answers why this sprint is valuable (the Sprint Goal), what can be done, and how. The **Daily Scrum** is a 15-minute event for the Developers to inspect progress toward the goal and adapt the plan; it is not a status report to a manager. The **Sprint Review** shows the increment to stakeholders and adapts the backlog; it is a working session, not a gate. The **Retrospective** improves how the team works. Three commitments anchor the artefacts: the Product Goal, the Sprint Goal and the **Definition of Done**.\n\nEstimation is a means to forecast, not a contract. Story points and planning poker are common practice but not in the Guide. Velocity forecasts what fits; turning it into a target makes teams inflate points.\n\nWorking with others: involve designers before refinement so stories arrive with designs, and QA during the sprint, not after it, which is why 'tested' belongs in the Definition of Done. PMs or Product Owners own priority; engineers own how and how long.\n\nIn a **consulting engagement**, the textbook bends. Clients often sign fixed-price, fixed-scope contracts. The honest move is to make the trade-off visible: with a fixed date and budget, scope must flex, so agree on must-haves and show working software every sprint so the client steers early. Get a named client Product Owner with real authority; a proxy who must ask a committee stalls everything. For a law firm, add compliance and security checks to the Definition of Done. In interviews, describe what you actually did at Moveo, such as [how planning or retros ran], and one thing a retro changed.",
     "source": {
@@ -907,6 +1059,25 @@
      {
       "term": "traceparent",
       "def": "The W3C Trace Context HTTP header carrying the trace id and parent span id between services."
+     }
+    ]
+   },
+   "visual": {
+    "kind": "layers",
+    "title": "The test pyramid",
+    "caption": "Many fast tests at the bottom; few slow ones at the top.",
+    "layers": [
+     {
+      "label": "End-to-end",
+      "note": "A handful, full system"
+     },
+     {
+      "label": "Integration",
+      "note": "Real DB in a throwaway container"
+     },
+     {
+      "label": "Unit",
+      "note": "Many, fast, pure logic"
      }
     ]
    },

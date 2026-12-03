@@ -9,6 +9,30 @@
       "id": "sre.slo",
       "title": "SLIs, SLOs, SLAs and error budgets",
       "tease": "Why aiming for 100% uptime makes your service less reliable, not more.",
+      "visual": {
+        "kind": "bars",
+        "title": "Error budget per 30 days",
+        "caption": "Allowed downtime = (100% - SLO) x 43,200 min. Each extra nine cuts it 10x.",
+        "unit": "minutes",
+        "items": [
+          {
+            "label": "99% SLO",
+            "value": 432
+          },
+          {
+            "label": "99.5% SLO",
+            "value": 216
+          },
+          {
+            "label": "99.9% SLO",
+            "value": 43.2
+          },
+          {
+            "label": "99.99% SLO",
+            "value": 4.32
+          }
+        ]
+      },
       "primer": {
         "problem": "A product owner asks whether the API is reliable enough. Without an agreed number, every outage starts an argument and every release is either reckless or blocked. You need a measurable promise that says how good is good enough, and what happens when the service falls short.",
         "picture": "Think of a sprint budget, but for failure. The **SLI** is the measurement (share of checkout requests that succeed in under 300 ms). The **SLO** is the target for it over a window (99.9% over 30 days). The gap between 100% and the SLO is the **error budget**: failures you are allowed to spend on releases, experiments and bad luck. The **SLA** is the contract with customers, set looser than the SLO, with refunds attached when it is broken.",
@@ -133,6 +157,26 @@
       "id": "sre.alerting",
       "title": "Alerting on SLOs",
       "tease": "Your alert fired 400 times last month and nobody looked. Which one was the outage?",
+      "visual": {
+        "kind": "bars",
+        "title": "Budget spent per alert rule",
+        "caption": "Share of a 30-day budget consumed when each rule just fires (99.9% SLO).",
+        "unit": "% of budget",
+        "items": [
+          {
+            "label": "Page: 14.4x for 1h",
+            "value": 2
+          },
+          {
+            "label": "Page: 6x for 6h",
+            "value": 5
+          },
+          {
+            "label": "Ticket: 1x for 3d",
+            "value": 10
+          }
+        ]
+      },
       "primer": {
         "problem": "On-call engineers get woken by alerts that turn out to be nothing, so they start ignoring them, and then miss the one that mattered. You need alerts that fire only when users are being hurt fast enough to justify waking someone, and stay quiet otherwise.",
         "picture": "Picture Kafka consumer lag: a short spike is fine, lag that keeps growing is not. **Burn rate** is the same idea for the error budget: how fast you are spending it compared with a pace that would use exactly all of it over the window. A burn rate of 1 lands on the SLO; 14.4 spends a month's budget in two days. You **page** for fast burns, open a **ticket** for slow ones, and check two windows so an alert both fires quickly and stops once the problem is gone.",
@@ -255,6 +299,33 @@
       "id": "sre.incident",
       "title": "Incident response and on-call",
       "tease": "Five engineers on the call, all debugging. Who is talking to the customers?",
+      "visual": {
+        "kind": "cycle",
+        "title": "Incident response loop",
+        "caption": "Mitigate first; the root cause is dug out after users are whole.",
+        "steps": [
+          {
+            "label": "Alert fires",
+            "note": "Runbook if one exists"
+          },
+          {
+            "label": "Assign roles",
+            "note": "Commander, operations, comms"
+          },
+          {
+            "label": "Mitigate",
+            "note": "Rollback, failover, feature flag"
+          },
+          {
+            "label": "Update on rhythm",
+            "note": "Comms lead informs stakeholders"
+          },
+          {
+            "label": "Hand off to postmortem",
+            "note": "Find the root cause later"
+          }
+        ]
+      },
       "primer": {
         "problem": "When production breaks, a crowd of well-meaning engineers jumps into one chat, everyone debugs at once, two people restart the same thing, and nobody tells customers or managers what is happening. The outage lasts longer than the bug deserved. You need a known structure that everyone falls into automatically.",
         "picture": "Think of a SQL Server failover drill: the steps and roles are decided before the disk dies, not during. Incident response works the same way. One **incident commander** coordinates and decides; **operations** people change the system; a **communications** lead updates stakeholders on a fixed rhythm. The first goal is **mitigation**, making users whole again by rollback, failover or feature flag, before anyone digs for the root cause. A **runbook** is the pre-written drill for a known alert.",
@@ -380,6 +451,33 @@
       "id": "sre.postmortem",
       "title": "Blameless postmortems",
       "tease": "The engineer who ran the bad command is the best witness you have. Fire them and lose it.",
+      "visual": {
+        "kind": "flow",
+        "title": "Blameless postmortem",
+        "caption": "Fix the system that misled people, not the person.",
+        "steps": [
+          {
+            "label": "Timeline",
+            "note": "What happened, in order"
+          },
+          {
+            "label": "Impact vs SLO",
+            "note": "How much budget was spent"
+          },
+          {
+            "label": "Contributing factors",
+            "note": "Several lined up"
+          },
+          {
+            "label": "What went well",
+            "note": "Keep doing it"
+          },
+          {
+            "label": "Action items",
+            "note": "With owners and dates"
+          }
+        ]
+      },
       "primer": {
         "problem": "After an outage, a team can either find someone to blame or find out why the system let it happen. Blame makes people hide mistakes, so the same outage returns. You need a written review that explains how the failure became possible and produces fixes that actually get done.",
         "picture": "Think of a failed Azure DevOps release. Blaming whoever clicked approve fixes nothing; asking why the gate let a broken build through does. A **postmortem** is that question asked properly: a timeline, the impact against the SLO, the **contributing factors** that lined up, what went well, and **action items** with owners and dates. **Blameless** means you assume people acted reasonably with what they knew, and fix the system that misled them.",
@@ -499,6 +597,34 @@
       "id": "sre.resilience",
       "title": "Resilience patterns in code",
       "tease": "Your retry logic just turned a 30-second blip into a two-hour outage. How?",
+      "visual": {
+        "kind": "bars",
+        "title": "Stacked retries multiply",
+        "caption": "3 retries per layer; 5 layers turn one failure into 243 attempts (AWS Builders Library).",
+        "unit": "attempts",
+        "items": [
+          {
+            "label": "1 layer retries",
+            "value": 3
+          },
+          {
+            "label": "2 layers",
+            "value": 9
+          },
+          {
+            "label": "3 layers",
+            "value": 27
+          },
+          {
+            "label": "4 layers",
+            "value": 81
+          },
+          {
+            "label": "5 layers",
+            "value": 243
+          }
+        ]
+      },
       "primer": {
         "problem": "Your service calls databases, queues and other APIs that sometimes slow down or fail. Without care, one slow dependency ties up every thread, retries pile on more load, and a small blip spreads into a full outage across services. You need code that fails fast, retries politely and degrades instead of collapsing.",
         "picture": "You already know Polly. In .NET 8 and later, `Microsoft.Extensions.Http.Resilience` builds a Polly v8 **resilience pipeline** around each `HttpClient`: an overall timeout, retries with **exponential backoff and jitter**, a **circuit breaker** that stops calling a dependency that keeps failing, and a per-attempt timeout. Around that sit server-side patterns: **idempotency keys** so a retried payment charges once, **bulkheads** so one dependency cannot take every thread, and **load shedding** so an overloaded service rejects some requests quickly instead of failing them all slowly.",
@@ -629,6 +755,33 @@
       "id": "sre.change",
       "title": "Safe change and toil",
       "tease": "Most outages are self-inflicted. What stands between your merge and every user?",
+      "visual": {
+        "kind": "cycle",
+        "title": "Progressive rollout",
+        "caption": "A worse canary triggers an automatic rollback before most users see it.",
+        "steps": [
+          {
+            "label": "Deploy to canary",
+            "note": "Small slice of traffic"
+          },
+          {
+            "label": "Compare SLIs",
+            "note": "Against the old version"
+          },
+          {
+            "label": "Widen the slice",
+            "note": "Step by step if healthy"
+          },
+          {
+            "label": "Rollback if worse",
+            "note": "Automatic"
+          },
+          {
+            "label": "Flag on",
+            "note": "Feature flags separate deploy from release"
+          }
+        ]
+      },
       "primer": {
         "problem": "Systems mostly break when someone changes them: a deploy, a config edit, a schema migration. Shipping less often makes each release bigger and riskier. You need a way to ship often while making sure a bad change hurts few users, is noticed fast, and can be undone in minutes.",
         "picture": "Think of an Azure DevOps release with gates between stages, but driven by production health. A **canary** sends the new version a small slice of traffic and compares its SLIs with the old version; if it looks worse, an automatic **rollback** happens before most users see it. **Progressive rollout** widens the slice step by step. **Feature flags** separate deploying code from turning features on. **Toil** is the repetitive manual work, like hand-run deploys, that this automation removes.",
