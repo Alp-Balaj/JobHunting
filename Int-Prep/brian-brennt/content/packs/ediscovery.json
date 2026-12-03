@@ -9,6 +9,33 @@
       "id": "ediscovery.edrm",
       "title": "eDiscovery and the EDRM",
       "tease": "One matter, 30 million documents, 90 days. Where do 73 cents of every dollar go?",
+      "visual": {
+        "kind": "flow",
+        "title": "From data source to court",
+        "caption": "EDRM: the standard stages; teams loop back when review finds a new source.",
+        "steps": [
+          {
+            "label": "Identify and preserve",
+            "note": "Find sources, freeze them"
+          },
+          {
+            "label": "Collect",
+            "note": "Copy with a hash as proof"
+          },
+          {
+            "label": "Process",
+            "note": "Extract text, drop duplicates"
+          },
+          {
+            "label": "Review",
+            "note": "People or models label each file"
+          },
+          {
+            "label": "Produce",
+            "note": "Export the labeled set"
+          }
+        ]
+      },
       "primer": {
         "problem": "When a company is sued or investigated, it must hand the other side the relevant emails, chats and files it holds, often tens of millions of items, by a court deadline. That exchange is called discovery, or eDiscovery for electronic data. The company must also prove nothing was lost or altered, and reading everything by hand would cost a fortune.",
         "picture": "Think of an **ETL pipeline whose output gets judged in court**. Data is located and frozen at the source so nothing is purged, then copied with a hash proving it is unchanged. Next it is transformed: text extracted, scans OCR'd, duplicates dropped by hash, standard system files removed. What survives goes to review, where people or models label each document, and the labeled set is exported to the other side. The **EDRM** is simply the standard name for these stages, and teams loop back whenever review reveals a new source.",
@@ -145,6 +172,33 @@
       "id": "ediscovery.review",
       "title": "Document review",
       "tease": "A court just let GenAI make final responsiveness calls. What did the producing party have to show?",
+      "visual": {
+        "kind": "layers",
+        "title": "What each document gets",
+        "caption": "Every label is a record someone may question under oath, so its reason is stored.",
+        "layers": [
+          {
+            "label": "Responsive?",
+            "note": "Yes or no"
+          },
+          {
+            "label": "Privileged?",
+            "note": "Yes or no, senior lawyers decide"
+          },
+          {
+            "label": "Confidentiality level",
+            "note": "How tightly it is protected"
+          },
+          {
+            "label": "Issue tags",
+            "note": "Which questions it touches"
+          },
+          {
+            "label": "Reason",
+            "note": "Why the label was chosen"
+          }
+        ]
+      },
       "primer": {
         "problem": "After filtering, a law firm may still face millions of documents. Each one needs a decision: does it answer the other side's requests, does it contain legal advice we may withhold, how secret is it? Those decisions are expensive, must be consistent, and the opposing side can challenge any of them.",
         "picture": "Picture a **labeling pipeline**, like triaging work items in Azure DevOps but with legal consequences. Each document gets fields: responsive yes or no, privileged yes or no, a confidentiality level, issue tags. Lower-cost reviewers, or now an LLM, do a first pass; senior lawyers handle privilege and re-check random samples to measure how often the first pass was wrong. An email and its attachments are labeled as one unit. Every label is a record someone may question under oath, so the reason behind it is stored with it.",
@@ -280,6 +334,33 @@
       "id": "ediscovery.tar",
       "title": "TAR and CAL",
       "tease": "In 2011 two researchers showed humans miss most relevant documents. Courts listened.",
+      "visual": {
+        "kind": "cycle",
+        "title": "Continuous active learning",
+        "caption": "The model retrains after every batch and serves the likeliest-relevant files next.",
+        "steps": [
+          {
+            "label": "Label a batch",
+            "note": "Reviewers mark relevant or not"
+          },
+          {
+            "label": "Retrain",
+            "note": "Model learns from the new labels"
+          },
+          {
+            "label": "Score the rest",
+            "note": "Rank every unreviewed file"
+          },
+          {
+            "label": "Serve top-ranked",
+            "note": "Likeliest relevant go next"
+          },
+          {
+            "label": "Check the leftovers",
+            "note": "Stop when new batches run dry"
+          }
+        ]
+      },
       "primer": {
         "problem": "Keyword searches and armies of human reviewers both miss many relevant documents, and both cost a lot. Lawyers needed software that could find the relevant documents in a huge collection, with enough evidence of accuracy that a judge would accept the result.",
         "picture": "It is a **text classifier trained by the reviewers themselves**. Lawyers label some documents relevant or not; the model learns from those labels and scores the rest. In the older approach, **TAR 1.0**, an expert trains it once, then the team reviews everything above a score cutoff. In **continuous active learning** the model retrains after every batch and always serves the likeliest-relevant documents next, like a search ranking that improves with every click. You stop when new batches are nearly empty and a random check of the leftovers agrees.",
@@ -393,6 +474,33 @@
       "id": "ediscovery.validation",
       "title": "Recall, precision, elusion",
       "tease": "An 85% recall claim is fiction if your elusion sample skipped the wrong pile.",
+      "visual": {
+        "kind": "flow",
+        "title": "Estimating what you missed",
+        "caption": "Sample the whole discarded pile, not only files that matched search terms.",
+        "steps": [
+          {
+            "label": "Take the discard pile",
+            "note": "Everything not produced"
+          },
+          {
+            "label": "Sample at random",
+            "note": "Size set by confidence wanted"
+          },
+          {
+            "label": "Blind-label the sample",
+            "note": "No sight of earlier labels"
+          },
+          {
+            "label": "Measure elusion",
+            "note": "Hit rate in the sample"
+          },
+          {
+            "label": "Estimate recall",
+            "note": "Hit rate times pile size"
+          }
+        ]
+      },
       "primer": {
         "problem": "When a law firm says it found the relevant documents, the other side and the judge ask how many it missed. Nobody can read all the discarded documents to check, so the answer is estimated from samples, and a careless sample can make a weak review look good.",
         "picture": "Think of a **classifier scorecard where one cell is hidden**. You know what you produced, but not how many relevant documents hide in the pile you discarded. So a lawyer labels a random sample of that pile without seeing earlier labels; the hit rate (**elusion**) times the pile size estimates what was missed, and **recall** follows. As with an election poll, sample size depends on the confidence you want, not on the pile size. The trap: the sample must cover everything discarded, including documents that never matched search terms.",
@@ -536,6 +644,38 @@
       "id": "ediscovery.privilege",
       "title": "Privilege and defensibility",
       "tease": "Which is worse: withholding a document you should produce, or producing one you should withhold?",
+      "visual": {
+        "kind": "compare",
+        "title": "Two errors, two costs",
+        "caption": "Privilege calls are a classifier whose mistakes cost very different amounts.",
+        "columns": [
+          "Wrongly withhold",
+          "Wrongly produce"
+        ],
+        "rows": [
+          {
+            "label": "What happens",
+            "cells": [
+              "Log grows longer",
+              "Other side sees legal advice"
+            ]
+          },
+          {
+            "label": "Cost",
+            "cells": [
+              "Must defend more entries",
+              "Advice may be used against you"
+            ]
+          },
+          {
+            "label": "Safety net",
+            "cells": [
+              "Challenge and fix",
+              "Clawback and 502(d) order"
+            ]
+          }
+        ]
+      },
       "primer": {
         "problem": "A client's confidential conversations with its lawyers can be withheld from the other side, but only if they truly qualify and are handled carefully. Hand one over by mistake and the protection may be lost; withhold too much and the court grows suspicious. Every step must be provable afterwards.",
         "picture": "Treat privilege calls as a classifier whose **two errors cost very different amounts**. Wrongly withholding means a longer log to defend; wrongly producing (handing over) can let the other side read and use legal advice. Rules add a safety net: a **clawback** process to demand a document back, and a **502(d) order** saying mistakes in this case do not forfeit protection. Defensibility rests on records: hashes at every handover, and an append-only log of who or which model decided what, like a never-expiring Kafka topic replayed for a judge.",
@@ -678,6 +818,33 @@
       "id": "ediscovery.platforms",
       "title": "Platforms and the question to ask",
       "tease": "Relativity made GenAI review standard in April 2026. What is left for a consultancy to sell?",
+      "visual": {
+        "kind": "layers",
+        "title": "Where the work sits",
+        "caption": "The platform is the system of record; the work around it stays open.",
+        "layers": [
+          {
+            "label": "Messy sources",
+            "note": "Slack, Teams, phones"
+          },
+          {
+            "label": "Early analysis",
+            "note": "Before data is loaded"
+          },
+          {
+            "label": "Review platform",
+            "note": "Search, label, export, built-in AI"
+          },
+          {
+            "label": "Integrations",
+            "note": "APIs between the tools"
+          },
+          {
+            "label": "Validation and audit",
+            "note": "Designed to hold up in court"
+          }
+        ]
+      },
       "primer": {
         "problem": "Law firms do document review inside a few commercial platforms, and those platforms now include AI review as standard. A consultancy pitching AI work to these firms must know what the platforms already do, so it sells what they cannot instead of rebuilding what the client already pays for.",
         "picture": "Think of the review platform as the **SQL Server of legal work**: the system of record where documents live and are searched, labeled and exported, with its own built-in features. Relativity, Everlaw and DISCO each now ship generative AI that labels documents with a written rationale. The work around the platform stays open: getting messy sources like Slack, Teams and phones in cleanly, early analysis before data is loaded, integrations through APIs, and designing validation and audit processes that hold up in court.",

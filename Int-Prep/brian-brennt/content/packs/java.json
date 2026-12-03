@@ -9,6 +9,45 @@
       "id": "java.language",
       "title": "Java for a C# Developer",
       "tease": "Your method throws IOException and the build fails. Why does Java care when C# never does?",
+      "visual": {
+        "kind": "compare",
+        "title": "Java vs C# habits",
+        "caption": "Modern Java records and sealed types match C#; checked exceptions do not.",
+        "columns": [
+          "Java",
+          "C#"
+        ],
+        "rows": [
+          {
+            "label": "Data type",
+            "cells": [
+              "record",
+              "record class"
+            ]
+          },
+          {
+            "label": "Closed set of types",
+            "cells": [
+              "sealed interface",
+              "F# union, or sealed classes"
+            ]
+          },
+          {
+            "label": "Nullable return",
+            "cells": [
+              "Optional (an object)",
+              "T? (a language feature)"
+            ]
+          },
+          {
+            "label": "Errors",
+            "cells": [
+              "Checked exceptions in signature",
+              "Unchecked exceptions"
+            ]
+          }
+        ]
+      },
       "primer": {
         "problem": "You can read Java on day one because it looks like C#. The interview probes where it is not C#: exceptions the compiler forces you to handle, values that must define equality by hand, no nullable reference annotations, and a modern syntax (records, sealed types, pattern switch) that older Java codebases never used.",
         "picture": "Modern Java is C# with a different history. A **record** is C#'s `record class`: immutable, with generated `equals`, `hashCode` and `toString`. A **sealed interface** lists its permitted implementations, so a `switch` over it can be exhaustive like an F# union. The big conceptual difference is **checked exceptions**: part of the method signature, enforced by the compiler. **Optional** plays the role of `T?` for return values, but it is an ordinary object, not a language feature.",
@@ -134,6 +173,33 @@
       "id": "java.generics-collections",
       "title": "Generics, Collections and Streams",
       "tease": "In Java, List<String> and List<Integer> are the same class at runtime. What breaks because of it?",
+      "visual": {
+        "kind": "flow",
+        "title": "A stream pipeline",
+        "caption": "Lazy like LINQ: nothing runs until the terminal operation.",
+        "steps": [
+          {
+            "label": "Source",
+            "note": "A collection or array"
+          },
+          {
+            "label": "filter",
+            "note": "Where in LINQ"
+          },
+          {
+            "label": "map",
+            "note": "Select in LINQ"
+          },
+          {
+            "label": "collect",
+            "note": "Terminal step, e.g. groupingBy"
+          },
+          {
+            "label": "Result runs now",
+            "note": "Earlier steps were lazy"
+          }
+        ]
+      },
       "primer": {
         "problem": "Backend code is mostly moving collections of data through transformations: filter orders, group by customer, sum totals. In Java you do it with the collections library and streams. Interviewers check you know which list or map to pick, which collections you may not modify, and how streams differ from the LINQ you already write.",
         "picture": "Streams are LINQ to Objects with stricter rules. `filter` is `Where`, `map` is `Select`, `flatMap` is `SelectMany`, and **collectors** like `groupingBy` replace `GroupBy` and `ToDictionary`. Both are lazy until a terminal operation runs. The difference underneath is **type erasure**: .NET generics exist at runtime, so `List<int>` stores raw ints; Java generics are checked by the compiler, then erased, so `List<Integer>` holds boxed objects and the runtime cannot tell `List<String>` from `List<Integer>`.",
@@ -255,6 +321,33 @@
       "id": "java.jvm",
       "title": "The JVM, GC and Containers",
       "tease": "Your container has 2 GB, yet the JVM throws OutOfMemoryError at half a gigabyte. Who decided that?",
+      "visual": {
+        "kind": "layers",
+        "title": "Container memory is more than heap",
+        "caption": "Metaspace, stacks, buffers and JIT cache all count against the limit.",
+        "layers": [
+          {
+            "label": "Heap",
+            "note": "Garbage collected objects"
+          },
+          {
+            "label": "Metaspace",
+            "note": "Class metadata"
+          },
+          {
+            "label": "Thread stacks",
+            "note": "One per platform thread"
+          },
+          {
+            "label": "Direct buffers",
+            "note": "Memory outside the heap"
+          },
+          {
+            "label": "JIT code cache",
+            "note": "Compiled hot methods"
+          }
+        ]
+      },
       "primer": {
         "problem": "A Java service in production runs inside a Docker container with a memory limit. If you do not understand how the JVM sizes its heap, chooses a garbage collector and reports memory errors, you will either waste most of the container or have Kubernetes kill it, and you will not know which.",
         "picture": "The JVM is the CLR's sibling. `javac` compiles to **bytecode** (like IL) in `.class` files packed into a JAR (like an assembly); at runtime the **JIT** compiles hot methods to machine code, in tiers, like .NET tiered compilation. The **heap** is garbage collected by a pluggable collector you choose with a flag. Not all memory is heap: **Metaspace** (class metadata), thread stacks, direct buffers and the JIT's code cache count against the container limit too.",
@@ -381,6 +474,45 @@
       "id": "java.concurrency",
       "title": "Concurrency and Virtual Threads",
       "tease": "Java has no async/await, yet it handles a million blocking requests. Where did the callbacks go?",
+      "visual": {
+        "kind": "compare",
+        "title": "Platform vs virtual threads",
+        "caption": "A virtual thread unmounts on blocking I/O so its carrier runs another one.",
+        "columns": [
+          "Platform thread",
+          "Virtual thread"
+        ],
+        "rows": [
+          {
+            "label": "Backed by",
+            "cells": [
+              "One OS thread",
+              "JVM, on a few carriers"
+            ]
+          },
+          {
+            "label": "When blocked on I/O",
+            "cells": [
+              "Thread sits idle",
+              "Unmounts, carrier moves on"
+            ]
+          },
+          {
+            "label": "Code style",
+            "cells": [
+              "Plain blocking",
+              "Plain blocking, no colouring"
+            ]
+          },
+          {
+            "label": "Compares to .NET",
+            "cells": [
+              "Thread-pool thread",
+              "await, done by the runtime"
+            ]
+          }
+        ]
+      },
       "primer": {
         "problem": "A backend service spends most of its time waiting for databases and other services. In C# you free the thread with async/await. Java took a different route: keep writing ordinary blocking code and make threads cheap. Interviewers want to know that model, its older alternative CompletableFuture, and the traps in both.",
         "picture": "A **platform thread** is an OS thread, like a .NET thread-pool thread. A **virtual thread** is a lightweight thread the JVM schedules onto a few **carrier threads**: when it blocks on I/O, the JVM unmounts it and the carrier runs another one. It is what `await` does, done by the runtime instead of the compiler, so there is no function colouring. **CompletableFuture** is Java's `Task`: chain with `thenApply` and `thenCompose`, combine with `allOf`. An **ExecutorService** is the thread pool you submit work to.",
@@ -508,6 +640,33 @@
       "id": "java.spring-boot",
       "title": "Spring Boot: DI and Configuration",
       "tease": "You never registered a DataSource, yet Spring Boot built one. What else did it decide for you?",
+      "visual": {
+        "kind": "flow",
+        "title": "How a bean gets registered",
+        "caption": "Component scanning and auto-configuration fill the ApplicationContext.",
+        "steps": [
+          {
+            "label": "Start the app",
+            "note": "Boot builds the context"
+          },
+          {
+            "label": "Component scan",
+            "note": "Finds @Service, @Repository"
+          },
+          {
+            "label": "@Bean methods",
+            "note": "Register the rest"
+          },
+          {
+            "label": "Auto-configuration",
+            "note": "Adds beans by classpath clues"
+          },
+          {
+            "label": "Inject",
+            "note": "Beans wired into constructors"
+          }
+        ]
+      },
       "primer": {
         "problem": "Almost every Java backend posting means Spring Boot. It wires the application, reads configuration, serves HTTP and exposes health checks. Interviewers expect you to explain how a bean comes to exist, why the defaults appeared, how configuration varies per environment, and how the service reports health to Kubernetes.",
         "picture": "Spring Boot is ASP.NET Core with more conventions. The **ApplicationContext** is the `IServiceProvider`; a **bean** is a registered service. Instead of `builder.Services.Add...` calls, classes annotated `@Service` or `@Repository` are found by **component scanning**, and `@Bean` methods register the rest. **Auto-configuration** is a library of conditional registrations: put a JDBC driver on the classpath and a DataSource bean appears unless you define your own. `@ConfigurationProperties` is `IOptions<T>`; **profiles** are `ASPNETCORE_ENVIRONMENT`.",
@@ -629,6 +788,33 @@
       "id": "java.persistence",
       "title": "JPA, Hibernate and @Transactional",
       "tease": "You annotated the method @Transactional and nothing rolled back. The annotation was never seen. Why?",
+      "visual": {
+        "kind": "cycle",
+        "title": "A transaction around a call",
+        "caption": "The @Transactional proxy opens and commits; changes are written at flush.",
+        "steps": [
+          {
+            "label": "Call hits the proxy",
+            "note": "Wrapper around your bean"
+          },
+          {
+            "label": "Open transaction",
+            "note": "Persistence context starts"
+          },
+          {
+            "label": "Your method runs",
+            "note": "Loaded entities are tracked"
+          },
+          {
+            "label": "Flush",
+            "note": "Changes written, no explicit save"
+          },
+          {
+            "label": "Commit",
+            "note": "Transaction ends"
+          }
+        ]
+      },
       "primer": {
         "problem": "Java services store data through JPA, almost always with Hibernate underneath. It looks like EF Core and hides the same dangers: queries fired in loops, data loaded after the connection closed, and transactions that silently do not apply. These are the persistence bugs interviewers ask about because everyone has shipped them.",
         "picture": "JPA is the specification, Hibernate the implementation, like EF Core being both at once. An `@Entity` is an EF entity. The **EntityManager** and its **persistence context** are the `DbContext` and its change tracker: loaded entities are tracked, and changes are written at **flush**, normally at commit, with no explicit save. Spring Data JPA repositories are generated `DbSet` wrappers. `@Transactional` is applied by a **proxy** that wraps your bean and opens and commits the transaction around each call that passes through it.",
