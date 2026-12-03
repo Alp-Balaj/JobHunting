@@ -21,6 +21,7 @@ One JSON file per content pack, in `content/packs/`: `<tier>.json`, or `<tier>.<
         "sketch": "optional, <= 12 lines ASCII diagram of the picture. Omit the key if none.",
         "terms": [ { "term": "ReAct", "def": "8-25 words. One plain sentence defining a term the lesson or cards use." } ]   // 3-7 entries, the words a newcomer would trip on
       },
+      "visual": { "kind": "flow", "title": "...", "caption": "...", "steps": [ { "label": "...", "note": "..." } ] },   // optional, see "Visual" below
       "lesson": {
         "body": "150-300 words. Plain prose, paragraphs separated by a blank line. Inline **bold** and `code` allowed, nothing else. Teach the actual mechanism, not a definition list. Where it helps, map to what the learner already knows: C#, .NET, Angular, Azure DevOps, Elasticsearch, Kafka, SQL Server.",
         "snippet": "optional, <= 24 lines. Real code (Python/HCL/TSX/JSON/bash) or an ASCII diagram. Omit the key if none.",
@@ -61,6 +62,20 @@ One JSON file per content pack, in `content/packs/`: `<tier>.json`, or `<tier>.<
 }
 ```
 
+Visual (optional `node.visual`, one per node, for learners who skim)
+
+One small picture of the node's core mechanism, drawn by the app. Pick the kind that explains it: `flow` for a pipeline or request path, `cycle` for a loop (ReAct, reconcile), `compare` for an A-versus-B decision, `layers` for an architecture, `bars` for magnitudes. Stay consistent with the lesson and use only words the primer has introduced. `primer.sketch` is separate and stays.
+
+| kind | extra keys | size |
+| --- | --- | --- |
+| `flow` | `steps: [{label, note}]` | 3-6 steps |
+| `cycle` | `steps: [{label, note}]` | 3-6 steps, the last leads back to the first |
+| `layers` | `layers: [{label, note}]` | 3-5 layers, listed top to bottom |
+| `compare` | `columns: [..]`, `rows: [{label, cells: [..]}]` | 2-3 columns, 3-5 rows, one cell per column |
+| `bars` | `unit`, `items: [{label, value}]` | 2-8 items; value a number >= 0 |
+
+Every kind also has `title` (<= 40 chars) and `caption` (<= 120 chars). Limits: `label` and column names <= 24 chars, `note` and cells <= 50 chars, `unit` <= 12 chars. `bars` only with real, defensible numbers, or clearly illustrative orders of magnitude (say so in the caption). `validate.js` enforces all of this.
+
 Rules
 - Every id unique and prefixed as shown. Card/explain/scenario ids use the node id as prefix.
 - `mc` has 3-5 options; `answer` is the index. Distractors must be plausible, never jokes.
@@ -69,4 +84,4 @@ Rules
 - Primers come before the detail: define every term the lesson or cards rely on that a newcomer would not know, unless an earlier node in the same tier already defined it.
 - Cliffhanger teases: "What happens to your DB password when Terraform state leaks?" not "Terraform state basics".
 - No placeholder teases: `validate.js` rejects `tier.tease` and every node `tease` that contains the word TODO, TBD or FIXME (whole word, any case).
-- Run `node content/validate.js content/packs/<file>.json` until it prints OK. Card, explain, scenario and boss ids must be unique across every pack, not only within one (`profile/test.mjs` checks).
+- Run `node content/validate.js content/packs/<file>.json` until it prints OK; `node content/validate.js` with no file checks every finished pack. Card, explain, scenario and boss ids must be unique across every pack, not only within one (`profile/test.mjs` checks).
