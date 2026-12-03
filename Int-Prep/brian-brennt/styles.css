@@ -128,7 +128,7 @@ main {
   .tabbar { left: 0; right: auto; top: 0; bottom: 0; width: 200px; padding: 72px var(--s3) var(--s4); border-top: 0; border-right: 1px solid var(--line); background: var(--bg); backdrop-filter: none; }
   .tabbar-inner { flex-direction: column; gap: var(--s1); max-width: none; }
   .tab-wrap { flex: none; }
-  .tab { flex-direction: row; justify-content: flex-start; gap: var(--s3); padding: 10px 12px; font-size: var(--t-md); width: 100%; }
+  .tab { flex-direction: row; justify-content: flex-start; gap: var(--s3); padding: 10px 12px; min-height: 44px; font-size: var(--t-md); width: 100%; }
   .tab.active { background: var(--surface); box-shadow: inset 3px 0 0 var(--accent); }
   .tab-badge { top: 10px; left: auto; right: 12px; }
   .toast { bottom: var(--s5) !important; }
