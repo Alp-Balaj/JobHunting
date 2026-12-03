@@ -169,29 +169,22 @@
       "title": "Prometheus metrics and cardinality",
       "tease": "One innocent user_id label took the monitoring server down. How does a label do that?",
       "visual": {
-        "kind": "flow",
-        "title": "From app to graph",
-        "caption": "Each unique label combination is its own time series.",
-        "steps": [
+        "kind": "bars",
+        "title": "Labels multiply series",
+        "caption": "The lesson example: 20 routes x 5 status codes x 30 pods. Add user_id and it explodes.",
+        "unit": "series",
+        "items": [
           {
-            "label": "App exposes /metrics",
-            "note": "Counters and gauges"
+            "label": "route only",
+            "value": 20
           },
           {
-            "label": "Prometheus scrapes",
-            "note": "About every 15 seconds"
+            "label": "+ status code",
+            "value": 100
           },
           {
-            "label": "Stored as series",
-            "note": "One per label combination"
-          },
-          {
-            "label": "PromQL query",
-            "note": "Rates and percentiles"
-          },
-          {
-            "label": "Graph or alert",
-            "note": "What you see"
+            "label": "+ pod",
+            "value": 3000
           }
         ]
       },
