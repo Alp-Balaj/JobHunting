@@ -679,12 +679,13 @@ function renderTopic() {
   <section class="panel" style="--tc:${tc}">
     <div class="panel-head"><h2>Lessons</h2><span class="small muted num">${t.nodes.filter(n => S.lessons[n]).length}/${t.nodes.length} read</span></div>
     <div class="path nodes">
-      ${t.nodes.map(nid => { const n = C.nodeById[nid]; const u = nodeUnlocked(n); const p = nodeProgress(n); const done = p.total > 0 && p.seen === p.total;
+      ${(() => { let lk = 0; const nLocked = t.nodes.filter(nid => !nodeUnlocked(C.nodeById[nid])).length; return t.nodes.map(nid => { const n = C.nodeById[nid]; const u = nodeUnlocked(n); const p = nodeProgress(n); const done = p.total > 0 && p.seen === p.total;
+        if (!u) { lk++; if (lk > 3) return lk === 4 ? `<div class="node-more small muted">${V.icon('lock', 'sm')} +${nLocked - 3} more locked</div>` : ''; return `<button class="node locked compact" data-node="${n.id}" aria-disabled="true">${V.icon('lock', 'sm')}<span class="t">${esc(n.tease)}</span></button>`; }
         return `<button class="node${u ? '' : ' locked'}${done ? ' done' : ''}" data-node="${n.id}" ${u ? '' : 'aria-disabled="true"'}>
           <div class="ring">${ring(p.seenF, p.stableF, 44, t.id)}${!u ? V.icon('lock') : done ? V.icon('check') : ''}</div>
           <div class="body"><div class="t">${u ? esc(n.title) : esc(n.tease)}</div>
           ${u ? `<div class="d num">${p.seen}/${p.total} seen · ${p.stable} stable${S.lessons[n.id] ? ' · lesson read' : ''}</div>` : `<div class="lock">${V.icon('lock', 'sm')} ${esc(n.title)} · opens after ${esc(prevNode(n).title)}</div>`}</div>
-        </button>`; }).join('')}
+        </button>`; }).join(''); })()}
     </div>
     <div class="legend"><span><i style="background:var(--tc)"></i>seen</span><span><i style="background:var(--good)"></i>stable (right on two days)</span></div>
   </section>
@@ -902,8 +903,8 @@ function renderStories() {
   </section>
   <section class="panel"><div class="stack">
     ${stories.map(s => { const st = storyStatus(s.id); const d = ST.items[s.id]; const due = d?.situation && (!d.due || d.due <= endOfToday());
-      return `<div class="story"><div class="st"><div class="row" style="gap:8px"><i class="dot ${st.cls}"></i><b>${esc(s.title)}</b>${due ? '<span class="pill">due</span>' : ''}</div><div class="b">${esc(s.brief)}</div><div class="hint">${st.label}${d?.ratings?.length ? ` · drilled ${d.ratings.length}×` : ''}</div></div>
-        <div class="row" style="gap:6px"><button class="btn small" data-story-edit="${s.id}">${d?.situation ? 'Edit' : 'Write'}</button>${d?.situation ? `<button class="btn primary small" data-story-drill="${s.id}">Drill</button>` : ''}</div></div>`; }).join('')}
+      return `<div class="story"><div class="st"><div class="row" style="gap:8px"><b>${esc(s.title)}</b>${due ? '<span class="pill">due</span>' : ''}</div><div class="b">${esc(s.brief)}</div><div class="hint">${st.label}${d?.ratings?.length ? ` · drilled ${d.ratings.length}×` : ''}</div></div>
+        <div class="row" style="gap:6px">${d?.situation ? '' : '<span class="pill st-pill">Not written</span>'}<button class="btn small" data-story-edit="${s.id}">${d?.situation ? 'Edit' : 'Write'}</button>${d?.situation ? `<button class="btn primary small" data-story-drill="${s.id}">Drill</button>` : ''}</div></div>`; }).join('')}
   </div></section>
   ${C.stories?.extra ? `<section class="panel"><div class="eyebrow">Also ready</div><h3>${esc(C.stories.extra.title)}</h3><p class="small muted" style="margin-top:4px">${esc(C.stories.extra.note)}</p></section>` : ''}`;
 }
@@ -977,7 +978,7 @@ function renderStats() {
   const heat = lastDays(119).map(k => ({ date: k, n: S.days[k]?.answered || 0, today: k === t, label: parseDate(k).toLocaleDateString([], { month: 'short', day: 'numeric' }) }));
   const items = activeItems(); const nNew = items.filter(id => !seen(id)).length, nStable = items.filter(stable).length, nLearn = items.length - nNew - nStable;
   const fc = forecastChart(14); const p = pace(); const tiers = playedTiers(); const days14 = lastDays(14);
-  const row = (name, tid, pts, val, o, need) => { const n = pts.filter(v => v != null).length; return `<div class="stat-row"><div class="sn">${esc(name)}</div>${n < 3 ? `<div class="trend-one"><span class="num big">${val}</span><span class="hint">${n ? `${n} so far. ` : ''}needs ${need} for a trend</span></div>` : `<div class="trend-line">${V.spark(pts, { ...o, color: tierColor(tid) })}<span class="num small">${val}</span></div>`}</div>`; };
+  const row = (name, tid, pts, val, o, need) => { const n = pts.filter(v => v != null).length; const [need0, ...needU] = need.split(' '); const more = Math.max(1, +need0 - n); return `<div class="stat-row"><div class="sn">${esc(name)}</div>${n < 3 ? `<div class="trend-one"><span class="num big">${val}</span><span class="hint">${more} more ${needU.join(' ').replace(/s$/, more === 1 ? '' : 's')} to show a trend</span></div>` : `<div class="trend-line">${V.spark(pts, { ...o, color: tierColor(tid) })}<span class="num small">${val}</span></div>`}</div>`; };
   return `
   <section class="panel">
     <div class="panel-head"><h2>Trends</h2><span class="small muted">all time</span></div>
