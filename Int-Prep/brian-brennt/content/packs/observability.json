@@ -9,6 +9,42 @@
       "id": "observability.signals",
       "title": "Logs, metrics, traces: which one?",
       "tease": "Your logs say 'timeout' 4,000 times. Which request was it, and in which service?",
+      "visual": {
+        "kind": "compare",
+        "title": "Three signals, three jobs",
+        "caption": "Metrics say that, traces say where, logs say why; the trace id links them.",
+        "columns": [
+          "Metrics",
+          "Traces",
+          "Logs"
+        ],
+        "rows": [
+          {
+            "label": "Answers",
+            "cells": [
+              "That it is wrong",
+              "Where it is slow",
+              "Why it happened"
+            ]
+          },
+          {
+            "label": "Looks like",
+            "cells": [
+              "Numbers over time",
+              "One request's itinerary",
+              "Detailed diary lines"
+            ]
+          },
+          {
+            "label": "Cost",
+            "cells": [
+              "Cheap",
+              "Moderate",
+              "Highest volume"
+            ]
+          }
+        ]
+      },
       "primer": {
         "problem": "When a user says the export button hangs, you need to find their request among millions, follow it across the API, the queue and the worker, and see whether it is one unlucky user or everyone. Without planned telemetry you are grepping text files on five machines and guessing.",
         "picture": "Three signals, three jobs. **Metrics** are cheap numbers over time, like the counters in Windows Performance Monitor: they tell you *that* something is wrong. **Traces** are the request's itinerary across services, like a SQL Server execution plan for a whole distributed call: they tell you *where*. **Logs** are the detailed diary lines, like `ILogger` output: they tell you *why*. The **trace id** stamped on every log line is the thread that ties them together.",
@@ -132,6 +168,33 @@
       "id": "observability.metrics",
       "title": "Prometheus metrics and cardinality",
       "tease": "One innocent user_id label took the monitoring server down. How does a label do that?",
+      "visual": {
+        "kind": "flow",
+        "title": "From app to graph",
+        "caption": "Each unique label combination is its own time series.",
+        "steps": [
+          {
+            "label": "App exposes /metrics",
+            "note": "Counters and gauges"
+          },
+          {
+            "label": "Prometheus scrapes",
+            "note": "About every 15 seconds"
+          },
+          {
+            "label": "Stored as series",
+            "note": "One per label combination"
+          },
+          {
+            "label": "PromQL query",
+            "note": "Rates and percentiles"
+          },
+          {
+            "label": "Graph or alert",
+            "note": "What you see"
+          }
+        ]
+      },
       "primer": {
         "problem": "You need to know, every few seconds, how many requests each endpoint serves, how many fail and how long they take, across dozens of instances, cheaply enough to keep for months. You also need to avoid a metrics bill or memory blow-up caused by one careless line of code.",
         "picture": "Prometheus **scrapes**: every 15 seconds or so it calls `/metrics` on each instance and stores the numbers. Each unique combination of metric name plus **labels** is its own **time series**, like each distinct `GROUP BY` row in SQL Server becoming its own table. `http_requests_total{route=\"/orders\",status=\"500\"}` is one series. Add a label with a million values and you created a million tables. Queries in **PromQL** then compute rates and percentiles across those series.",
@@ -262,6 +325,33 @@
       "id": "observability.tracing",
       "title": "Tracing with OpenTelemetry",
       "tease": "The trace stops dead at the Kafka topic. Where did the request go?",
+      "visual": {
+        "kind": "flow",
+        "title": "One trace across services",
+        "caption": "The traceparent header carries ids from service to service.",
+        "steps": [
+          {
+            "label": "Request enters",
+            "note": "Root span starts"
+          },
+          {
+            "label": "traceparent header",
+            "note": "Ids forwarded downstream"
+          },
+          {
+            "label": "Child spans",
+            "note": "Each timed, with attributes"
+          },
+          {
+            "label": "Collector",
+            "note": "Batches, filters, samples"
+          },
+          {
+            "label": "Backend",
+            "note": "Shows the span tree"
+          }
+        ]
+      },
       "primer": {
         "problem": "One user click becomes an HTTP call, a database query, a Kafka message and work in another service minutes later. When it is slow or fails, you need to see the whole chain with timings, from any vendor's tooling, without rewriting code when the company changes monitoring provider.",
         "picture": "A **trace** is a tree of **spans**; each span is a timed operation with attributes, like one node of a SQL Server execution plan but spanning services. In .NET a span is a `System.Diagnostics.Activity`. Ids travel between services in the W3C **traceparent** header, the way you would forward a header in an `HttpClient` `DelegatingHandler`. For Kafka the same header rides in message headers. **OpenTelemetry** is the vendor-neutral SDK and wire format (OTLP); the **Collector** is a relay that batches, filters, samples and forwards to any backend.",
@@ -389,6 +479,33 @@
       "id": "observability.alerting",
       "title": "Alerts, SLOs and burn rates",
       "tease": "CPU hit 95% at 3 a.m. and no user noticed. Should that alert have woken you?",
+      "visual": {
+        "kind": "cycle",
+        "title": "Spending the error budget",
+        "caption": "Alert on how fast the budget burns, not on CPU.",
+        "steps": [
+          {
+            "label": "Set the SLO",
+            "note": "For example 99.9% over 30 days"
+          },
+          {
+            "label": "Budget exists",
+            "note": "0.1%, about 43 minutes"
+          },
+          {
+            "label": "Measure burn rate",
+            "note": "How fast it is being spent"
+          },
+          {
+            "label": "Fast burn pages",
+            "note": "Slow burn opens a ticket"
+          },
+          {
+            "label": "Dashboards show causes",
+            "note": "For the person paged"
+          }
+        ]
+      },
       "primer": {
         "problem": "Teams page on everything: CPU, memory, every exception. On-call gets fifty alerts a night, learns to ignore them, and misses the one that matters. You need alerts that fire only when users are being hurt and are worth waking a human for.",
         "picture": "Think of a **service level objective** as a budget, like a sprint capacity. 'Ninety-nine point nine percent of export requests succeed over 30 days' leaves an **error budget** of 0.1%, about 43 minutes of full outage a month. Instead of alerting on CPU (a cause), you alert on how fast you are spending that budget (a symptom). Spending a month's budget in two days pages someone; slow leaks become a ticket. Dashboards then show causes for the human who was paged.",
@@ -511,6 +628,33 @@
       "id": "observability.agents",
       "title": "Observing async jobs and LLM agents",
       "tease": "A 40-minute generation job: one trace or forty? And who is paying for the tokens?",
+      "visual": {
+        "kind": "flow",
+        "title": "An agent run as a trace",
+        "caption": "Spans for model and tool calls carry token counts; prompt text is opt-in.",
+        "steps": [
+          {
+            "label": "Job enqueued",
+            "note": "Timing starts"
+          },
+          {
+            "label": "Waits in queue",
+            "note": "Queue time measured"
+          },
+          {
+            "label": "Agent run",
+            "note": "One trace for the run"
+          },
+          {
+            "label": "Model and tool spans",
+            "note": "gen_ai.usage tokens, cost"
+          },
+          {
+            "label": "Finish",
+            "note": "Outcome recorded"
+          }
+        ]
+      },
       "primer": {
         "problem": "Long-running jobs and LLM agents fail in ways a request dashboard misses: a job sits in a queue for an hour, an agent loops on a tool twenty times, a prompt change doubles the token bill, or a trace quietly stores a customer's document. You need to see progress, cost and quality without leaking data.",
         "picture": "Treat a job like a Kafka message's life: enqueue, wait, run, finish, each with its own timing. An agent run is a trace whose spans are model calls and tool calls, much like an execution plan where each operator shows its cost, except here the cost is **tokens** and money. OpenTelemetry's **GenAI semantic conventions** name the attributes (`gen_ai.usage.input_tokens`, `gen_ai.request.model`) so any backend understands them. Prompt and response text is opt-in, like turning on sensitive data logging in EF Core: off by default.",
