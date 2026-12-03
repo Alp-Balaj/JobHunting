@@ -44,6 +44,29 @@
           }
         ]
       },
+      "visual": {
+        "kind": "cycle",
+        "title": "The agent loop",
+        "caption": "Every pattern fences this same loop in; ReAct is the plain version.",
+        "steps": [
+          {
+            "label": "Think",
+            "note": "Model picks the next action"
+          },
+          {
+            "label": "Act",
+            "note": "Your code runs the tool"
+          },
+          {
+            "label": "Observe",
+            "note": "Result is added to context"
+          },
+          {
+            "label": "Check stop",
+            "note": "Done, or out of steps?"
+          }
+        ]
+      },
       "lesson": {
         "body": "An agent is a loop: a model picks the next action, your code executes it, the observation goes back into context, and this repeats until a stop condition fires. Every named pattern is a way of constraining that loop.\n\n**ReAct** (Reason + Act, Yao et al. 2022) is the baseline. The model emits a thought and a tool call, you run the tool, append the result, and call the model again. It is flexible and cheap to build, but every step is a full model call over a growing context, so cost and latency scale with trajectory length, and nothing stops it circling except a step budget.\n\n**Planner-executor** splits the work. One expensive call produces a plan (ordered steps with dependencies), cheaper executors run each step, and a re-planning call happens only when a step fails. You pay for one reasoning call instead of N. It suits multi-document jobs such as 'summarise these 40 depositions and cross-reference every date'.\n\n**Supervisor with workers** is the multi-agent version: a supervisor routes to specialised workers, each with its own prompt and a small tool set, and decides when the job is done. LangGraph models the supervisor as a node with conditional edges; CrewAI calls it `Process.hierarchical` with a `manager_llm`. Narrow tool sets per worker are the main reason this beats one agent holding 30 tools.\n\n**Router** is the cheapest pattern: a classification call (often a small model) picks one of several fixed pipelines. There is no loop at all.\n\nAnthropic's 'Building effective agents' guidance is the rule of thumb interviewers expect: start with a workflow (fixed code path, model inside the steps) and add agency only where the path genuinely cannot be known up front. It is the difference between an Azure DevOps pipeline with conditions and letting the model write the YAML at runtime.",
         "snippet": "ReAct loop                      Supervisor / workers\n----------                      --------------------\n  +-> model: thought + tool ->+     user -> supervisor\n  |                           |              |  routes\n  |   observation <- tool  <--+       +------+------+\n  |                                   v      v      v\n  +--- repeat until final answer   search  draft  review\n       or step budget hit          (3 tools)(2)   (1)\n                                      \\     |     /\n                                   supervisor decides done",
@@ -220,6 +243,33 @@
           }
         ]
       },
+      "visual": {
+        "kind": "flow",
+        "title": "One tool call, end to end",
+        "caption": "The model only asks. Your code validates and runs.",
+        "steps": [
+          {
+            "label": "Send tool menu",
+            "note": "Names, descriptions, JSON Schemas"
+          },
+          {
+            "label": "Model asks",
+            "note": "\"Call this tool with these args\""
+          },
+          {
+            "label": "You validate",
+            "note": "Check args against the schema"
+          },
+          {
+            "label": "You run it",
+            "note": "Your code does the real work"
+          },
+          {
+            "label": "Send result back",
+            "note": "Model carries on with it"
+          }
+        ]
+      },
       "lesson": {
         "body": "Tool calling is structured output with a contract. You send the model a list of tool definitions, each a name, a description and a JSON Schema for its arguments. The model never executes anything: it returns a message that says 'call this tool with these arguments', your code runs it, and you send the result back as the next message. On Bedrock's Converse API that is `toolConfig.tools[].toolSpec` with `inputSchema.json`; the response has `stopReason: \"tool_use\"` and a `toolUse` block with `toolUseId`, `name` and `input`; you reply with a `toolResult` block carrying the same `toolUseId`, a `content` array (`json` or `text`) and an optional `status: \"error\"`. `toolChoice` is `auto` (default), `any` (must call something) or `tool` (must call this one); the API reference documents `tool` for Anthropic Claude and Amazon Nova only, `any` also varies by model, and an unsupported value fails the call with a `ValidationException` rather than falling back to `auto`.\n\nTreat model output as untrusted input from a client you do not control, exactly like a request body hitting a .NET minimal API. Validate arguments against the schema (Pydantic in Python, data annotations or FluentValidation in C#) before executing. On validation failure do not throw to the user: return a tool result with `status: \"error\"` and a readable message, because the model can read it and self-correct. Cap retries at two or three, then escalate or fail closed.\n\nIdempotency matters because agents retry. A tool that files a document, sends an email or creates a ticket must accept an idempotency key (derived from `toolUseId`, or thread plus step) so a retried call is a no-op, the same way you design a Kafka consumer for at-least-once delivery. Keep tools coarse and few: five to fifteen well-described tools beat forty thin wrappers, and the description is the prompt. In MCP the same contract appears as `inputSchema`, `outputSchema` and `isError`.",
         "snippet": "tool_config = {\"tools\": [{\"toolSpec\": {\n  \"name\": \"search_matter_docs\",\n  \"description\": \"Full-text search within ONE matter. Returns up to 20 hits.\",\n  \"inputSchema\": {\"json\": {\n    \"type\": \"object\",\n    \"properties\": {\n      \"matter_id\": {\"type\": \"string\", \"pattern\": \"^M-[0-9]{6}$\"},\n      \"query\": {\"type\": \"string\", \"maxLength\": 500}},\n    \"required\": [\"matter_id\", \"query\"],\n    \"additionalProperties\": False}}}}]}\n\nresp = bedrock.converse(modelId=MODEL, messages=msgs, toolConfig=tool_config)\nif resp[\"stopReason\"] == \"tool_use\":\n    for block in resp[\"output\"][\"message\"][\"content\"]:\n        if \"toolUse\" in block:\n            call = block[\"toolUse\"]\n            try:\n                args = SearchArgs.model_validate(call[\"input\"])   # pydantic\n                result = {\"toolUseId\": call[\"toolUseId\"],\n                          \"content\": [{\"json\": run_search(args)}]}\n            except ValidationError as e:\n                result = {\"toolUseId\": call[\"toolUseId\"], \"status\": \"error\",\n                          \"content\": [{\"text\": f\"Invalid arguments: {e}\"}]}\n            msgs.append({\"role\": \"user\", \"content\": [{\"toolResult\": result}]})",
@@ -387,6 +437,29 @@
           {
             "term": "recursion_limit",
             "def": "The maximum number of steps one run may take before LangGraph stops it with an error."
+          }
+        ]
+      },
+      "visual": {
+        "kind": "layers",
+        "title": "LangGraph pieces",
+        "caption": "A flowchart of functions over one shared state, saved after each step.",
+        "layers": [
+          {
+            "label": "Graph",
+            "note": "Nodes and edges, compiled once"
+          },
+          {
+            "label": "Nodes",
+            "note": "Plain functions returning changes"
+          },
+          {
+            "label": "State + reducers",
+            "note": "Shared object; reducers merge updates"
+          },
+          {
+            "label": "Checkpointer",
+            "note": "Snapshot per step, keyed by thread_id"
           }
         ]
       },
@@ -587,6 +660,29 @@
           }
         ]
       },
+      "visual": {
+        "kind": "layers",
+        "title": "CrewAI structure",
+        "caption": "Work is staffed like a case: roles, tasks, then a crew runs them.",
+        "layers": [
+          {
+            "label": "Flow",
+            "note": "Event-driven wrapper around crews"
+          },
+          {
+            "label": "Crew",
+            "note": "Runs tasks in order or via manager"
+          },
+          {
+            "label": "Task",
+            "note": "Work item with an expected output"
+          },
+          {
+            "label": "Agent",
+            "note": "Role, goal, backstory, tools"
+          }
+        ]
+      },
       "lesson": {
         "body": "CrewAI models work as a crew of role-played agents executing tasks. An `Agent` needs `role`, `goal` and `backstory` (all three required; they become the system prompt), plus `tools`, an `llm`, and guards: `max_iter` (default 20 iterations of the tool loop), `max_rpm`, `max_execution_time`, and `allow_delegation` (default `False`). A `Task` has `description`, `expected_output`, an `agent`, optional `context=[other_tasks]` to receive their outputs, and `output_pydantic` or `output_json` for typed results. A `Crew` runs tasks with `Process.sequential` (default) or `Process.hierarchical`, which needs a `manager_llm` or `manager_agent` that delegates and validates. With delegation on, agents receive two extra tools, 'Delegate work to coworker' and 'Ask question to coworker'. The documented failure is the delegation loop, two agents passing work back and forth; the fix is a clear hierarchy with specialists set to `allow_delegation=False`. `kickoff()` returns a `CrewOutput` with `raw`, `pydantic`, `json_dict`, `tasks_output` and `token_usage`.\n\n**Flows** are the control layer: a `Flow[State]` class with Pydantic state and `@start()`, `@listen()`, `@router()`, `or_()` and `and_()` decorators, event-driven rather than graph-declared. Crews are called inside flow steps. `@persist` (default `SQLiteFlowPersistence`) saves state per step and `kickoff(inputs={\"id\": ...})` resumes; `@human_feedback` (1.8.0+) pauses for input. **MCP** is native: `Agent(mcps=[MCPServerStdio(...), MCPServerHTTP(...)])` or string references, with tool filters; only MCP tools are mapped, not resources or prompts.\n\nWhere it strains: the agent's inner loop is a black box compared with a LangGraph node, hierarchical mode is non-deterministic, persistence is step-granular rather than mid-task, and anonymous telemetry is on by default (opt out before a law-firm engagement). It is independent of LangChain, supports Python 3.10 to 3.13, and is at 1.15.x as of October 2026. Choose it when readability for non-engineers and speed matter more than fine control.",
         "snippet": "from crewai import Agent, Task, Crew, Process\nfrom crewai.flow.flow import Flow, start, listen, router\nfrom crewai.mcp import MCPServerHTTP\n\nresearcher = Agent(role=\"Matter researcher\", goal=\"Find the governing documents\",\n    backstory=\"Paralegal with 10 years in commercial litigation\",\n    mcps=[MCPServerHTTP(url=\"https://gw.example.com/mcp\")],   # native MCP\n    allow_delegation=False, max_iter=8, max_rpm=30)\ndrafter = Agent(role=\"Drafter\", goal=\"Write a 1-page memo\", backstory=\"Associate\",\n    allow_delegation=False, max_iter=5)\n\nresearch = Task(description=\"Find all documents about {topic} in matter {matter}\",\n    expected_output=\"Bullet list with doc IDs\", agent=researcher)\nmemo = Task(description=\"Draft memo from research\", expected_output=\"Markdown memo\",\n    agent=drafter, context=[research])\n\ncrew = Crew(agents=[researcher, drafter], tasks=[research, memo],\n            process=Process.sequential, max_rpm=60)\n\nclass IntakeFlow(Flow):\n    @start()\n    def classify(self):      return classify_email(self.state[\"email\"])\n    @router(classify)\n    def route(self, kind):   return \"research\" if kind == \"legal\" else \"skip\"\n    @listen(\"research\")\n    def run_crew(self):      return crew.kickoff(inputs=self.state).raw",
@@ -754,6 +850,29 @@
           {
             "term": "OpenTelemetry",
             "def": "An open standard for traces and metrics; AgentCore emits it so every agent step can be inspected in CloudWatch."
+          }
+        ]
+      },
+      "visual": {
+        "kind": "layers",
+        "title": "AgentCore services",
+        "caption": "Managed hosting for an agent you bring, in any framework.",
+        "layers": [
+          {
+            "label": "Your agent",
+            "note": "Any framework, usually a container"
+          },
+          {
+            "label": "Runtime",
+            "note": "Fresh microVM for each user session"
+          },
+          {
+            "label": "Gateway + Identity",
+            "note": "Your APIs as tools; sign-in handled"
+          },
+          {
+            "label": "Memory + Observability",
+            "note": "Recall and traces, managed by AWS"
           }
         ]
       },
@@ -954,6 +1073,29 @@
           }
         ]
       },
+      "visual": {
+        "kind": "flow",
+        "title": "MCP in one call",
+        "caption": "The host runs one client per server; the model never connects itself.",
+        "steps": [
+          {
+            "label": "Host app",
+            "note": "AI app the user talks to"
+          },
+          {
+            "label": "Client",
+            "note": "One per server, speaks JSON-RPC"
+          },
+          {
+            "label": "Server",
+            "note": "Wraps one system, lists its tools"
+          },
+          {
+            "label": "System",
+            "note": "The real API or data behind it"
+          }
+        ]
+      },
       "lesson": {
         "body": "The Model Context Protocol standardises how an AI application reaches tools and context. The **host** (Claude Desktop, Cursor, your agent process) creates one **client** per **server**; a client talks to exactly one server over JSON-RPC 2.0. Servers expose three primitives: **tools** (model-controlled, each with `name`, `description`, `inputSchema` in JSON Schema 2020-12, optional `outputSchema` and `structuredContent`), **resources** (application-controlled data addressed by URI) and **prompts** (user-selected templates). Errors split in two: protocol errors (unknown tool, malformed request) are JSON-RPC errors; tool execution errors return in the result with `isError: true` so the model can self-correct. A design principle: servers never see the whole conversation or other servers.\n\nTwo standard transports: **stdio** (newline-delimited JSON over a subprocess, logs to stderr) for local servers, and **Streamable HTTP** (one endpoint, every message a POST, reply as JSON or a request-scoped SSE stream). The older HTTP+SSE transport has been deprecated since 2025-03-26. Servers must validate `Origin` (403 on mismatch) and should bind to 127.0.0.1 locally to block DNS rebinding.\n\nRevisions are dated: 2024-11-05, 2025-03-26, 2025-06-18, 2025-11-25 and the current **2026-07-28**. That last one is a real shift: no `initialize` handshake and no `Mcp-Session-Id`; every request carries protocol version and client capabilities in `_meta`, mirrored into `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers so gateways can route without parsing bodies. A mandatory `server/discover` RPC replaces the handshake for up-front capability discovery, and servers needing state return explicit handles as tool arguments. Sampling, roots and logging are deprecated, and server-initiated requests became `input_required` results that the client answers by retrying the original request. SDKs stay backward compatible with the handshake era, so an existing server keeps working, but new code should not rely on sessions.\n\nWhere it sits: **AgentCore Gateway** is itself an MCP server aggregating Lambda, OpenAPI and other MCP servers behind one authenticated endpoint. **CrewAI** consumes servers through `Agent(mcps=[...])`. **LangGraph** uses `langchain-mcp-adapters` to turn server tools into LangChain tools. The MCP servers you have already built are the piece that plugs into all three.",
         "snippet": "POST /mcp HTTP/1.1\nContent-Type: application/json\nAccept: application/json, text/event-stream\nMCP-Protocol-Version: 2026-07-28\nMcp-Method: tools/call\nMcp-Name: search_matter_docs\n\n{ \"jsonrpc\": \"2.0\", \"id\": 7, \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"search_matter_docs\",\n    \"arguments\": { \"matter_id\": \"M-004512\", \"query\": \"indemnity cap\" },\n    \"_meta\": { \"io.modelcontextprotocol/protocolVersion\": \"2026-07-28\",\n               \"io.modelcontextprotocol/clientInfo\": { \"name\": \"review-agent\", \"version\": \"1.4\" },\n               \"io.modelcontextprotocol/clientCapabilities\": {} } } }\n\n--> 200 application/json\n{ \"jsonrpc\": \"2.0\", \"id\": 7,\n  \"result\": { \"resultType\": \"complete\",\n              \"content\": [ { \"type\": \"text\", \"text\": \"3 hits ...\" } ],\n              \"structuredContent\": { \"hits\": [ ... ] },\n              \"isError\": false } }",
@@ -1136,6 +1278,45 @@
           }
         ]
       },
+      "visual": {
+        "kind": "compare",
+        "title": "Two kinds of memory",
+        "caption": "Mixing the scopes is how data leaks between clients.",
+        "columns": [
+          "Short-term",
+          "Long-term"
+        ],
+        "rows": [
+          {
+            "label": "Scope",
+            "cells": [
+              "One thread",
+              "Across sessions"
+            ]
+          },
+          {
+            "label": "Lives in",
+            "cells": [
+              "Checkpointed state",
+              "A shared database"
+            ]
+          },
+          {
+            "label": "Found by",
+            "cells": [
+              "Thread id",
+              "Namespace, often by meaning"
+            ]
+          },
+          {
+            "label": "Risk",
+            "cells": [
+              "Context grows long",
+              "Leaks across clients"
+            ]
+          }
+        ]
+      },
       "lesson": {
         "body": "Agent memory has two very different scopes, and conflating them is how data leaks between clients.\n\n**Short-term memory** is the state of one thread: the message list plus whatever your graph tracks. In LangGraph it is the checkpointed state keyed by `thread_id`; in CrewAI it is the crew's short-term store; in AgentCore Memory it is raw events written per `actorId` and `sessionId`. It lives in the context window, so it must be managed: trim old messages, summarise the middle of a long run into one message, or keep only the last N tool results. Checkpoints accumulate too; prune them on a schedule the way you partition an audit table in SQL Server.\n\n**Long-term memory** persists across threads and users. Two shapes dominate: vector stores (embed text, k-NN search, exactly the `dense_vector` field and kNN query you know from Elasticsearch) and distilled stores (facts, preferences, session summaries extracted by a model after the session). LangGraph's `Store` (`InMemoryStore`, `PostgresStore`) holds JSON documents under a namespace tuple such as `(matter_id, user_id, \"preferences\")`, with optional semantic search via `index={\"embed\": ..., \"dims\": ...}`. AgentCore Memory runs extraction asynchronously after `CreateEvent` with strategies (semantic facts, session summaries, user preferences, episodic) into namespaces like `/users/{actorId}/preferences/`; raw events expire after a configurable period up to 365 days, and extracted records can carry their own TTL.\n\nThe design question is the namespace. For a law firm the boundary is the matter and the privilege wall: the namespace must encode the matter ID so nothing extracted from Matter A is retrievable while working Matter B, and retrieval must filter by the caller's entitlements, not just by similarity. Keep retrieved memories clearly labelled as data so a stored 'memory' cannot later act as an instruction. Memory is also a cost lever: a good summary store replaces re-reading fifty pages every turn.",
         "snippet": "from langgraph.store.postgres import PostgresStore\nfrom langgraph.store.base import BaseStore\n\n# namespace encodes the privilege boundary FIRST\nns = (\"matter\", \"M-004512\", \"facts\")\n\nstore.put(ns, \"indemnity-cap\", {\"text\": \"Cap is 2x annual fees (clause 14.2)\",\n                                 \"source_doc\": \"DOC-88213\"})\n\nhits = store.search(ns, query=\"liability cap\", limit=5)   # semantic if index configured\n\n# inside a node: the store is injected, retrieval stays inside the matter\ndef recall(state, *, store: BaseStore):\n    ns = (\"matter\", state[\"matter_id\"], \"facts\")\n    memories = store.search(ns, query=state[\"question\"], limit=5)\n    ctx = \"\\n\".join(f\"[memory] {m.value['text']}\" for m in memories)  # labelled as data\n    return {\"messages\": [{\"role\": \"system\", \"content\": f\"Known facts:\\n{ctx}\"}]}\n\n# AgentCore equivalent: namespaceTemplates=['/matters/{sessionId}/facts/']\n# with semanticMemoryStrategy; raw events expire via eventExpiryDuration (<= 365 days)",
@@ -1295,6 +1476,45 @@
           {
             "term": "Bedrock Guardrails",
             "def": "An AWS service that screens model inputs and outputs for harmful content, sensitive data or injection attempts."
+          }
+        ]
+      },
+      "visual": {
+        "kind": "compare",
+        "title": "Failure and its hard fix",
+        "caption": "None of these is fixed by a politer prompt; limit it in code.",
+        "columns": [
+          "What goes wrong",
+          "Hard control"
+        ],
+        "rows": [
+          {
+            "label": "Endless loop",
+            "cells": [
+              "Agent repeats a tool call",
+              "Step and token budgets"
+            ]
+          },
+          {
+            "label": "Invented tools",
+            "cells": [
+              "Calls a tool that is not there",
+              "Schema check, tool allow-list"
+            ]
+          },
+          {
+            "label": "Runaway cost",
+            "cells": [
+              "Spend grows with every step",
+              "Billing caps, per-run budgets"
+            ]
+          },
+          {
+            "label": "Planted instructions",
+            "cells": [
+              "A document tells it what to do",
+              "Treat documents as data only"
+            ]
           }
         ]
       },
@@ -1478,6 +1698,45 @@
           {
             "term": "ECS Fargate",
             "def": "AWS's serverless container service, roughly comparable to Azure Container Apps, for running containers without managing servers."
+          }
+        ]
+      },
+      "visual": {
+        "kind": "compare",
+        "title": "Pick by what you need",
+        "caption": "Orchestration and platform are two separate choices.",
+        "columns": [
+          "LangGraph",
+          "CrewAI"
+        ],
+        "rows": [
+          {
+            "label": "Strength",
+            "cells": [
+              "Control and durability",
+              "Speed and readability"
+            ]
+          },
+          {
+            "label": "You write",
+            "cells": [
+              "State, edges, loop",
+              "Roles, goals, tasks"
+            ]
+          },
+          {
+            "label": "Best for",
+            "cells": [
+              "Pause, resume, replay",
+              "Quick team-style prototypes"
+            ]
+          },
+          {
+            "label": "Cost",
+            "cells": [
+              "More code to design",
+              "Less control over the loop"
+            ]
           }
         ]
       },

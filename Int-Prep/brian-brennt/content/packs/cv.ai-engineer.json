@@ -32,6 +32,33 @@
           }
         ]
       },
+      "visual": {
+        "kind": "flow",
+        "title": "The 90-second pitch",
+        "caption": "Past, present, future; name the gap yourself, then show proof.",
+        "steps": [
+          {
+            "label": "Who you are",
+            "note": "Full-stack engineer owning systems"
+          },
+          {
+            "label": "Past: InterAdria",
+            "note": "Sole-built a government system"
+          },
+          {
+            "label": "Present: AI work",
+            "note": "Personal projects, said honestly"
+          },
+          {
+            "label": "Name the gap",
+            "note": "No paid AI job yet"
+          },
+          {
+            "label": "Close with evidence",
+            "note": "Live apps and tests they can open"
+          }
+        ]
+      },
       "lesson": {
         "body": "A strong answer to \"walk me through your CV\" runs about 90 seconds and follows past, present, future, but for this role the middle has to carry the AI story honestly.\n\nStart with identity: a full-stack engineer who owns systems end to end and builds LLM tools in the evenings. Past and present are InterAdria: you sole-built a government case management system from schema to deployment, with Docker, GitHub Actions, JWT and audit logging, and gathered requirements directly from ministry staff. That is the consultancy skill set: requirements to deployment to support.\n\nThen the pivot, said plainly: \"My AI work is personal, not professional.\" Follow it at once with evidence an interviewer can open: a framework-free Python RAG service with 17 tests, a two-agent CrewAI pipeline, an MCP-based orchestrator, and Cooked!, a live app with seven Gemini features, structured JSON validation and per-account quotas.\n\nClose on fit, not on hope: this role is client projects from requirements to handover, and that is what you have done, now with LLMs in the stack.\n\nWhat fails: reading the CV aloud, inflating personal projects into \"AI experience\", or apologising so long that you sound unsure. State the gap once, in one sentence, then move to proof.",
         "snippet": "Past/present : InterAdria, owned the Case Management System end to end\nThe gap       : \"My AI work is personal, not professional.\"  (said once)\nThe proof     : Notes RAG (17 tests) · JobFit · ORC · Cooked! (7 AI features, quotas)\nThe fit       : requirements -> build -> deploy -> handover, now with LLMs",
@@ -156,6 +183,33 @@
           {
             "term": "Fingerprint",
             "def": "A hash of a file used to detect whether it changed since it was last processed."
+          }
+        ]
+      },
+      "visual": {
+        "kind": "flow",
+        "title": "Notes RAG, start to finish",
+        "caption": "Five CV decisions, each one an interview probe.",
+        "steps": [
+          {
+            "label": "Clean and chunk",
+            "note": "Markdown cut into overlapping pieces"
+          },
+          {
+            "label": "Embed locally",
+            "note": "fastembed, no per-call cost"
+          },
+          {
+            "label": "Store vectors",
+            "note": "One row per chunk"
+          },
+          {
+            "label": "Find closest",
+            "note": "Cosine similarity ranks them"
+          },
+          {
+            "label": "Model answers",
+            "note": "Reads only what you hand it"
           }
         ]
       },
@@ -286,6 +340,33 @@
           }
         ]
       },
+      "visual": {
+        "kind": "flow",
+        "title": "Guarding a model reply",
+        "caption": "Treat every reply as untrusted input at an API door.",
+        "steps": [
+          {
+            "label": "Rate limit",
+            "note": "Cap calls per account"
+          },
+          {
+            "label": "Filter the input",
+            "note": "Block bad content first"
+          },
+          {
+            "label": "Model replies",
+            "note": "Structured JSON"
+          },
+          {
+            "label": "Validate in code",
+            "note": "Reject a wrong shape"
+          },
+          {
+            "label": "Use the result",
+            "note": "Only after it passes"
+          }
+        ]
+      },
       "lesson": {
         "body": "Cooked! is the strongest answer to \"beyond tutorials\": a live recipe app with seven Gemini features, including structured recipe generation, photo import, vision scanning of pantries and receipts, and moderation.\n\nThe lines worth defending are the unglamorous ones. **Every response is structured JSON, validated in code before use.** In .NET terms that is model binding with validation on a source you do not control: if the shape or values are wrong, you reject or retry rather than saving garbage. **Per-account quotas** are rate limiting tied to cost, so abuse hits a cap instead of your invoice. **Automated moderation** screens content in a public product.\n\nBe precise about \"grounded recipe chat\". If it uses the provider's built-in grounding, say that. It is not your own retrieval pipeline, and the interviewer will ask a follow-up about chunking within one question. Claiming only what you built is what protects the rest of the CV.\n\nSiteFactory adds the evaluation idea: a vision call scores screenshots of the generated site before it is shown. That is LLM-as-judge. Name it that way, then add its limits: the judge can be wrong, so you spot-check its verdicts and keep the score as a gate, not as truth.\n\nWhat you can honestly add: you would log tokens, cost and latency per call, which you already do for ordinary .NET requests.",
         "snippet": "var result = await gemini.GenerateAsync(prompt, schema);\nif (!RecipeValidator.IsValid(result))\n    return Retry(); // or reject\nif (!quota.TryConsume(accountId)) return TooManyRequests();",
@@ -409,6 +490,29 @@
           }
         ]
       },
+      "visual": {
+        "kind": "layers",
+        "title": "Control around agents",
+        "caption": "Workers do the work; one orchestrator alone merges.",
+        "layers": [
+          {
+            "label": "Orchestrator",
+            "note": "Queue of jobs; only it merges"
+          },
+          {
+            "label": "Isolated workers",
+            "note": "Each on its own checkout"
+          },
+          {
+            "label": "Per-agent tokens",
+            "note": "Know who did what, revoke one"
+          },
+          {
+            "label": "Agents and their tools",
+            "note": "JobFit: two agents on Claude"
+          }
+        ]
+      },
       "lesson": {
         "body": "Two projects, one theme: control around non-deterministic parts.\n\n**JobFit** is a two-agent CrewAI pipeline on Claude. One agent analyses a job posting against a candidate profile, the next produces a gap analysis and day-by-day prep plan, with context passed between them. You wrapped it in Amazon Bedrock AgentCore's runtime HTTP contract: an invocation endpoint and a health check, the same shape as any service you would deploy behind a load balancer. The detail to be proud of is the tests: a scripted fake LLM verifies task order, context passing and payload validation without calling a model.\n\n**The ORC** runs a coordinator that spawns workers, each in its own git worktree so edits never collide. A local control server exposes MCP tools and hooks with one token per agent. The design rule is that **agents never commit, merge or push**. The app owns commits into an integration branch per mission, sends merge conflicts back to the worker, and runs a read-only verifier before anything reaches main. Sessions survive crashes and resume.\n\nThe principle behind it: do not rely on the model to behave; remove the ability to misbehave. Interviewers who ask about guardrails want this answer, because it generalises to client work: least privilege for tools, an audit trail per agent and a human or verifier gate before irreversible actions.\n\nBe candid that CrewAI is a study project; the ORC is the one with real daily use.",
         "snippet": "def test_task_order():\n    llm = ScriptedLLM([\"analysis...\", \"plan...\"])\n    result = run_crew(posting, profile, llm=llm)\n    assert llm.calls == [\"analyse\", \"plan\"]\n    assert \"analysis\" in llm.context_for(\"plan\")",
@@ -525,6 +629,29 @@
           {
             "term": "Hard filter",
             "def": "A requirement used to screen applications before the content is read."
+          }
+        ]
+      },
+      "visual": {
+        "kind": "flow",
+        "title": "Answering the doubt",
+        "caption": "Four moves, about 20 seconds each, no defensiveness.",
+        "steps": [
+          {
+            "label": "Concede the fact",
+            "note": "\"My AI work so far is personal\""
+          },
+          {
+            "label": "Show evidence",
+            "note": "Code and live apps to open"
+          },
+          {
+            "label": "Name day-one learning",
+            "note": "What you would do differently"
+          },
+          {
+            "label": "Next step",
+            "note": "A concrete plan, then stop"
           }
         ]
       },

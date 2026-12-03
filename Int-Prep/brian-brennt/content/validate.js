@@ -5,7 +5,19 @@ const path = require('path');
 
 const args = process.argv.slice(2);
 const file = args.find(a => !a.startsWith('--'));
-if (!file) { console.error('usage: validate.js <file.json>'); process.exit(2); }
+if (!file) {
+  // no file: validate every finished pack in packs/ (brief stubs without nodes are skipped) and fail if any does
+  const { spawnSync } = require('child_process');
+  const dir = path.join(__dirname, 'packs');
+  const isStub = (f) => { try { const j = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); return !!j._brief && !(j.nodes && j.nodes.length); } catch { return false; } };
+  let bad = 0;
+  for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.json') && !isStub(f)).sort()) {
+    const r = spawnSync(process.execPath, [__filename, path.join(dir, f), ...args], { encoding: 'utf8' });
+    if (r.status !== 0) { bad++; process.stdout.write(r.stdout + r.stderr); }
+  }
+  console.log(bad ? bad + ' pack(s) failed' : 'all packs OK');
+  process.exit(bad ? 1 : 0);
+}
 const opt = (name, def) => { const i = args.indexOf(name); return i >= 0 ? Number(args[i + 1]) : def; };
 const min = { cards: opt('--min-cards', 0), explain: opt('--min-explain', 0), scenarios: opt('--min-scenarios', 0), boss: opt('--min-boss', 0) };
 
@@ -27,6 +39,39 @@ if (!pack.tier?.tease || !pack.tier.tease.trim()) err('tier.tease is empty: writ
 else if (pack.tier.tease.length > 100) err('tier.tease > 100 chars');
 else if (PLACEHOLDER.test(pack.tier.tease)) err('tier.tease still holds a placeholder (TODO/TBD/FIXME): write a real cliffhanger');
 if (!Array.isArray(pack.nodes) || pack.nodes.length === 0) err('nodes must be a non-empty array');
+
+// Optional node.visual: one of five kinds the app renders (see SCHEMA.md). Limits keep it glanceable.
+const VISUAL_KINDS = { flow: 'steps', cycle: 'steps', layers: 'layers', compare: 'rows', bars: 'items' };
+function checkVisual(v, w) {
+  const vw = w + ' visual';
+  const text = (s, max, what) => {
+    if (typeof s !== 'string' || !s.trim()) return err(vw + ': ' + what + ' missing or not a string');
+    if (s.length > max) err(vw + ': ' + what + ' > ' + max + ' chars ("' + s.slice(0, 30) + '...")');
+  };
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return err(vw + ': must be an object');
+  if (!VISUAL_KINDS[v.kind]) return err(vw + ': unknown kind ' + JSON.stringify(v.kind) + ' (want ' + Object.keys(VISUAL_KINDS).join(', ') + ')');
+  text(v.title, 40, 'title');
+  text(v.caption, 120, 'caption');
+  const list = v[VISUAL_KINDS[v.kind]];
+  const range = { flow: [3, 6], cycle: [3, 6], layers: [3, 5], compare: [3, 5], bars: [2, 8] }[v.kind];
+  if (!Array.isArray(list)) return err(vw + ': ' + VISUAL_KINDS[v.kind] + ' must be an array');
+  if (list.length < range[0] || list.length > range[1]) err(vw + ': ' + v.kind + ' needs ' + range[0] + '-' + range[1] + ' ' + VISUAL_KINDS[v.kind] + ', has ' + list.length);
+  for (const it of list || []) {
+    if (!it || typeof it !== 'object') { err(vw + ': entries must be objects'); continue; }
+    text(it.label, 24, 'label');
+    if (v.kind === 'flow' || v.kind === 'cycle' || v.kind === 'layers') text(it.note, 50, 'note');
+    if (v.kind === 'compare') {
+      if (!Array.isArray(it.cells) || it.cells.length !== (v.columns || []).length) err(vw + ': row "' + it.label + '" needs one cell per column');
+      else it.cells.forEach(c => text(c, 50, 'cell'));
+    }
+    if (v.kind === 'bars' && !(typeof it.value === 'number' && isFinite(it.value) && it.value >= 0)) err(vw + ': bar "' + it.label + '" needs a number value >= 0');
+  }
+  if (v.kind === 'compare') {
+    if (!Array.isArray(v.columns) || v.columns.length < 2 || v.columns.length > 3) err(vw + ': compare needs 2-3 columns');
+    else v.columns.forEach(c => text(c, 24, 'column'));
+  }
+  if (v.kind === 'bars') text(v.unit, 12, 'unit');
+}
 
 const ids = new Set();
 const uniq = (id, where) => { if (!id) return err(where + ': missing id'); if (ids.has(id)) err('duplicate id ' + id); ids.add(id); };
@@ -54,6 +99,7 @@ for (const n of pack.nodes || []) {
       if (dw < 5 || dw > 30) err(w + ': primer term "' + t.term + '" def is ' + dw + ' words (want 8-25)');
     }
   }
+  if (n.visual !== undefined) checkVisual(n.visual, w);
   const L = n.lesson || {};
   const wc = words(L.body);
   if (wc < 120 || wc > 340) err(w + ': lesson.body is ' + wc + ' words (want 150-300)');

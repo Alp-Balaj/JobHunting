@@ -40,6 +40,45 @@
      }
     ]
    },
+   "visual": {
+    "kind": "compare",
+    "title": "Framework vs modern .NET",
+    "caption": "One is part of Windows; the other ships with your app.",
+    "columns": [
+     ".NET Framework",
+     "Modern .NET"
+    ],
+    "rows": [
+     {
+      "label": "Runs on",
+      "cells": [
+       "Windows only",
+       "Windows, Linux, containers"
+      ]
+     },
+     {
+      "label": "Installed",
+      "cells": [
+       "Once per machine",
+       "With the app"
+      ]
+     },
+     {
+      "label": "Web host",
+      "cells": [
+       "IIS via System.Web",
+       "Kestrel"
+      ]
+     },
+     {
+      "label": "Updates",
+      "cells": [
+       "4.8.1, fixes only",
+       "New version each November"
+      ]
+     }
+    ]
+   },
    "lesson": {
     "body": "**.NET Framework** is Windows-only and installed once per machine, so every app on a server shares one runtime version. Its final version is 4.8.1; Microsoft still ships security fixes because it is a Windows component, but there are no new features. Classic ASP.NET MVC, Web Forms and WCF services live here, bound to IIS through `System.Web`.\n\n**Modern .NET** began as .NET Core and dropped the \"Core\" at .NET 5. It is cross-platform, open source, installs side by side (two apps on one box can use different versions), can be published **self-contained**, and runs happily in a Linux Docker image, which is what made the Moveo microservices on AWS practical. ASP.NET Core is a rewrite: one pipeline of middleware, built-in dependency injection, configuration from JSON and environment variables, and the Kestrel server.\n\nRelease rhythm: a major version every November; even numbers are LTS (three years), odd numbers STS (now 24 months). As of October 2026 the answer for a new service is **.NET 10 LTS**, released November 2025 and supported to November 2028. .NET 8 (LTS) and .NET 9 (STS) both reach end of support on **10 November 2026**, so any service still on them needs a plan this month. .NET 11, an STS release, is due in November 2026.\n\nWhy teams migrate: Linux containers and cheaper hosting, much better throughput, modern C#, and the fact that new libraries target modern .NET. What hurts: Web Forms has no port, WCF server needs CoreWCF or a move to gRPC/REST, AppDomains and Remoting are gone, and `System.Web`-coupled code must be rewritten. For big apps, migrate incrementally: put YARP in front, move routes one at a time (strangler fig), and share session or auth through the System.Web adapters.",
     "snippet": "<!-- Old: .NET Framework project, Windows + IIS -->\n<TargetFrameworkVersion>v4.8</TargetFrameworkVersion>\n\n<!-- New: SDK-style project, any OS, Kestrel -->\n<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n    <Nullable>enable</Nullable>\n    <ImplicitUsings>enable</ImplicitUsings>\n  </PropertyGroup>\n</Project>\n\n# publish a self-contained Linux build for a container\ndotnet publish -c Release -r linux-x64 --self-contained",
@@ -188,6 +227,33 @@
      }
     ]
    },
+   "visual": {
+    "kind": "flow",
+    "title": "Request through middleware",
+    "caption": "Registration order is execution order, in then back out.",
+    "steps": [
+     {
+      "label": "Exception handler",
+      "note": "First, so it catches all"
+     },
+     {
+      "label": "Routing",
+      "note": "Picks the endpoint"
+     },
+     {
+      "label": "Authentication",
+      "note": "Who are you?"
+     },
+     {
+      "label": "Authorization",
+      "note": "Allowed here?"
+     },
+     {
+      "label": "Endpoint runs",
+      "note": "Response returns outward"
+     }
+    ]
+   },
    "lesson": {
     "body": "`Program.cs` builds the pipeline. Each `app.Use...` adds middleware that runs in registration order on the way in and reverse order on the way out. Order matters: the exception handler goes first so it can catch everything, `UseRouting` must come before `UseAuthentication` and `UseAuthorization` so they know which endpoint and policy apply, and auth must precede the endpoints. Static files usually short-circuit early so images never hit auth. Writing your own is a class with `InvokeAsync(HttpContext, RequestDelegate next)`, or an inline `app.Use` lambda. FastAPI has the same idea with `@app.middleware(\"http\")`.\n\nDI is built in. **Singleton**: one instance for the app lifetime, must be thread-safe (caches, `HttpClient` handlers via `IHttpClientFactory`, configuration). **Scoped**: one per request, the default for `DbContext`, unit-of-work and anything holding per-user state. **Transient**: new on every resolve, for light stateless helpers. The classic bug is a **captive dependency**: a singleton that takes a scoped `DbContext` in its constructor keeps one context forever, shared across concurrent requests, which is not thread-safe and leaks stale tracked entities. In Development the default provider validates scopes and throws at startup. In a `BackgroundService` (a singleton), inject `IServiceScopeFactory` and create a scope per unit of work.\n\n**Razor Pages vs MVC**: both sit on the same routing, model binding, filters and Razor views. MVC groups actions by controller, which suits APIs and apps with many actions over one resource. Razor Pages groups by page: a `.cshtml` with `@page` plus a PageModel with `OnGet` and `OnPost` handlers, which keeps form-heavy, page-centric apps (like admin screens for an institution) cohesive. You can mix both in one app.",
     "snippet": "var builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddDbContext<AppDb>(o => o.UseSqlServer(cs)); // scoped\nbuilder.Services.AddSingleton<IRateCache, RateCache>();\nbuilder.Services.AddScoped<IInvoiceService, InvoiceService>();\nbuilder.Services.AddRazorPages();\n\nvar app = builder.Build();\napp.UseExceptionHandler(\"/Error\");\napp.UseHttpsRedirection();\napp.UseStaticFiles();\napp.UseRouting();\napp.UseAuthentication();\napp.UseAuthorization();\napp.MapRazorPages();\napp.Run();\n\n// BUG: captive dependency\npublic class RateCache(AppDb db) : IRateCache { } // singleton holds scoped DbContext",
@@ -333,6 +399,29 @@
      {
       "term": "Modular monolith",
       "def": "One deployable split into strongly bounded modules that talk through explicit interfaces, ready to extract later."
+     }
+    ]
+   },
+   "visual": {
+    "kind": "layers",
+    "title": "Dependencies point inward",
+    "caption": "The domain knows nothing about SQL, EF or HTTP.",
+    "layers": [
+     {
+      "label": "API / UI",
+      "note": "Outermost: HTTP and views"
+     },
+     {
+      "label": "Infrastructure",
+      "note": "EF, SQL Server, outside services"
+     },
+     {
+      "label": "Application",
+      "note": "Use cases and interfaces"
+     },
+     {
+      "label": "Domain",
+      "note": "Entities and rules, in the middle"
      }
     ]
    },
@@ -492,6 +581,52 @@
      }
     ]
    },
+   "visual": {
+    "kind": "compare",
+    "title": "SOLID, with C# examples",
+    "caption": "Each rule keeps classes small and swappable.",
+    "columns": [
+     "Rule",
+     "Example"
+    ],
+    "rows": [
+     {
+      "label": "S: Single responsibility",
+      "cells": [
+       "One reason to change",
+       "Split calculate, Excel, email"
+      ]
+     },
+     {
+      "label": "O: Open/closed",
+      "cells": [
+       "Add code, do not edit",
+       "New ITaxRule, not a switch case"
+      ]
+     },
+     {
+      "label": "L: Liskov",
+      "cells": [
+       "Subtypes substitute cleanly",
+       "No surprise exceptions"
+      ]
+     },
+     {
+      "label": "I: Interface segregation",
+      "cells": [
+       "Small, focused interfaces",
+       "No unused methods forced on you"
+      ]
+     },
+     {
+      "label": "D: Dependency inversion",
+      "cells": [
+       "Depend on interfaces",
+       "Inject, swap a fake in tests"
+      ]
+     }
+    ]
+   },
    "lesson": {
     "body": "The four OOP pillars are encapsulation, abstraction, inheritance and polymorphism, but interviews go straight to **SOLID**:\n\n**S**ingle responsibility: one reason to change. A `PayrollService` that calculates, writes Excel and sends email has three. **O**pen/closed: add behaviour by adding code, not editing working code, for example a new `ITaxRule` implementation registered in DI instead of another `switch` case. **L**iskov substitution: subtypes must honour the base contract; a `ReadOnlyRepository` that throws `NotSupportedException` from `Add` breaks every caller written against the base. **I**nterface segregation: small interfaces; a report job should not depend on a 30-method `IUserService`. **D**ependency inversion: policy depends on abstractions; this is what Clean Architecture's ports are.\n\n**Composition over inheritance**: deep base-class hierarchies couple every child to the parent's internals (the fragile base class problem) and you only get one base class in C#. Prefer small interfaces plus injected collaborators, and decorators for cross-cutting concerns such as caching or retries. Mark classes `sealed` unless they are designed for extension. Use inheritance for genuine is-a relationships with a stable base, such as `BackgroundService` or `DbContext`.\n\nInterfaces are what make code testable: if `ApproveInvoice` takes `IClock` and `IInvoiceRepository`, a unit test can freeze time and use an in-memory fake. Overdoing it is also a smell: an interface for every class with exactly one implementation and no test seam is ceremony. Modern C# helps: records for immutable value objects, primary constructors for DI, pattern matching for polymorphism over closed sets. In Python, `typing.Protocol` gives structural interfaces with the same testing benefit.",
     "snippet": "public interface ITaxRule { bool Applies(Employee e); decimal Compute(Employee e); }\n\npublic sealed class PayrollCalculator(IEnumerable<ITaxRule> rules) {\n    public decimal NetPay(Employee e) =>\n        e.Gross - rules.Where(r => r.Applies(e)).Sum(r => r.Compute(e));\n}\n\n// Open/closed: a new rule is a new class plus one registration\nbuilder.Services.AddScoped<ITaxRule, PensionContribution>();\nbuilder.Services.AddScoped<ITaxRule, IncomeTax>();\n\n// Decorator: caching added by composition, not inheritance\npublic sealed class CachedRates(IRates inner, IMemoryCache cache) : IRates {\n    public Task<decimal> Get(string ccy) =>\n        cache.GetOrCreateAsync(ccy, _ => inner.Get(ccy))!;\n}",
@@ -634,6 +769,33 @@
      {
       "term": "ProjectTo",
       "def": "An AutoMapper extension on IQueryable that turns a mapping configuration into a Select expression EF translates to SQL."
+     }
+    ]
+   },
+   "visual": {
+    "kind": "flow",
+    "title": "One query, tracked or not",
+    "caption": "Read-only lists should skip the change tracker.",
+    "steps": [
+     {
+      "label": "LINQ query",
+      "note": "Written against DbContext"
+     },
+     {
+      "label": "Translated to SQL",
+      "note": "Only needed columns if projected"
+     },
+     {
+      "label": "Rows come back",
+      "note": "Tracked unless AsNoTracking"
+     },
+     {
+      "label": "Map to DTO",
+      "note": "ProjectTo pushes it into SQL"
+     },
+     {
+      "label": "SaveChanges",
+      "note": "Tracker emits the UPDATEs"
      }
     ]
    },
@@ -801,6 +963,33 @@
      }
     ]
    },
+   "visual": {
+    "kind": "flow",
+    "title": "Opening a SignalR connection",
+    "caption": "The client negotiates the best transport the server supports.",
+    "steps": [
+     {
+      "label": "POST /negotiate",
+      "note": "Gets a token and transport list"
+     },
+     {
+      "label": "Try WebSockets",
+      "note": "Full duplex, the best option"
+     },
+     {
+      "label": "Else Server-Sent Events",
+      "note": "Server to client stream"
+     },
+     {
+      "label": "Else long polling",
+      "note": "Hold request, then re-poll"
+     },
+     {
+      "label": "Hub messages flow",
+      "note": "Backplane relays across servers"
+     }
+    ]
+   },
    "lesson": {
     "body": "A SignalR client first POSTs to `/hub/negotiate`. The server answers with a connection token and its available transports, and the client tries them in order: **WebSockets** (full duplex, best), then **Server-Sent Events** (server-to-client stream; client-to-server messages go as separate HTTP POSTs), then **long polling** (the server holds a request until there is data, then the client immediately re-polls). Corporate proxies that block WebSockets are why the fallbacks still matter. You can restrict transports or set `SkipNegotiation` when you know WebSockets will work.\n\nOn the server, hub methods call `Clients.All`, `Clients.Caller`, `Clients.User(userId)` (all connections of an authenticated user) or `Clients.Group(name)`. Hubs are transient: a new instance per call, so never store state in hub fields. Groups are in-memory and not persisted; re-add connections in `OnConnectedAsync` after reconnects. Browsers cannot set headers on WebSocket or SSE requests, so JWTs arrive in the `access_token` query string and you read them in `JwtBearerEvents.OnMessageReceived`.\n\n**Scale-out**: each server only knows its own connections. With two or more servers you need (1) **sticky sessions**, because negotiate and the following requests must hit the same server unless you use WebSockets only with negotiation skipped, and (2) a **backplane**: Redis pub/sub forwards every message to every server, or **Azure SignalR Service** takes over the connections entirely. On AWS without Azure, Redis (ElastiCache) is the usual backplane.\n\n**Streaming**: a hub method returning `IAsyncEnumerable<T>` or `ChannelReader<T>` streams items to the client, which is exactly the shape of streaming LLM tokens or agent steps. In the target Python stack the equivalent is FastAPI's `StreamingResponse` emitting SSE, or API Gateway WebSocket APIs on AWS.",
     "snippet": "public class AgentHub(IAgentRunner agent) : Hub {\n    public override async Task OnConnectedAsync() {\n        var matter = Context.GetHttpContext()!.Request.Query[\"matter\"];\n        await Groups.AddToGroupAsync(Context.ConnectionId, $\"matter-{matter}\");\n    }\n    // server-to-client stream: one item per token or agent step\n    public async IAsyncEnumerable<string> Ask(string question,\n        [EnumeratorCancellation] CancellationToken ct) {\n        await foreach (var token in agent.StreamAsync(question, ct))\n            yield return token;\n    }\n}\n\nbuilder.Services.AddSignalR()\n    .AddStackExchangeRedis(redisConn);        // backplane for >1 server\napp.MapHub<AgentHub>(\"/hubs/agent\");",
@@ -945,6 +1134,33 @@
      {
       "term": "OpenXML SDK",
       "def": "Microsoft's low-level library for Office file formats; it offers a streaming writer that ClosedXML builds upon."
+     }
+    ]
+   },
+   "visual": {
+    "kind": "flow",
+    "title": "A Quartz run",
+    "caption": "Jobs say what; triggers say when; the store decides who.",
+    "steps": [
+     {
+      "label": "Trigger fires",
+      "note": "Cron or interval schedule"
+     },
+     {
+      "label": "Scheduler picks it up",
+      "note": "Thread pool starts the job"
+     },
+     {
+      "label": "Job executes",
+      "note": "IJob.Execute does the work"
+     },
+     {
+      "label": "ClosedXML builds file",
+      "note": "Workbook made as objects"
+     },
+     {
+      "label": "Store marks it done",
+      "note": "SQL store: only one node fires it"
      }
     ]
    },
