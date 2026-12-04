@@ -55,14 +55,15 @@ const ICONS = {
   table: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18"/><path d="M9 4v16"/>',
   archive: '<rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
   user: '<circle cx="12" cy="8" r="4.5"/><path d="M20 21a8 8 0 0 0-16 0"/>',
+  loop: '<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/><path d="m10 9 5 3-5 3Z"/>',
   rss: '<path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1.5"/>',
   inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
 };
 const I = (name, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 const CHEV = '<svg class="chev" viewBox="0 0 13 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0.5 0 12.5 50 0.5 100" vector-effect="non-scaling-stroke"/></svg>';
 // Tracker first: the primary tabs are the job hunt itself; CVs, Profile, Learning and Skills sit behind "More". Every id stays routable.
-const TABS = [['overview', 'Overview', 'grid', 'Home'], ['jobs', 'Jobs', 'briefcase'], ['applications', 'Applications', 'send', 'Applied'], ['stats', 'Stats', 'chart'], ['companies', 'Companies', 'building', 'Firms'], ['sources', 'Sources', 'rss', 'Feeds'], ['cvs', 'CVs', 'file'], ['profile', 'Profile', 'user'], ['learning', 'Learning', 'cap', 'Learn'], ['skills', 'Skills', 'layers']];
-const MORE_TABS = ['cvs', 'profile', 'learning', 'skills'];
+const TABS = [['overview', 'Overview', 'grid', 'Home'], ['jobs', 'Jobs', 'briefcase'], ['applications', 'Applications', 'send', 'Applied'], ['stats', 'Stats', 'chart'], ['companies', 'Companies', 'building', 'Firms'], ['sources', 'Sources', 'rss', 'Feeds'], ['cvs', 'CVs', 'file'], ['profile', 'Profile', 'user'], ['learning', 'Learning', 'cap', 'Learn'], ['skills', 'Skills', 'layers'], ['autopilot', 'Autopilot', 'loop', 'Auto']];
+const MORE_TABS = ['cvs', 'profile', 'learning', 'skills', 'autopilot'];
 let moreOpen = false;
 
 // The last visit is read once per page load, so the diff stays put while the page is open; it is written when the page is left.
@@ -383,8 +384,9 @@ function render() {
   }
   view.removeAttribute('aria-busy'); view.removeAttribute('role'); view.removeAttribute('aria-label');
   paintNav(name); paintScan(); paintAbout();
-  const fn = { overview: viewOverview, jobs: viewJobs, companies: viewCompanies, sources: viewSources, applications: viewApplications, stats: () => window.DeskStats.view(), cvs: viewCvs, profile: viewProfile, learning: viewLearning, skills: viewSkills }[name];
+  const fn = { overview: viewOverview, jobs: viewJobs, companies: viewCompanies, sources: viewSources, applications: viewApplications, stats: () => window.DeskStats.view(), cvs: viewCvs, profile: viewProfile, learning: viewLearning, skills: viewSkills, autopilot: () => window.DeskAutopilot.view() }[name];
   keepFocus(view, () => { view.innerHTML = fn(arg); if (name === 'cvs') fillCv(); if (name === 'profile') fillPf(); });
+  if (name === 'autopilot') window.DeskAutopilot.enter();
   if (name === 'cvs') loadCv();
   if (name === 'profile') loadPf();
   if ((name === 'applications' || name === 'learning') && !H) loadHearings();
@@ -409,10 +411,11 @@ function paintNav(tab) {
     applications: [S.applications.filter(isOpen).length, 'open applications'],
     learning: [lessonsToWrite().length, 'lessons still to write'],
     sources: [S.sources.entries.filter((x) => srcHealth(x) === 'bad').length, 'sources failing'],
+    autopilot: window.DeskAutopilot?.nav() ?? undefined,
   };
-  const link = ([id, label, icon, short]) => `<a href="#${id}"${id === tab ? ' class="active" aria-current="page"' : ''}>${I(icon)}<span${short ? ` data-short="${short}"` : ''}>${label}</span>${counts[id]?.[0] ? `<span class="nav-count num" title="${counts[id][0]} ${counts[id][1]}">${counts[id][0]}</span>` : ''}</a>`;
+  const link = ([id, label, icon, short]) => `<a href="#${id}"${id === tab ? ' class="active" aria-current="page"' : ''}>${I(icon)}<span${short ? ` data-short="${short}"` : ''}>${label}</span>${id === 'autopilot' && window.DeskAutopilot?.live() ? '<span class="nav-live" title="Autopilot is LIVE: it submits real applications">LIVE</span>' : ''}${counts[id]?.[0] ? `<span class="nav-count num" title="${counts[id][0]} ${counts[id][1]}">${counts[id][0]}</span>` : ''}</a>`;
   const primary = TABS.filter(([id]) => !MORE_TABS.includes(id)); const more = TABS.filter(([id]) => MORE_TABS.includes(id));
-  const inMore = MORE_TABS.includes(tab); const moreDot = more.some(([id]) => counts[id]?.[0]);
+  const inMore = MORE_TABS.includes(tab); const moreDot = more.some(([id]) => counts[id]?.[0] || (id === 'autopilot' && window.DeskAutopilot?.live()));
   const html = primary.map(link).join('') + `<div class="more${moreOpen ? ' open' : ''}"><button type="button" class="more-btn${inMore ? ' active' : ''}" data-act="more" aria-haspopup="true" aria-expanded="${moreOpen}">${I('layers')}<span data-short="More">More</span>${moreDot ? '<i class="more-dot" title="Something waits under More"></i>' : ''}${inMore ? `<span class="more-here">${esc(TABS.find(([id]) => id === tab)[1])}</span>` : ''}</button>${moreOpen ? `<div class="more-menu" role="menu" aria-label="More sections">${more.map(link).join('')}</div>` : ''}</div>`;
   if (html !== paintNav.last) { paintNav.last = html; $('#tabs').innerHTML = html; }
 }

@@ -14,12 +14,12 @@ const TEXT = /\.(json|md|ya?ml|tex|txt)$/i;
 const BINARY = /^cv\/(sent\/[^/]+|master\/[^/]+)\.pdf$/i;
 const MAX_FILE = 4 * 1024 * 1024;
 
-/** [{ rel, dir, seedNew }] from deploy/state-paths.txt, rel with forward slashes and no trailing slash. */
+/** [{ rel, dir, seedNew, local }] from deploy/state-paths.txt, rel with forward slashes and no trailing slash. */
 export function statePaths() {
   const f = path.join(MONO, 'deploy', 'state-paths.txt');
   return readFileSync(f, 'utf8').split(/\r?\n/)
     .map((l) => l.replace(/#.*/, '').trim()).filter(Boolean)
-    .map((l) => { const [p, ...flags] = l.split(/\s+/); return { rel: p.replace(/\/+$/, ''), dir: p.endsWith('/'), seedNew: flags.includes('seed-new') }; });
+    .map((l) => { const [p, ...flags] = l.split(/\s+/); return { rel: p.replace(/\/+$/, ''), dir: p.endsWith('/'), seedNew: flags.includes('seed-new'), local: flags.includes('local') }; });
 }
 
 function walk(abs, rel, out) {
@@ -36,7 +36,8 @@ function walk(abs, rel, out) {
 /** { generatedAt, files: { 'profile/skills.yml': '...', ... }, binary: { 'cv/sent/acme-2026-11-05.pdf': '<base64>' } } */
 export function bundle() {
   const out = { files: {}, binary: {} };
-  for (const { rel, dir } of statePaths()) {
+  for (const { rel, dir, local } of statePaths()) {
+    if (local) continue; // volume-only state (autopilot log, screens): never travels
     const abs = path.join(MONO, rel);
     if (!existsSync(abs)) continue;
     if (dir) walk(abs, rel, out);
@@ -49,7 +50,7 @@ export function bundle() {
 export function allowed(rel, kind = 'text') {
   if (typeof rel !== 'string' || !(kind === 'binary' ? BINARY : TEXT).test(rel) || rel.includes('\\') || rel.startsWith('/')) return false;
   if (rel.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')) return false;
-  return statePaths().some((p) => (p.dir ? rel.startsWith(p.rel + '/') : rel === p.rel));
+  return statePaths().some((p) => !p.local && (p.dir ? rel.startsWith(p.rel + '/') : rel === p.rel));
 }
 
 /**

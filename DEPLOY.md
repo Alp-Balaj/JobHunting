@@ -107,6 +107,21 @@ Live today: desk at https://vesa.up.railway.app, game at https://brian-brennt.up
 
 Which commit the desk runs: the bottom of the sidebar (on a phone, the foot of every page), `curl $DESK_URL/api/version`, or `node sync.mjs status`, which compares it with the checkout here.
 
+## Autopilot on the desk
+
+The desk image also carries `autopilot/` (its npm deps) and Playwright's Chromium with system libraries, in `/ms-playwright` (outside `/app` and `/data`). The image grows by roughly 600 MB. Autopilot's state lives on the volume, listed in `deploy/state-paths.txt`: `autopilot/config.yml`, `answers.yml` (seeded from the image on first start), `log.jsonl`, `state.json`, `screens/`. The kill switch is `/data/autopilot/STOP` (see `autopilot/README.md`). Confirmed submissions are written to `profile/applications.yml` and `cv/sent/`, which are symlinks onto the volume too. `sync.mjs` moves `answers.yml` but never the config, log, state or screens (`local` in state-paths.txt).
+
+- `dry_run: true` stays the default in `config.yml`: it fills forms and stops before submit. Flip it only on the desk's copy, after reading a few screenshots.
+- Chromium needs memory: plan for at least 1 GB RAM for the desk service (2 GB is comfortable); check the service's memory graph on the first dry run and raise the Railway plan if it restarts (OOM).
+
+To deploy:
+1. Review and merge this branch to `main`; push (Railway rebuilds the desk; the first build is long because of Chromium).
+2. In Railway, check the desk's memory limit/plan (above).
+3. After the deploy, check the desk's logs show `desk: state on /data`.
+4. Fill in `autopilot/answers.yml` on the PC and `cd profile && node sync.mjs push` (it carries answers.yml, not the config).
+5. Run a dry run in the container: `railway ssh -s desk -- node autopilot/run.mjs --once --dry-run`, then look at `/data/autopilot/screens/` and `node autopilot/status.mjs`.
+6. Only then, if wanted, set `dry_run: false` in `/data/autopilot/config.yml`.
+
 ## Keep it on the PC instead
 
 `cd profile && npm run web` is the desk on `http://127.0.0.1:4100`, no login. To reach it from a phone set `HOST=0.0.0.0` and a `PASSPHRASE` (it refuses to listen beyond localhost without one) and use Tailscale or `cloudflared tunnel --url http://127.0.0.1:4100`. Nothing else changes: the local game folder gets the feeds as files.

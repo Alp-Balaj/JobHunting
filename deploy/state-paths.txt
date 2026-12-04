@@ -9,6 +9,10 @@
 # Code and lesson packs are NOT here: they come from git. The profile and the CV blocks are, since
 # the desk's Profile tab and its MCP endpoint edit them. So is what the scan reads (portals.yml, the
 # scan's profile.yml): the Sources tab edits them, so after the first start the desk's copy is the real one.
+#
+# `local` after a path: lives on the volume but never travels through sync.mjs (runtime logs, per-runtime safety config).
+# The autopilot kill switch autopilot/STOP is NOT listed: it is created and deleted at runtime, and unlinking a
+# symlink would leave the file on the volume. In the container autopilot reads $DATA_DIR/autopilot/STOP instead.
 Job-Scan-App/jobscan/data/
 Job-Scan-App/jobscan/config/portals.yml
 Job-Scan-App/jobscan/config/profile.yml
@@ -23,3 +27,8 @@ cv/content/   seed-new
 cv/out/
 cv/sent/
 cv/master/   seed-new
+autopilot/config.yml   local
+autopilot/answers.yml
+autopilot/log.jsonl   local
+autopilot/state.json   local
+autopilot/screens/   local
