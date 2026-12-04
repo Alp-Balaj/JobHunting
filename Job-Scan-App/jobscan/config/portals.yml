@@ -96,6 +96,26 @@ job_boards:
     remote_board: true
     enabled: true
 
+  # ── Contractor / worldwide-leaning boards (added 2026-12-04, see docs/SOURCES.md). ──
+  # Arc: ~60 newest rows; Arc's own are mostly `contract` roles (hourly), the location is the
+  # board's required-countries list ("Remote, worldwide" when empty).
+  - name: Arc
+    provider: arc
+    remote_board: true
+    enabled: true
+
+  # Real Work From Anywhere: employers that say they hire from anywhere; RSS, ~140 newest, no location field.
+  - name: Real Work From Anywhere
+    provider: realworkfromanywhere
+    remote_board: true
+    enabled: true
+
+  # RemoteFirstJobs: RSS, 100 newest across every function, no location field.
+  - name: RemoteFirstJobs
+    provider: remotefirstjobs
+    remote_board: true
+    enabled: true
+
   # ── EU-specific. The two most useful for a Kosovo-based dev. ──────────────
   # Arbeitnow: German market, English-language postings, flags visa sponsorship.
   # remote_scope: a remote row here that names no country is remote within

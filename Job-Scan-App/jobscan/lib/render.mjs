@@ -23,7 +23,7 @@ export function renderMarkdown({ scannedAt, summary, stats, jobs, excluded: left
     !s ? '—' : `${s.min ? Math.round(s.min / 1000) + 'k' : ''}${s.max ? '–' + Math.round(s.max / 1000) + 'k' : ''} ${s.currency ?? ''}`.trim();
   const seenCell = (j) => (!j.seenToday ? `gone since ${date(j.lastSeen)}` : j.firstSeen === now ? '**new**' : date(j.firstSeen));
   const applyCell = (j) => (j.apply ? `${APPLY_LABEL[j.apply] ?? j.apply}${j.applyFlags?.length ? ` (${j.applyFlags.join(', ')})` : ''}` : '—');
-  const eligCell = (j) => (j.eligibility ? `${j.eligibility}${j.eligibilityWhy ? ` — ${cell(j.eligibilityWhy).slice(0, 70)}` : ''}` : '—');
+  const eligCell = (j) => (j.eligibility ? `${j.eligibility}${j.eligibilitySignals?.includes('b2b-ok') ? ' **B2B**' : ''}${j.eligibilityWhy ? ` — ${cell(j.eligibilityWhy).slice(0, 70)}` : ''}` : '—');
   const excluded = Array.isArray(leftOut) ? leftOut : [];
   const home = summary.home || 'home';
   const drops = (s) => Object.entries(s.dropped ?? {}).map(([k, n]) => `${DROP_LABEL[k] ?? k} ${n}`).join(' · ');
@@ -33,7 +33,7 @@ export function renderMarkdown({ scannedAt, summary, stats, jobs, excluded: left
     ``,
     `${jobs.length} unique postings from ${stats.filter((s) => s.status === 'ok').length}/${summary.sources ?? stats.length} sources: ${summary.newToday} new today, ${summary.carried} no longer listed but kept (an application is open${summary.retainDays ? `, or seen in the last ${summary.retainDays} days` : ''}). ${summary.raw} rows fetched, ${summary.dropped} dropped by the profile filters, ${summary.merged} duplicates merged, ${summary.seededDescriptions} descriptions taken from the feeds.`,
     ``,
-    `Eligibility (from ${home}): **eligible** = ${home} named, or remote worldwide; **likely** = remote across Europe/EMEA, or remote contractor/B2B/EOR; **unclear** = remote, no place stated; **blocked** = confined elsewhere, on-site elsewhere, clearance, hours bound to the Americas (left out unless scanned with --show-blocked). Apply, the finer verdict: **home** = in ${home} or names it; **open** = remote, worldwide or a region that includes ${home}; **unclear** = remote, no place stated; **relocate** = on-site elsewhere. In brackets: what the text names (contractor, sponsorship). Rows are in that order, newest first within each.`,
+    `Eligibility (from ${home}): **eligible** = ${home} named, or remote worldwide; **likely** = remote across Europe/EMEA, or remote contractor/B2B/EOR; **unclear** = remote, no place stated; **blocked** = confined elsewhere, on-site elsewhere, clearance, hours bound to the Americas (left out unless scanned with --show-blocked). Apply, the finer verdict: **home** = in ${home} or names it; **open** = remote, worldwide or a region that includes ${home}; **unclear** = remote, no place stated; **relocate** = on-site elsewhere. In brackets: what the text names (contractor, sponsorship). **B2B** after the tag = B2B/contractor/EOR is offered and nothing rules it out. Rows are in that order, newest first within each.`,
     ``,
     `| # | Role | Company | Location | Eligibility | Apply | Posted | Seen | Comp | Source |`,
     `|---|------|---------|----------|-------------|-------|--------|------|------|--------|`,
