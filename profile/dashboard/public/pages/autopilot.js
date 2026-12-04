@@ -3,6 +3,7 @@
 'use strict';
 
 (function () {
+  const LIVE_PHRASE = 'SUBMIT FOR REAL';   // the server compares against its own copy
   const AP = { st: null, dec: null, needs: null, shots: null, ans: null, out: null, err: null, filter: '', view: 'activity', busy: '', loadedAt: 0, draft: {}, ansDraft: null, timer: null };
   const EV = { submitted: 'Submitted', 'dry-run': 'Dry run', 'needs-you': 'Needs you', unconfirmed: 'Unconfirmed', skipped: 'Skipped', gone: 'Gone', error: 'Error' };
   const FILTERS = ['', 'submitted', 'dry-run', 'needs-you', 'unconfirmed', 'skipped', 'gone', 'error'];
@@ -147,7 +148,7 @@
   }
 
   function askLive() {
-    const st = AP.st; const phrase = st.livePhrase;
+    const st = AP.st; const phrase = LIVE_PHRASE;
     modal(`<h2>Go live?</h2>
       <p class="sheet-note warn" style="display:block">With live mode on, autopilot <b>submits real job applications</b> in your name, with your master CV and the answers in answers.yml. Submitted applications cannot be taken back.</p>
       <p class="sheet-note">Caps: at most <b>${st.caps.perDay.max}</b> a day, <b>${st.caps.perCompany}</b> per company. Fit threshold ${pct(st.config.threshold)}%. The STOP button ends it at the next step.</p>

@@ -86,7 +86,7 @@ export function createAutopilot({ repo, json, readBody }) {
       state: stopFile ? 'stopped' : alive ? 'running' : 'idle',
       stopFile,
       process: { alive, mode: alive ? child.mode : null, pid: alive ? child.proc.pid : null, startedAt: alive ? child.startedAt : null, stopping: alive && !!child.stopping, last: lastExit },
-      config: c, dryRun: c.dry_run, live: !c.dry_run, livePhrase: LIVE_PHRASE, rules: CONFIG_RULES,
+      config: c, dryRun: c.dry_run, live: !c.dry_run, rules: CONFIG_RULES,
       caps: { perDay: { used, max: c.max_per_day, counts: counted }, perCompany: c.max_per_company },
       today: Object.fromEntries(DECISIONS.map((d) => [d, n(d, todays)])),
       allTime: Object.fromEntries(DECISIONS.map((d) => [d, n(d, decisions)])),
@@ -194,7 +194,7 @@ export function createAutopilot({ repo, json, readBody }) {
     const was = cfg().dry_run;
     if (body.dry_run === false) {
       // Going LIVE: the exact phrase, typed by a human into the modal, travels in the request. No default, no other path.
-      if (body.confirm !== LIVE_PHRASE) throw err(403, `going live needs the confirmation phrase "${LIVE_PHRASE}"`);
+      if (body.confirm !== LIVE_PHRASE) throw err(403, `going live needs the typed confirmation phrase from the desk's Live dialog`);
       if (child && child.exit === null) throw err(409, 'stop autopilot first: a running process keeps the settings it started with');
       writeConfig({ dry_run: false }); return { ...status(), changed: was };
     }
