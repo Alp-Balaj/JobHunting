@@ -1,0 +1,45 @@
+# autopilot/answers.yml — what autopilot may put into application forms. YOU fill this in.
+#
+# The rule: autopilot never guesses. A REQUIRED field with no answer here (or an answer left empty "") stops that
+# application: the job is marked `needs-you` with the field's label and the URL, and nothing is submitted.
+# Optional fields with no answer are left blank. Empty values below mean "not answered yet".
+#
+# Name, email, phone and GitHub default to profile/profile.yml (candidate:); set them here only to override.
+
+identity:
+  first_name: ""
+  last_name: ""
+  email: ""
+  phone: ""             # with country code, e.g. "+383 44 123 456"
+  city: ""              # e.g. "Pristina"
+  country: ""           # e.g. "Kosovo"
+  linkedin: ""          # full URL
+  github: ""            # full URL
+  website: ""           # portfolio / personal site URL
+  current_company: ""
+  current_title: ""
+
+# Standard questions. Yes/no ones take "yes" or "no".
+standard:
+  authorized_to_work: ""      # "Are you legally authorized to work in <country>?"  (true for the countries you apply to?)
+  requires_sponsorship: ""    # "Will you require visa sponsorship?"
+  open_to_relocation: ""
+  open_to_remote: "yes"
+  salary_expectation: ""      # free text as you want it typed, e.g. "55000 EUR gross per year"
+  notice_period: ""           # e.g. "2 weeks"
+  start_date: ""              # e.g. "Immediately"
+  years_of_experience: ""     # a number, e.g. "3"
+  how_did_you_hear: ""        # e.g. "Company careers page"
+  pronouns: ""
+  cover_letter: ""            # plain text; used only where a cover-letter text box exists (never an upload)
+  consent_privacy: false      # true = tick "I agree to the privacy policy / data processing" boxes
+  decline_demographics: true  # true = pick "Decline to self-identify" on EEO/gender/race/veteran/disability questions
+
+# Anything else a form asks. First match wins; checked before the standard questions.
+#   match:  case-insensitive regex tested against the question text
+#   answer: what to type, or the option to pick (a dropdown/radio option is matched by its text)
+custom: []
+#  - match: "preferred programming language"
+#    answer: "TypeScript"
+#  - match: "are you (currently )?based in the eu"
+#    answer: "No"

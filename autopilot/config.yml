@@ -1,0 +1,27 @@
+# autopilot/config.yml — how the unattended loop behaves. Edit freely.
+
+# Nothing is submitted while this is true: the form is filled, a screenshot is saved to autopilot/screens/, and the
+# browser stops before the final submit. Flip to false yourself when you trust it.
+dry_run: true
+
+interval_minutes: 60     # `node run.mjs` runs one cycle, then waits this long
+threshold: 0.75          # fit score (0..1) a posting needs to be applied for; below it the job is skipped
+
+# Caps (live and dry-run alike).
+max_per_day: 10          # applications per local day
+max_per_company: 1       # applications ever to one company (applications.yml counts too)
+delay_seconds: [45, 120] # random pause between two applications (dry-run waits 2s)
+
+# Which postings are even considered. Tags come from the scanner (Job-Scan-App/jobscan/lib/fit.mjs, eligibility.mjs);
+# Kosovo is the home base, so only remote roles that can be done from there.
+eligibility: [eligible]          # eligible | likely | unclear
+apply: [home-remote, open]       # home-remote | open | unclear
+
+# Fit score weights (sum 1): share of the posting's named skills that are `have` in profile/skills.yml,
+# the scanner's stack score, and the eligibility tag.
+weights: { skills: 0.55, stack: 0.25, eligibility: 0.20 }
+
+scan: true               # run jobscan's scan.mjs at the start of each cycle (false: use the last data/jobs.json)
+fetch_limit: 40          # descriptions fetched per cycle for eligible rows that have none (fetch-jd.mjs)
+headless: true           # false shows the browser, useful when watching a dry-run
+form_timeout_seconds: 60 # give up on one form after this long
