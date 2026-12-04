@@ -33,6 +33,7 @@ import { bundle, unbundle } from '../lib/state.mjs';
 import { readFile, writeFile, newBlock, profileFiles, hashOf } from '../lib/desk-files.mjs';
 import { readPortals, writePortals, listEntries, checkEntry, editPortals, routes, routeOne, probes, SECTIONS, FORM_KEYS } from '../lib/sources.mjs';
 import { createMcp } from './mcp.mjs';
+import { createAutopilot } from './autopilot.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(__dirname, 'public');
@@ -827,7 +828,7 @@ const hostAllowed = (host) => {
 };
 const originHost = (v) => { try { return new URL(v).host; } catch { return null; } };
 const isJsonReq = (req) => /^application\/json\s*(;|$)/i.test(req.headers['content-type'] || '');
-const JSON_ROUTES = new Set(['/api/login', '/api/logout', '/api/action', '/api/sync']);
+const JSON_ROUTES = new Set(['/api/login', '/api/logout', '/api/action', '/api/sync', '/api/autopilot']);
 // Mutating routes: Origin (or Referer) must be an allowed host when the client sent one (a browser always does cross-site; curl and
 // node clients such as sync.mjs send none). JSON routes must say application/json; the rest (text and PDF uploads) must carry
 // x-desk, a header a foreign page cannot send without a CORS preflight, which the desk never grants.
@@ -863,7 +864,8 @@ const noteFail = (ip) => { const f = FAILS.get(ip); if (!f || Date.now() - f.fir
 function safeEq(a, b) { const x = Buffer.from(String(a)); const y = Buffer.from(String(b)); return x.length === y.length && timingSafeEqual(x, y); }
 
 // ───────────────────────────── MCP (dashboard/mcp.mjs) ─────────────────────────────
-const mcp = createMcp({ state, action, P, wait, version: VERSION.short });
+const autopilot = createAutopilot({ repo: path.resolve(ROOT, '..'), json, readBody });
+const mcp = createMcp({ state, action, P, wait, version: VERSION.short, autopilot: { summary: autopilot.summary } });
 async function mcpRoute(req, res, url) {
   // Origin/Referer were checked with the other mutating routes (mutationBlocked); a bearer client sends none.
   if (req.method === 'POST' && !isJsonReq(req)) return json(res, 415, { error: 'Content-Type: application/json required' });
@@ -916,6 +918,7 @@ const server = http.createServer(async (req, res) => {
       if (!authed(req)) return json(res, 401, { error: 'login required', needsPassphrase: true });
     }
     if (url.pathname === '/api/state') return json(res, 200, state());
+    if (url.pathname === '/api/autopilot' || url.pathname.startsWith('/api/autopilot/')) return autopilot.route(req, res, url);   // the Autopilot tab: status, feed, screenshots, controls (dashboard/autopilot.mjs)
     // The master CV: the PDF every application goes out with unless a tailored one exists. Raw PDF bytes in, max 4MB.
     if (url.pathname === '/api/master-cv') {
       if (req.method === 'GET') return json(res, 200, masterInfo());
