@@ -11,3 +11,7 @@ Int-Prep/data/
 Int-Prep/brian-brennt/content/today.json
 Int-Prep/brian-brennt/content/targets.json
 .DS_Store
+autopilot/log.jsonl
+autopilot/state.json
+autopilot/screens/
+autopilot/STOP
