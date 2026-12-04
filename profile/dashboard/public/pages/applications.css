@@ -13,7 +13,8 @@ select.st-screening, select.st-technical, select.st-final { background-color: va
 select.st-offer, select.st-accepted { background-color: var(--have-soft); color: var(--have); }
 select.st-rejected, select.st-declined, select.st-ghosted, select.st-withdrawn { color: var(--ink-3); }
 select.st-saved { color: var(--st-saved); }
-.ap-bar { align-items: center; margin-bottom: 14px; }
+/* jobs.css makes every .toolbar a column (all page CSS loads at once); this one is a wrapping row. */
+.toolbar.ap-bar { flex-direction: row; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
 .ap-bar .search { flex: 1 1 220px; max-width: 360px; }
 .ap-sort { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 .ap-sort label { white-space: nowrap; }
