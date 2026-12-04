@@ -45,3 +45,14 @@ attempt · `state.json` per-job memory (delete an entry to retry that job) · `S
 Statuses in the log: `submitted`, `dry-run`, `needs-you`, `unconfirmed`, `skipped`, `gone` (posting closed), `error`.
 A confirmed submission is written to `profile/applications.yml` through `profile/lib/applications.mjs` (what `track.mjs` uses):
 status `applied` (the tracker's name for "sent"), master CV (`cv: null`), no skills committed, a copy of the CV frozen in `cv/sent/`.
+
+## In the desk container
+The desk image runs autopilot too (`DEPLOY.md`, "Autopilot on the desk"). Locations, all relative to the repo root (`/app` in the container; the PC is unchanged):
+
+| File | PC | Desk container |
+|---|---|---|
+| `autopilot/config.yml`, `answers.yml`, `log.jsonl`, `state.json`, `screens/` | in the checkout | symlinks into `/data/autopilot/` (listed in `deploy/state-paths.txt`); read and write through `autopilot/…` as usual |
+| **kill switch** | `autopilot/STOP` | **`$DATA_DIR/autopilot/STOP`** = `/data/autopilot/STOP`, NOT `autopilot/STOP` |
+| `profile/applications.yml`, `cv/sent/`, `cv/master/master-cv.pdf`, jobscan `data/` | checkout | existing symlinks onto the volume |
+
+The kill switch is a file created and deleted at runtime; a symlink to it would break (deleting the link leaves the file on the volume), so `lib/common.mjs` uses `$DATA_DIR/autopilot/STOP` when `DESK_MODE=cloud` and `DATA_DIR` are set (they are in the image), and `autopilot/STOP` otherwise. Whoever creates or removes it on the desk (dashboard) must use that path and `mkdir -p` its folder. `log.jsonl` and `state.json` may be missing: they are created on first write. `sync.mjs` carries `answers.yml` only.

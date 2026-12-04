@@ -20,11 +20,18 @@ RUN sed -i 's/\r$//' /usr/local/bin/latexmk /usr/local/bin/entrypoint.sh && chmo
 WORKDIR /app
 COPY Job-Scan-App/jobscan/package*.json Job-Scan-App/jobscan/
 COPY profile/package*.json profile/
-RUN cd Job-Scan-App/jobscan && npm ci --omit=dev && cd ../../profile && npm ci --omit=dev
+COPY autopilot/package*.json autopilot/
+RUN cd Job-Scan-App/jobscan && npm ci --omit=dev && cd ../../profile && npm ci --omit=dev && cd ../autopilot && npm ci --omit=dev
+
+# Autopilot's browser: Chromium plus its system libraries, at a fixed path outside /app and /data (the volume
+# must not shadow it). Uses the Playwright version autopilot/package-lock.json pins. Works on amd64 and arm64.
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN cd autopilot && npx playwright install --with-deps chromium     && rm -rf /var/lib/apt/lists/* /root/.npm
 
 COPY deploy deploy
 COPY Job-Scan-App/jobscan Job-Scan-App/jobscan
 COPY profile profile
+COPY autopilot autopilot
 COPY cv cv
 # The desk reads the game's pack manifest to know which gaps already have a tier.
 COPY Int-Prep/brian-brennt/content Int-Prep/brian-brennt/content

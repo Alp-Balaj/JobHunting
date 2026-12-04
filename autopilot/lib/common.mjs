@@ -11,7 +11,8 @@ export const JOBSCAN = path.join(REPO, 'Job-Scan-App', 'jobscan');
 export const MASTER_CV = path.join(REPO, 'cv', 'master', 'master-cv.pdf');
 export const LOG = path.join(DIR, 'log.jsonl');
 export const STATE = path.join(DIR, 'state.json');
-export const STOP = path.join(DIR, 'STOP');
+// In the desk container the kill switch lives on the volume (a symlinked file that is created and deleted at runtime would not work).
+export const STOP = process.env.DESK_MODE === 'cloud' && process.env.DATA_DIR ? path.join(process.env.DATA_DIR, 'autopilot', 'STOP') : path.join(DIR, 'STOP');
 export const SCREENS = path.join(DIR, 'screens');
 
 export const todayStr = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

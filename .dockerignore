@@ -11,3 +11,7 @@ Int-Prep/brian-brennt/content/targets.json
 .env
 *.pdf
 JobHunting-pre-monorepo
+autopilot/log.jsonl
+autopilot/state.json
+autopilot/screens
+autopilot/STOP
