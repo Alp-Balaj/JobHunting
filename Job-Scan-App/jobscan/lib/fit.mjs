@@ -76,9 +76,19 @@ export function makeFit(profile = {}) {
     const stated = BOARD_DEFAULT_LOCATION.test(String(job.location ?? '')) ? '' : (job.location ?? '');   // a board default names no place
     const text = `${job.title ?? ''}\n${stated}\n${body}`.replace(/<[^>]+>/g, ' ').slice(0, 20_000);
     const lowText = text.toLowerCase();
-    if (flags.includes('contractor')) signals.push('contractor');
+    const b2b = flags.includes('contractor');   // B2B / contractor / EOR offered, and not ruled out by the posting
+    if (b2b) signals.push('contractor');
+    if (flags.includes('no-contractor')) signals.push('no-contractor');
     if (flags.includes('sponsorship')) signals.push('sponsorship');
     const out = (tag, reason, sig = []) => ({ tag, why: reason, signals: [...new Set([...sig, ...signals])], verdict });
+    // Past the hard blockers: B2B-ok is a signal on any row that can be applied for, and what lifts the tag.
+    const open = (tag, reason, sig = []) => {
+      if (b2b) sig = [...sig, 'b2b-ok'];
+      // "We do not hire contractors" / "employees only": without a work permit Alp can only be a contractor, so nothing past
+      // names-home stays eligible or likely.
+      if (flags.includes('no-contractor') && !sig.includes('names-home') && TAG_RANK[tag] < TAG_RANK.unclear) return out('unclear', `${reason}; but the posting hires employees only, no contractors`, sig);
+      return out(tag, reason, sig);
+    };
 
     const namesHomeInText = (() => {
       const m = KOSOVO_RE.exec(text);
@@ -93,6 +103,7 @@ export function makeFit(profile = {}) {
     const blocked = block.find((s) => lowText.includes(s));
     if (blocked) return out('blocked', `config block signal "${blocked}"`, ['config-block']);
 
+    if (flags.includes('w2')) return out('blocked', 'W-2 only: US payroll employment, no contractors', ['no-contractor']);
     if (verdict === 'restricted') return out('blocked', why, ['restricted']);
     if (verdict === 'relocate') return out('blocked', `${why}; no remote option from ${home.name}`, ['onsite-elsewhere']);
 
@@ -103,18 +114,20 @@ export function makeFit(profile = {}) {
     if (tz) return out('blocked', `hours bound to "${tz.quote}" (UTC${tz.offset >= 0 ? '+' : ''}${tz.offset}), outside ${home.name} ±${windowH}h`, ['timezone-bound']);
 
     const accepted = accept.find((s) => lowText.includes(s));
-    if (verdict === 'home-remote') return out('eligible', why, ['names-home']);
-    if (namesHomeInText) return out('eligible', `the posting names ${namesHomeInText}`, ['names-home']);
-    if (accepted) return out('eligible', `config accept signal "${accepted}"`, ['config-accept']);
+    if (verdict === 'home-remote') return open('eligible', why, ['names-home']);
+    if (namesHomeInText) return open('eligible', `the posting names ${namesHomeInText}`, ['names-home']);
+    if (accepted) return open('eligible', `config accept signal "${accepted}"`, ['config-accept']);
 
     if (verdict === 'open') {
-      if (/worldwide|anywhere|world/i.test(why)) return out('eligible', why, ['remote-worldwide']);
-      return out('likely', why, ['remote-region']);
+      if (/worldwide|anywhere|world/i.test(why)) return open('eligible', why, ['remote-worldwide']);
+      // Remote across Europe/the Balkans and B2B/contractor on offer: a contractor in Kosovo needs no permit.
+      if (b2b) return open('eligible', `${why}; B2B/contractor offered`, ['remote-region']);
+      return open('likely', why, ['remote-region']);
     }
     // unclear: remote, no place stated
-    if (/\b(?:cet|cest|eet|emea|european?)\b[^.\n]{0,20}\b(?:time\s?zone|hours|overlap)|\b(?:time\s?zone|hours|overlap)[^.\n]{0,20}\b(?:cet|cest|eet|emea|europe)|\b(?:cet|cest|eet)\s*(?:[±+-]|\+\/-)\s*\d|\bemea\b|\beurope\b[^.\n]{0,12}\bnon[- ]?eu\b/i.test(text)) return out('likely', `${why}; European hours asked for`, ['remote-region']);
-    if (flags.includes('contractor')) return out('likely', `${why}; contractor/B2B/EOR arrangement`, ['remote-unstated']);
-    return out('unclear', why, ['remote-unstated']);
+    if (/\b(?:cet|cest|eet|emea|european?)\b[^.\n]{0,20}\b(?:time\s?zone|hours|overlap)|\b(?:time\s?zone|hours|overlap)[^.\n]{0,20}\b(?:cet|cest|eet|emea|europe)|\b(?:cet|cest|eet)\s*(?:[±+-]|\+\/-)\s*\d|\bemea\b|\beurope\b[^.\n]{0,12}\bnon[- ]?eu\b/i.test(text)) return open(b2b ? 'eligible' : 'likely', `${why}; European hours asked for${b2b ? ', B2B/contractor offered' : ''}`, ['remote-region']);
+    if (b2b) return open('likely', `${why}; B2B/contractor/EOR offered, no residence or work-authorisation demand`, ['remote-unstated']);
+    return open('unclear', why, ['remote-unstated']);
   };
 }
 

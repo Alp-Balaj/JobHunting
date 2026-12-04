@@ -189,7 +189,17 @@ const REQUIRE_RE = new RegExp([
 /** "US only", "EU-based candidates", "UK residents": the place comes first. */
 const PLACE_FIRST_RE = /\b([A-Za-z.]{2,20}(?:\s+[A-Za-z.]{2,20})?)[\s-]+(?:only|based\s+(?:candidates?|applicants?|only)|residents?\s+only|citizens?\s+only|work\s+authori[sz]ation|work\s+permit)\b/gi;
 
-const CONTRACTOR_RE = /\b(deel|remote\.com|oyster(?:hr)?|papaya\s+global|velocity\s+global|independent\s+contractor|contractors?|contract\s+(?:role|position|basis|work)|b2b\s+(?:contract|agreement|invoice|basis|cooperation|collaboration)|freelance(?:r|rs)?|employer\s+of\s+record|\beor\b|self[- ]employed|freiberuf\w*|selbst[sä]ndig\w*)\b/i;
+/**
+ * The arrangement that needs no work permit: B2B / contractor / freelance / employer of record, in English, Polish,
+ * German, Romanian and Albanian wording. Matched on text with diacritics removed ("selbstständig" → "selbststandig").
+ */
+const CONTRACTOR_RE = /\b(deel|remote\.com|oyster(?:hr)?|papaya\s+global|velocity\s+global|globalization\s+partners|b2b[- ](?:contract\w*|agreement|invoice|basis|cooperation|collaboration|engagement|arrangement|rate|only|vertrag|kontrakt)|b2b\s*[:\-–]?\s*\d|(?:umowa|umowie|kontrakt|wsp[oó]?[lł]praca|via|on|through|as|for)\s+(?:an?\s+)?b2b|kontrate\s+b2b|independent\s+contractors?|contractors?|contract\s+(?:role|position|basis|work|employment)|c2c|corp[- ]to[- ]corp|freelanc\w+|employer\s+of\s+record|eor|self[- ]employed|sole\s+trader|samozatrudni\w+|dzia[lł]alno\w*\s+gospodarcz\w+|freiberuf\w*|freie\s+mitarbeit|selbststandig\w*|auftragnehmer\w*|honorarbasis|werkvertrag|pfa|persoana\s+fizica\s+autorizata|contract\s+de\s+prestari(?:\s+servicii)?|prestari\s+servicii|vetepunesuar\w*|punonjes\s+i\s+pavarur|kontraktor\w*|kontrate\s+(?:b2b|sherbimi))\b/i;
+/** "We do not hire contractors", "W-2 only", "must be an employee", "bez B2B", "nur Festanstellung": the arrangement is ruled out. */
+const NO_CONTRACTOR_RE = /\b(?:(?:do(?:es)?\s+not|don't|doesn't|cannot|can't|unable\s+to|won't|will\s+not|not\s+able\s+to)\s+(?:currently\s+)?(?:\w+\s+){0,3}(?:hire|engage|accept|consider|work\s+with|offer|support|use)\s+(?:\w+\s+){0,3}(?:contractors?|freelanc\w+|b2b|c2c|independent\s+contractors?|self[- ]employed)|no\s+(?:independent\s+)?(?:contractors?|freelanc\w+|b2b|c2c)|(?:contractors?|freelancers?|b2b|c2c)\s+(?:are\s+)?(?:not\s+(?:accepted|considered|eligible|an\s+option)|need\s+not\s+apply|will\s+not\s+be\s+considered)|not\s+open\s+to\s+(?:contractors?|freelanc\w+|b2b|c2c)|w-?2\s+(?:only|employees?|employment|position|role)|(?:employees?|employment)\s+only|must\s+be\s+(?:an?\s+)?(?:direct\s+|full[- ]time\s+|permanent\s+)?employee|permanent\s+employees?\s+only|bez\s+b2b|tylko\s+umowa\s+o\s+prace|wy[lł]acznie\s+umowa\s+o\s+prace|nur\s+festanstellung|keine\s+(?:freelancer|freiberufler))\b/i;
+/** W-2 is US payroll: a posting that says it is a US employment, not a contract that travels. */
+const W2_RE = /\bw-?2\s+(?:only|employees?|employment|position|role)\b/i;
+/** The same arrangement, said to be open from anywhere: the one phrase that lifts a residency line ("EU residents only") for a contractor. */
+const CONTRACTOR_ANYWHERE_RE = /(?:contractors?|b2b|freelanc\w+|c2c|employer\s+of\s+record|\beor\b|deel|remote\.com|oyster)[^.\n]{0,80}\b(?:anywhere|worldwide|globally|any\s+country|all\s+countries|outside\s+(?:of\s+)?the\s+(?:eu|us)|non[- ]eu|from\s+any)|\b(?:anywhere|worldwide|globally|any\s+country|non[- ]eu|outside\s+(?:of\s+)?the\s+eu)[^.\n]{0,80}(?:contractors?|b2b|freelanc\w+|c2c|employer\s+of\s+record)/i;
 const SPONSOR_RE = /\b(visa\s+sponsorship|sponsor(?:s|ing)?\s+(?:your\s+|a\s+|work\s+)?visas?|relocation\s+(?:support|package|assistance|bonus|budget|allowance)|help\s+(?:you\s+)?relocat\w+|visa\s+(?:support|assistance))\b/i;
 const NO_SPONSOR_RE = /\b(?:no|not|unable\s+to|cannot|can't|do(?:es)?\s+not|don't|won't|without)\s+(?:\w+\s+){0,4}(?:visa\s+)?sponsor\w*/i;
 const ANYWHERE_RE = /\b(work\s+from\s+anywhere|anywhere\s+in\s+the\s+world|hire\s+(?:globally|worldwide|anywhere)|hiring\s+(?:globally|worldwide)|fully\s+remote\s+worldwide|remote\s+worldwide|location[- ]agnostic|any\s+time\s?zone|from\s+any\s+country)\b/i;
@@ -215,12 +225,17 @@ const label = (p) => (p.kind === 'country' ? p.name : p.scope === 'eu' ? 'the EU
 
 /**
  * What the posting text says about who may apply.
- * @returns {{ restricted?: string, anywhere: boolean, contractor: boolean, sponsorship: boolean, remote: boolean, onsite: boolean, length: number }}
+ * @returns {{ restricted?: string, anywhere: boolean, contractor: boolean, noContractor: boolean, w2: boolean, sponsorship: boolean, remote: boolean, onsite: boolean, length: number }}
  */
 export function readText(text, home) {
   const t = String(text ?? '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;| /g, ' ').slice(0, 20_000);
   const bare = t.replace(/\b(?:not|non|no)[\s-]+(?:fully[- ]?)?remote/gi, ' ').replace(/\b(?:no|not|without|zero)\s+(?:\w+\s+){0,2}(?:on[- ]?site|office|hybrid)/gi, ' ');
-  const out = { restricted: undefined, anywhere: ANYWHERE_RE.test(t), contractor: CONTRACTOR_RE.test(t), sponsorship: SPONSOR_RE.test(t) && !NO_SPONSOR_RE.test(t),
+  // Contractor wording is read with diacritics removed; "we do not hire contractors" turns it off rather than on.
+  const flat = t.normalize('NFD').replace(/\p{M}/gu, '');
+  const noContractor = NO_CONTRACTOR_RE.test(flat);
+  const contractor = CONTRACTOR_RE.test(flat) && !noContractor;
+  const contractorAnywhere = contractor && CONTRACTOR_ANYWHERE_RE.test(flat);
+  const out = { restricted: undefined, anywhere: ANYWHERE_RE.test(t), contractor, noContractor, w2: W2_RE.test(flat), sponsorship: SPONSOR_RE.test(t) && !NO_SPONSOR_RE.test(t),
     remote: BODY_REMOTE_RE.test(bare), onsite: BODY_ONSITE_RE.test(bare), length: t.trim().length };
   if (!t.trim()) return out;
   const quote = (at, len) => t.slice(Math.max(0, at), at + len).replace(/\s+/g, ' ').trim();
@@ -229,10 +244,14 @@ export function readText(text, home) {
     // The place is in the same clause: stop at the sentence end, and at a "but"/"or" that opens an alternative.
     const tail = t.slice(start, start + 90).split(/[.;!?\n]|\s(?:but|unless|although)\s/)[0];
     const verdict = judgePlaces(placesIn(tail, { codes: true }), home);
+    // A work-authorisation line ("authorised to work in the US") is a hard blocker; a residency line ("EU residents only")
+    // is lifted only by contractors/B2B being said to be accepted from anywhere.
+    if (verdict && !verdict.open && contractorAnywhere && !/authori|eligib|entitled|permit|allowed|right|visa/i.test(m[0])) continue;
     if (verdict && !verdict.open) { out.restricted = `"${quote((m.index ?? 0), m[0].length + Math.min(tail.length, 60))}"`; return out; }
   }
   for (const m of t.matchAll(PLACE_FIRST_RE)) {
     const verdict = judgePlaces(placesIn(m[1], { codes: true }), home);
+    if (verdict && !verdict.open && contractorAnywhere && !/authori|permit/i.test(m[0])) continue;
     if (verdict && !verdict.open) { out.restricted = `"${quote(m.index ?? 0, m[0].length)}"`; return out; }
   }
   return out;
@@ -262,7 +281,7 @@ export function makeEligibility(profile = {}) {
     const location = String(job.location ?? '').trim();
     const title = String(job.title ?? '');
     const text = readText(job.description, home);
-    const flags = [text.contractor && 'contractor', text.sponsorship && 'sponsorship'].filter(Boolean);
+    const flags = [text.contractor && 'contractor', text.noContractor && 'no-contractor', text.w2 && 'w2', text.sponsorship && 'sponsorship'].filter(Boolean);
     const done = (verdict, why) => ({ verdict, why, flags });
 
     // A board's default location says nothing about this posting: only the title and the body speak.
@@ -297,6 +316,11 @@ export function makeEligibility(profile = {}) {
     if (text.restricted) return done('restricted', text.restricted);
     if (titleBlocks && !(here && !here.open)) return done('restricted', `remote, ${titleBlocks}`);
     if (titleOpens && !(here && here.open)) return done('open', `remote, the title is ${titleOpens}`);
+    // A remote role in a European country that offers B2B/contractor and states no residence rule (checked above): the place
+    // is the employer's market, and a contractor invoices from where he lives. Not for the US and the like.
+    if (text.contractor && here && !here.open && places.length && places.every((p) => p.kind === 'country' && EUROPE.has(p.code ?? ''))) {
+      return done('unclear', `remote, "${location.slice(0, 40)}" names ${here.reason}, but B2B/contractor is offered and the posting does not restrict residence`);
+    }
     if (here && !here.open && REMOTE_RE.test(location) && text.length >= 80) {
       // "Berlin, Remote": the place is often just the employer's base. The body was read above and restricts nothing.
       if (text.anywhere) return done('open', 'remote, the text says from anywhere');
