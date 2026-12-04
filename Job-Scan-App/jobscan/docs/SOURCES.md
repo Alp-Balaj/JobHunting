@@ -36,3 +36,37 @@ Contentful, Modal, Datadog, Twilio, Coinbase (all kept only `relocate` rows or n
 Not on a supported public endpoint (404): Deel, Remote.com, Toptal, Andela, Anthropic, Hugging Face.
 Not added: Jobgether, Remote1stJobs, Arc, DailyRemote (aggregators/no documented public API);
 SAWOO (Prishtina office, Personio) posts only non-developer roles.
+
+## Contractor / worldwide boards (mission "b2b-sources", recon 2026-12-04)
+
+Checked with `recon.mjs` and `detect-ats.mjs`. Rows are the `scan.mjs` result of 2026-12-04 (kept after the title, seniority and location filters / raw).
+
+### Added
+
+| Source | How | Rows | Remote / B2B wording |
+|---|---|---|---|
+| Arc (`providers/arc.mjs`) | `__NEXT_DATA__` JSON on the server-rendered `/remote-jobs` page (robots allows it; one page, 60 rows, no paging) | 13 / 60 | Arc's own jobs are mostly `contract` roles with hourly rates. The list has no description, so the provider builds one: "Contract role: independent contractor, freelance..." plus pay, skills and "Remote worldwide" or the country list. `requiredCountries` empty = "Remote, worldwide"; a list naming Albania/Serbia/Montenegro/Bosnia/N. Macedonia = "Remote, Europe"; else the country names + "only". Arc's own jobs hide the employer (company shown as "Arc (client)"). |
+| Real Work From Anywhere (`providers/realworkfromanywhere.mjs`) | RSS `/rss.xml` (allowed), full descriptions | 13 / 138 | Employers that say they hire from anywhere. No location in the feed, so location is empty and the Apply verdict reads the description. |
+| RemoteFirstJobs (`providers/remotefirstjobs.mjs`; jobscollider.com redirects here) | RSS `/feed` (allowed; `/api/` is disallowed and not used) | 8 / 100 | 100 newest of every function, mixed restrictions; no location field, description is read. |
+
+Shared RSS reader: `providers/_rss-items.mjs`. All three are `remote_board: true` stanzas in `config/portals.yml`.
+
+### Rejected
+
+| Candidate | Why |
+|---|---|
+| justjoin.it | robots.txt disallows `/api/`; the listing data is only behind it. Not used. |
+| No Fluff Jobs | The RSS is allowed but stale (newest item 2026-11-10), has no description, and its "Remote" is Poland-centric with no way to read the restriction; `/api/` is disallowed. |
+| Remote Rocketship | Aggregator of other boards (one source per provider rule); 20 rows per page with paging not available without its client API. |
+| Remote.co | HTTP 403 to the scanner (bot protection). Not bypassed. |
+| EU Remote Jobs | The WP Job Manager feed answers 401 "Not available". |
+| Europe Remotely | HTTP 403. |
+| JustRemote | No feed or JSON; server-rendered but 11 links on the front page and no listing route worth the fragility. |
+| Dynamite Jobs, Pangian, Remote Index, Web3.career, Wellfound, Remote.com/jobs | JS-rendered with no public feed/API (Wellfound also forbids scraping paths). |
+| CryptocurrencyJobs | RSS exists (47 items) but descriptions are one line and the location lives only in the title; mostly non-developer roles. Left for later. |
+| Jobgether, remoteleaf | Aggregators, HTML-only and fragile (remoteleaf `/api` disallowed). |
+| Himalayas variants, Remotive variants | Already scanned. |
+| Kosovajob | Client-rendered, no feed or API found. |
+| Duapune (AL), Joberty (RS) | Duapune sits behind Cloudflare Turnstile; Joberty is client-rendered with no API. Not bypassed. |
+| helloworld.rs (RS), infostud (RS) | Serbian-language local listings (feed has ~15 entries, mostly on-site); no remote/B2B filter worth a provider. |
+| workatastartup.com (YC), jobs.eu.com | 406 / fetch failed. |
