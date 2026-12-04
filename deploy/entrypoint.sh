@@ -20,6 +20,11 @@ while IFS= read -r line || [ -n "$line" ]; do
     mkdir -p "$(dirname "$dst")"
     if [ -e "$src" ] && [ ! -L "$src" ]; then
       cp -a "$src" "$dst"
+      # A desk's first boot is never live, whatever the image's config says; flip it on the volume copy on purpose.
+      if [ "$p" = "autopilot/config.yml" ]; then
+        sed -i -E 's/^([[:space:]]*dry_run:)[^#]*/\1 true /' "$dst"
+        grep -qE '^[[:space:]]*dry_run:' "$dst" || printf '\ndry_run: true\n' >> "$dst"
+      fi
     elif [ "$is_dir" = 1 ]; then
       mkdir -p "$dst"
     fi
