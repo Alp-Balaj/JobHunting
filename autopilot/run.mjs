@@ -74,7 +74,7 @@ async function cycle(cfg) {
   say(`▸ ${rows.length} eligible-remote posting(s); threshold ${cfg.threshold}; ${cfg.dry_run ? 'DRY-RUN' : 'LIVE'}`);
 
   const today = todayStr();
-  const usedToday = () => readLog().filter((e) => ['submitted', 'dry-run'].includes(e.event) && e.ts && todayStr(new Date(e.ts)) === today).length;
+  const usedToday = () => readLog().filter((e) => (cfg.dry_run ? ['submitted', 'unconfirmed', 'dry-run'] : ['submitted', 'unconfirmed']).includes(e.event) && e.ts && todayStr(new Date(e.ts)) === today).length;
   const cycleCompanies = new Map();
   const counts = { submitted: 0, 'dry-run': 0, 'needs-you': 0, skipped: 0, error: 0, unconfirmed: 0 };
   let browser = null; let first = true;
@@ -120,8 +120,9 @@ async function cycle(cfg) {
       log(res.outcome, { ...base, ats: ats.name, reason: res.reason, screenshot: res.screenshot, ...(res.missing ? { missing: res.missing } : {}) });
       if (res.outcome === 'submitted') {
         const have = []; // no skills are claimed or committed: the master CV goes out as it is
-        const slug = recordApplied(job, r.idx, fit, have);
-        remember(r, 'submitted', res.reason, { slug });
+        remember(r, 'submitted', res.reason); // first: a crash below must never lead to a re-apply
+        try { const slug = recordApplied(job, r.idx, fit, have); remember(r, 'submitted', res.reason, { slug }); }
+        catch (e) { say(`  could not record in applications.yml: ${e.message}`); log('record-error', { ...base, error: String(e.message).slice(0, 200) }); }
         doneUrls.add(postingKey(job.url)); doneCompanies.set(ck, (doneCompanies.get(ck) ?? 0) + 1);
       } else if (res.outcome === 'gone') remember(r, 'gone', res.reason);
       else remember(r, res.outcome, res.reason);
