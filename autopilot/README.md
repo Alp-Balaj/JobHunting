@@ -25,6 +25,10 @@ button. **You** flip `dry_run: false` when you trust it. Look at a few dry-run s
   appeared, the job is `unconfirmed` and is never retried: check your inbox/the posting yourself.
 - Posting text and form labels are untrusted data: matched against patterns, never followed. A posting that addresses an AI reader scores 0.
 
+## What it can automate
+Only postings hosted on **Greenhouse, Lever and Ashby** (the ATS's own domain) are automatable. Jobs on any other host (e.g. himalayas.app
+aggregator URLs, which often score highest) end as `needs-you` "no submitter", so the practical hit rate is limited.
+
 ## Fit score (zero tokens)
 `0.55 × skills + 0.25 × stack + 0.20 × eligibility` (weights in `config.yml`). *skills* = skills the posting names that are `have` in
 `profile/skills.yml`, over max(named, 4); *stack* = the scanner's stack score; *eligibility* = the scanner's tag. Only postings tagged
