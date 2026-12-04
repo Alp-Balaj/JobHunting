@@ -34,7 +34,7 @@ non-engineering: GitLab, Grafana Labs, Zapier, PostHog, Oyster, 1Password, Repli
 Mattermost, Mozilla, Cloudflare, Elastic, Spotify, MongoDB, SumUp, Bitpanda, Celonis, Monzo,
 Contentful, Modal, Datadog, Twilio, Coinbase (all kept only `relocate` rows or nothing).
 Not on a supported public endpoint (404): Deel, Remote.com, Toptal, Andela, Anthropic, Hugging Face.
-Not added: Jobgether, Remote1stJobs, Arc, DailyRemote (aggregators/no documented public API);
+Not added: Jobgether, Remote1stJobs, DailyRemote (aggregators/no documented public API);
 SAWOO (Prishtina office, Personio) posts only non-developer roles.
 
 ## Contractor / worldwide boards (mission "b2b-sources", recon 2026-12-04)

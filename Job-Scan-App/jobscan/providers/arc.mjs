@@ -5,20 +5,20 @@
 // 30 Arc jobs and 30 partner-posted jobs as JSON in __NEXT_DATA__ (robots.txt allows /remote-jobs; the
 // page does not paginate). Arc's own jobs are mostly `contract` roles (freelance/contractor, paid per
 // hour), which suits Kosovo. The list has no description, so one is built from the structured fields,
-// using wording the eligibility rules read ("independent contractor", "remote worldwide").
-// `requiredCountries` is the candidate restriction: empty = worldwide; a list naming Albania, Serbia,
-// Montenegro, Bosnia or North Macedonia is treated as "Europe" (Kosovo is not an ISO-listed code there,
-// but the employer is hiring the neighbours); otherwise the country names are the location.
+// using wording the eligibility rules read ("independent contractor"). Only what Arc states is written.
+// `requiredCountries` is the candidate restriction: empty = place left unstated ("Remote"); a list
+// naming Kosovo (XK) is "Europe"; otherwise the country names are the location, so a list of only
+// Albania or Serbia restricts the role to that country.
 // Wire in via a `job_boards:` entry with `provider: arc`.
 
 const PAGE_URL = 'https://arc.dev/remote-jobs';
-const BALKAN = ['AL', 'RS', 'ME', 'BA', 'MK'];
 const names = new Intl.DisplayNames(['en'], { type: 'region' });
 
 /** @param {string[]} codes */
 function placeOf(codes) {
-  if (!codes.length) return 'Remote, worldwide';
-  if (BALKAN.some((c) => codes.includes(c))) return 'Remote, Europe';
+  if (!codes.length) return 'Remote';
+  // Only a list that names Kosovo is "Europe"; a neighbour alone (Albania, Serbia...) restricts to that country.
+  if (codes.includes('XK')) return 'Remote, Europe';
   const shown = codes.slice(0, 6).map((c) => { try { return names.of(c) || c; } catch { return c; } });
   return `Remote, ${shown.join(', ')}${codes.length > 6 ? ', and more' : ''} only`;
 }
@@ -31,7 +31,7 @@ function describe(j, restricted) {
   if (j.minHourlyRate || j.maxHourlyRate) parts.push(`Pay: $${j.minHourlyRate ?? ''}-${j.maxHourlyRate ?? ''} per hour.`);
   if (j.minAnnualSalary || j.maxAnnualSalary) parts.push(`Pay: $${j.minAnnualSalary ?? ''}-${j.maxAnnualSalary ?? ''} per year.`);
   if (j.timeZone || j.clientTimeZoneRestriction) parts.push(`Time zone: ${j.timeZone || j.clientTimeZoneRestriction}.`);
-  parts.push(restricted ? 'Remote, restricted to the listed countries.' : 'Remote worldwide, no country restriction.');
+  if (restricted) parts.push('Remote, restricted to the listed countries.');
   const skills = (j.categories || []).map((c) => c?.name).filter(Boolean);
   if (skills.length) parts.push(`Skills: ${skills.join(', ')}.`);
   return parts.join(' ');
